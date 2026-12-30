@@ -198,6 +198,17 @@ namespace SkyrimPoE::Runtime
         return std::nullopt;
     }
 
+    std::string EquipmentSync::EquipmentArt(RE::FormID baseFormId)
+    {
+        const auto* object = RE::TESForm::LookupByID<RE::TESBoundObject>(baseFormId);
+        const auto category = ClassifyGen1Equipment(object);
+        if (!category) {
+            return {};
+        }
+        const auto* weapon = object->As<RE::TESObjectWEAP>();
+        return Core::Gen1EquipmentArt(*category, weapon ? ClassifyWeapon(weapon) : Core::WeaponClassification{});
+    }
+
     Core::EquippedSlotInput EquipmentSync::BuildSlotInput(
         RE::TESBoundObject* baseObj,
         const Core::PoEItemRecord* poeRecord,

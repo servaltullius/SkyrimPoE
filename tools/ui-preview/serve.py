@@ -145,7 +145,7 @@ def main():
         # 결정 311: HUD 뷰 페이지는 따로 본다(/hud.html?state=fight).
         "/hud.html": ("text/html; charset=utf-8", (UI / "hud.html").read_text(encoding="utf-8").replace(
             "</body>", '  <script src="hud-preview.js"></script>\n</body>').encode("utf-8")),
-        **{f"/img/{png.name}": ("image/png", png.read_bytes()) for png in sorted((UI / "img").glob("*.png"))},
+        **{f"/{png.relative_to(UI).as_posix()}": ("image/png", png.read_bytes()) for png in sorted((UI / "img").rglob("*.png"))},
     }
     tree_scripts = {
         game: b"window.POE_TREE = " + (ROOT / "data" / "packs" / pack).read_bytes() + b";\n"

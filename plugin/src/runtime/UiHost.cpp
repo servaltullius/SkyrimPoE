@@ -467,6 +467,35 @@ namespace SkyrimPoE::Runtime::UiHost
         }
     }
 
+    bool CanAddPageImages() noexcept
+    {
+        return g_api && g_mod != 0 && !RenderDead() && g_api->IsGpuAccelerated();
+    }
+
+    PageImage AddPageImage(const std::string& name, void* shaderResourceView, std::uint32_t width, std::uint32_t height)
+    {
+        PageImage image;
+        if (!CanAddPageImages()) {
+            return image;
+        }
+        const auto result = g_api->RegisterTextureImageEx(g_mod, name.c_str(),
+            static_cast<ID3D11ShaderResourceView*>(shaderResourceView), width, height, &image.id);
+        const char* url = result == ML::Result::Ok ? g_api->ImageUrl(image.id) : nullptr;
+        if (!url || !*url) {
+            SKSE::log::warn("UiHost: image {} was not registered: {} ({}).", name, ResultName(result), LastError());
+            return {};
+        }
+        image.url = url;
+        return image;
+    }
+
+    void RemovePageImage(std::uint32_t id)
+    {
+        if (g_api && g_mod != 0 && id != 0) {
+            g_api->UnregisterImage(id);
+        }
+    }
+
     UiModeRequest RequestUiMode()
     {
         if (!ViewUsable(View::Panel)) {

@@ -25,6 +25,7 @@ vcpkg 패키지 목록은 2026-12-10 세대 1 빌드의 `vcpkg_installed`에서,
 
 - 프로토타입 4의 `prototypes/04-passive-tree/plugin/src/PrismaUIApi.h`는 Prisma UI가 배포하는 `PrismaUI_API.h`("PrismaUI modder API - do whatever you want with it.")의 선언을 옮긴 것입니다. 본 모드는 Prisma UI를 쓰지 않습니다(결정 311).
 - 프로토타입 2는 엔진의 근접 타격 함수의 주소와 인자를 [Precision](https://github.com/ersh1/Precision)(ersh1, GPL-3.0)의 소스에서 확인했습니다. 코드를 옮겨 오지는 않았습니다.
+- 장비 탭의 3D 그림(`plugin/src/runtime/GearPictures.cpp`)은 엔진의 인벤토리 3D를 화면 밖에 그리는 순서를 [PlayerHub](https://github.com/B4lex/PlayerHub)(B4lex, GPL-3.0)의 소스에서 확인하고, AE 1.6.1170의 실행 파일과 대조했습니다. 코드를 옮겨 오지는 않았습니다.
 
 ## 게임 데이터
 

@@ -28,6 +28,7 @@
 #include "runtime/EquipmentSync.h"
 #include "runtime/FormIds.h"
 #include "runtime/GemInventory.h"
+#include "runtime/GearPictures.h"
 #include "runtime/GridProvider.h"
 #include "core/ItemTooltipLines.h"
 #include "runtime/Gen1CharmRuntime.h"
@@ -119,6 +120,7 @@ namespace SkyrimPoE::Runtime
         constexpr auto kJsOnPanelClose = "poeOnPanelClose";
         constexpr auto kJsToast = "poeToast";
         constexpr auto kJsUpdateSkillRuntime = "poeUpdateSkillRuntime";
+        constexpr auto kJsUpdateGearPictures = "poeUpdateGearPictures";
         constexpr auto kViewRetryCooldown = std::chrono::seconds(5);
         constexpr std::uint8_t kTabSkills = 0;
         constexpr std::uint8_t kTabTree = 1;
@@ -155,7 +157,7 @@ namespace SkyrimPoE::Runtime
                 case Core::EquipSlot::Amulet:   return "목걸이";
                 case Core::EquipSlot::Ring1:    return "반지 1";
                 case Core::EquipSlot::Ring2:    return "반지 2";
-                case Core::EquipSlot::Belt:     return "벨트";
+                case Core::EquipSlot::Belt:     return "허리띠";
                 default:                        return "장비";
             }
         }
@@ -583,6 +585,7 @@ namespace SkyrimPoE::Runtime
                 menuName == RE::MistMenu::MENU_NAME ||
                 // SimpleIME는 Magelight가 페이지 글자 칸에 올린 텍스트 입력에 맞춰 자기 메뉴를 띄운다.
                 menuName == "SimpleImeMenu" ||
+                menuName == GearPictures::kMenuName ||
                 UiHost::IsHostMenuName(menuName);
         }
 
@@ -1233,6 +1236,12 @@ namespace SkyrimPoE::Runtime
             return Gen1CharmEffectText(charm, charm.effect.value);
         }
 
+        RE::TESObjectMISC* CharmForm(std::string_view charmId)
+        {
+            const auto localId = Core::Gen1CharmLocalFormId(charmId);
+            return localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+        }
+
         json BuildGen1CharmsPayload(RE::PlayerCharacter* player, bool charmsEnabled)
         {
             const auto* system = Gen1CharmRuntime::System();
@@ -1243,10 +1252,12 @@ namespace SkyrimPoE::Runtime
             for (std::size_t i = 0; i < views.size(); ++i) {
                 const auto& view = views[i];
                 const auto* charm = g_gen1Items->FindCharm(view.charmId);
+                const auto* form = charm ? CharmForm(view.charmId) : nullptr;
                 unlocked += charmsEnabled && view.unlocked;
                 slots.push_back({
                     { "slotIndex", i },
                     { "charmId", view.charmId },
+                    { "baseFormId", form ? form->GetFormID() : 0u },
                     { "name", charm ? charm->nameKo.value_or(charm->nameEn) : view.charmId },
                     { "charges", std::floor(view.charges) },
                     { "chargesMax", view.chargesMax },
@@ -1265,14 +1276,14 @@ namespace SkyrimPoE::Runtime
                         Core::Gen1CharmIdFromLocalFormId(FormIds::ResolveLocalFormIdIfOurs(object.GetFormID())).has_value();
                 });
                 for (const auto& [id, charm] : g_gen1Items->Charms()) {
-                    const auto localId = Core::Gen1CharmLocalFormId(id);
-                    auto* form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
+                    auto* form = CharmForm(id);
                     const auto count = counts.find(form);
                     if (!form || count == counts.end() || count->second <= 0) {
                         continue;
                     }
                     bag.push_back({
                         { "charmId", id },
+                        { "baseFormId", form->GetFormID() },
                         { "name", charm.nameKo.value_or(charm.nameEn) },
                         { "count", count->second },
                         { "dropLevel", charm.dropLevel },
@@ -1308,6 +1319,7 @@ namespace SkyrimPoE::Runtime
                     { "baseFormId", meta.baseFormId },
                     { "uniqueId", meta.key.uniqueId },
                     { "displayName", meta.displayName },
+                    { "art", EquipmentSync::EquipmentArt(meta.baseFormId) },
                     { "tracked", meta.gen1Record.has_value() },
                     { "requirementMet", !snap || !snap->gearSlotReqFailed[i] },
                     { "weaponAttackRate", slots[i].baseWeaponAttackRate },
@@ -1348,6 +1360,7 @@ namespace SkyrimPoE::Runtime
                             { "baseFormId", entry.baseFormId },
                             { "uniqueId", entry.uniqueId },
                             { "displayName", entry.displayName },
+                            { "art", EquipmentSync::EquipmentArt(entry.baseFormId) },
                             { "isJewel", record->itemClass == Core::Gen1ItemClass::Jewel },
                             { "equipped", entry.equipped },
                             { "item", std::move(*card) }
@@ -1390,6 +1403,7 @@ namespace SkyrimPoE::Runtime
                     { "baseFormId", entry.baseFormId },
                     { "uniqueId", entry.uniqueId },
                     { "displayName", entry.displayName },
+                    { "art", EquipmentSync::EquipmentArt(entry.baseFormId) },
                     { "equipped", false },
                     { "tracked", false },
                     { "count", entry.count },
@@ -1431,6 +1445,7 @@ namespace SkyrimPoE::Runtime
                         { "name", currency.nameKo.value_or(currency.nameEn) },
                         { "count", countIt != counts.end() ? countIt->second : 0 },
                         { "dropLevel", currency.dropLevel },
+                        { "minModLevel", currency.minModLevel.value_or(0) },
                     };
                     if (currency.action == Action::Jeweller) {
                         row["targetSockets"] = currency.targetSockets.value_or(0);
@@ -1483,7 +1498,7 @@ namespace SkyrimPoE::Runtime
                 if (!misc) continue;
                 const auto count = UniqueIdUtil::CountRemovablePlainItems(player, misc);
                 if (count <= 0) continue;
-                tokens.push_back({ { "jewelFormId", misc->GetFormID() }, { "count", count },
+                tokens.push_back({ { "jewelFormId", misc->GetFormID() }, { "baseId", form.contentId }, { "count", count },
                     { "displayName", std::format("미감정 {}", misc->GetName()) }, { "canIdentify", wisdomCount > 0 },
                     { "disabledReason", wisdomCount > 0 ? "" : "감정 주문서가 부족합니다." } });
             }
@@ -1502,6 +1517,20 @@ namespace SkyrimPoE::Runtime
                     { "disabledReason", reason }
                 });
             }
+            auto charms = BuildGen1CharmsPayload(player, features.charms);
+            // 결정 571: 가진 장비는 게임의 3D로 찍는다. 지금 보이는 것은 페이지가 gearShown으로 알리고, 나머지는 이 순서로 찍는다.
+            std::vector<RE::FormID> pictured;
+            const auto addPictured = [&](const json& rows, const char* key) {
+                for (const auto& row : rows) {
+                    pictured.push_back(row.value(key, RE::FormID{ 0 }));
+                }
+            };
+            addPictured(equipped, "baseFormId");
+            addPictured(charms["slots"], "baseFormId");
+            addPictured(bag, "baseFormId");
+            addPictured(tokens, "jewelFormId");
+            addPictured(charms["bag"], "baseFormId");
+            GearPictures::SetOwned(std::move(pictured));
             return {
                 { "equippedSlots", std::move(equipped) },
                 { "bagItems", std::move(bag) },
@@ -1512,7 +1541,7 @@ namespace SkyrimPoE::Runtime
                 { "jewellers", std::move(jewellers) },
                 { "gemTargets", std::move(gemTargets) },
                 { "maxGemSockets", Core::kMaxGemSockets },
-                { "charms", BuildGen1CharmsPayload(player, features.charms) },
+                { "charms", std::move(charms) },
                 { "virtual", {
                     { "ring2", virtualSlot(Core::EquipSlot::Ring2) },
                     { "belt", virtualSlot(Core::EquipSlot::Belt) },
@@ -3140,7 +3169,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
 
-                // 검수 C1/M4: close, refresh, treeSearchFocus, switchTab은 reqId·사망 검사보다 먼저 처리해 포커스 해제 누락을 차단한다.
+                // 검수 C1/M4: close, refresh, treeSearchFocus, gearShown, switchTab은 reqId·사망 검사보다 먼저 처리해 포커스 해제 누락을 차단한다.
                 if (op == "choiceTrialResult") {
                     if (buildCheck.match && AutoTest::IsChoiceTrial() && cmd.contains("stage") && cmd["stage"].is_string() &&
                         cmd.contains("detail") && cmd["detail"].is_string() && cmd.contains("ok") && cmd["ok"].is_boolean()) {
@@ -3165,6 +3194,18 @@ namespace SkyrimPoE::Runtime
                     if (mismatchChanged && g_panelOpen.load(std::memory_order_acquire)) {
                         PushPanelStateToJs();
                     }
+                    return;
+                }
+                if (op == "gearShown") {
+                    std::vector<RE::FormID> forms;
+                    if (const auto it = cmd.find("forms"); it != cmd.end() && it->is_array()) {
+                        for (const auto& form : *it) {
+                            if (form.is_number_unsigned() && form.get<std::uint64_t>() <= std::numeric_limits<RE::FormID>::max()) {
+                                forms.push_back(form.get<RE::FormID>());
+                            }
+                        }
+                    }
+                    GearPictures::SetShown(std::move(forms));
                     return;
                 }
                 if (op == "switchTab") {
@@ -4360,6 +4401,7 @@ namespace SkyrimPoE::Runtime
             g_activeTab.store(targetTab, std::memory_order_release);
             g_searchFocused.store(false, std::memory_order_release);
             g_panelOpen.store(true, std::memory_order_release);
+            GearPictures::ResendAll();
             // 결정 263: 새 게임·일반 로드 뒤 미뤄 둔 시작 젬 보충을 패널을 처음 열 때 한다(패널 상태에 바로 보이게 먼저).
             (void)SaveLoad::GrantPendingStarterOnPanelOpen();
             // 화면 배치는 자리 자료가 있어야 그리므로 상태를 먼저 보낸다.
@@ -4402,6 +4444,7 @@ namespace SkyrimPoE::Runtime
 
         LoadLangNames();
         if (config) SkyUiTooltip::Install(*config);
+        GearPictures::Install();
         EnsureViewCreated(true);
 
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
@@ -4446,6 +4489,7 @@ namespace SkyrimPoE::Runtime
         }
         g_panelViewShown = false;
         g_acquiredFocus = false;
+        GearPictures::Tick(false);
     }
 
     namespace
@@ -4543,6 +4587,15 @@ namespace SkyrimPoE::Runtime
             const std::string openArg = json{ { "tab", std::string(TabNameFromId(g_activeTab.load(std::memory_order_acquire))) } }.dump();
             UiHost::Call(UiHost::View::Panel, kJsOnPanelOpen, openArg.c_str());
             PushPanelStateToJs();
+            GearPictures::ResendAll();
+        }
+        const bool gearOpen = panelOpen && panelReady && Core::ActiveContentGeneration() >= 1 &&
+            g_activeTab.load(std::memory_order_acquire) == kTabGear;
+        GearPictures::Tick(gearOpen);
+        if (gearOpen) {
+            if (const auto update = GearPictures::TakeUpdate()) {
+                UiHost::Call(UiHost::View::Panel, kJsUpdateGearPictures, update->c_str());
+            }
         }
         if (panelOpen && panelReady) {
             if (g_activeTab.load(std::memory_order_acquire) == kTabMaps &&

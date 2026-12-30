@@ -26,7 +26,7 @@ def test_identify_replace_recover_and_incompatible_jewel(preview_page):
         == 1
     )
     js(
-        "[...document.querySelectorAll('#g2-bag button')].find(b=>b.textContent.includes('루비')).click()"
+        "[...document.querySelectorAll('#g2-bag button')].find(b=>b.getAttribute('aria-label').includes('루비')).click()"
     )
     js(
         "[...document.querySelectorAll('#g2-currency button')].find(b=>b.textContent.includes('제왕')).click()"

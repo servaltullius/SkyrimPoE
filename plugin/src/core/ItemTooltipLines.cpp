@@ -62,7 +62,7 @@ namespace SkyrimPoE::Core
             case TokenSlotGroup::Gloves:                return "장갑";
             case TokenSlotGroup::Boots:                 return "신발";
             case TokenSlotGroup::Jewelry:               return "장신구";
-            case TokenSlotGroup::Belt:                  return "벨트";
+            case TokenSlotGroup::Belt:                  return "허리띠";
             case TokenSlotGroup::Jewel:                 return "주얼";
             case TokenSlotGroup::Map:                   return "지도";
             default:                                          return "장비";

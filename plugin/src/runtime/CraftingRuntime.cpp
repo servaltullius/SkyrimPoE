@@ -409,7 +409,7 @@ namespace SkyrimPoE::Runtime
             }
             const bool belt = slotGroup == Core::TokenSlotGroup::Belt;
             if (belt && !(features.virtualSlots && features.charms)) {
-                return std::string_view("벨트 토큰 감정은 아직 열리지 않았습니다.");
+                return std::string_view("허리띠 토큰 감정은 아직 열리지 않았습니다.");
             }
             if (!player || !g_gen1ItemPack) {
                 return std::string_view("아이템 데이터가 아직 준비되지 않았습니다.");
@@ -2525,7 +2525,7 @@ namespace SkyrimPoE::Runtime
             res.ok = true;
             res.resultBaseFormId = baseFormId;
             res.resultKey = finalKey;
-            res.message = std::string(misc->GetName() ? misc->GetName() : "벨트") + "을(를) 장착했습니다.";
+            res.message = std::string(misc->GetName() ? misc->GetName() : "허리띠") + "을(를) 장착했습니다.";
         });
 
         if (res.ok) {

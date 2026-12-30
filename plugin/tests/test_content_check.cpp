@@ -294,7 +294,7 @@ POE_TEST("ContentCheck: collects malformed metadata, manifest format, duplicate 
 POE_TEST("UiBuildCheck: classifies every known operation and treats unknown operations as state-changing")
 {
     using namespace UiBuildCheck;
-    constexpr std::string_view readOnly[] = { "close", "refresh", "treeSearchFocus", "switchTab" };
+    constexpr std::string_view readOnly[] = { "close", "refresh", "treeSearchFocus", "gearShown", "switchTab" };
     constexpr std::string_view stateChanging[] = {
         "setBowSupports", "claimStarter", "linkStarter",
         "equip", "bindNativeSpell", "bindNativeSpellInMeta", "bindNativeAttack", "assignInput", "clearInput", "unequip", "socket", "unsocket", "link", "toggleAura", "uncutEngrave", "uncutLevelUp",
@@ -322,13 +322,13 @@ POE_TEST("UiBuildCheck: accepts matching build ID and protocol")
 {
     using namespace UiBuildCheck;
     constexpr auto buildId = "1234567890abcdef";
-    // 7: 게임 중 표시와 화면 배치.
-    static_assert(kUiProtocolVersion == 7);
-    const auto result = Evaluate(buildId, 7, buildId, kUiProtocolVersion);
+    // 8: 장비 화면과 게임이 찍은 장비 그림.
+    static_assert(kUiProtocolVersion == 8);
+    const auto result = Evaluate(buildId, 8, buildId, kUiProtocolVersion);
     POE_CHECK(result.match);
     POE_CHECK(result.reason.empty());
-    // 앞 판(6)의 UI는 상태를 바꾸지 못한다.
-    const auto stale = Evaluate(buildId, 6, buildId, kUiProtocolVersion);
+    // 앞 판(7)의 UI는 상태를 바꾸지 못한다.
+    const auto stale = Evaluate(buildId, 7, buildId, kUiProtocolVersion);
     POE_CHECK(!stale.match);
     POE_CHECK(stale.reason == "UI protocol mismatch");
 }

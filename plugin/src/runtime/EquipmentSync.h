@@ -64,6 +64,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool IsTwoHandedWeapon(const RE::TESObjectWEAP* weapon) noexcept;
         [[nodiscard]] static std::optional<Core::Gen1EquipmentCategory> ClassifyGen1Equipment(
             const RE::TESBoundObject* baseObj);
+        // 장비 탭이 그릴 그림의 종류(결정 571). 분류하지 못한 폼이면 빈 문자열이다.
+        [[nodiscard]] static std::string EquipmentArt(RE::FormID baseFormId);
 
         // 개별 장비 1건(착용 또는 가방)의 EquippedSlotInput 산출
         [[nodiscard]] static Core::EquippedSlotInput BuildSlotInput(

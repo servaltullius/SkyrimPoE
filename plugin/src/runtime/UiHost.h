@@ -71,6 +71,18 @@ namespace SkyrimPoE::Runtime::UiHost
     // 그 뷰 페이지의 window.<function>(argument)를 부른다. 인자는 JSON 문자열 그대로.
     void Call(View which, const char* function, const char* argument);
 
+    // 게임 장치로 만든 텍스처를 페이지의 그림으로 등록한다(결정 571). 색은 알파를 미리 곱한 sRGB 바이트다.
+    // Magelight가 GPU로 그리지 않으면 등록할 수 없다.
+    struct PageImage
+    {
+        std::uint32_t id{ 0 };  // 0 = 실패
+        std::string url;
+    };
+    [[nodiscard]] bool CanAddPageImages() noexcept;
+    [[nodiscard]] PageImage AddPageImage(const std::string& name, void* shaderResourceView, std::uint32_t width, std::uint32_t height);
+    // 페이지가 더 쓰지 않을 때만 부른다.
+    void RemovePageImage(std::uint32_t id);
+
     // 패널 열기: 게임을 멈추는 UI 모드를 요청한다(아직 실행되지 않은 자기 해제가 있으면 되찾는다).
     UiModeRequest RequestUiMode();
     // 패널 닫기: 들어가기 전이면 요청을 거두고, 들어갔으면(또는 Reclaim으로 유지 중이면) 놓는다.

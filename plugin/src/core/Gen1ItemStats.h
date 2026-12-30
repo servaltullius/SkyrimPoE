@@ -26,6 +26,9 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::optional<Gen1EquipmentCategory> ClassifyGen1Equipment(
         EquipSlot slot, DefenseSubtype subtype);
 
+    // 장비 탭이 그릴 그림의 종류(결정 571). ui/img/gear의 파일 이름이거나, 장신구·주얼이면 그 앞부분이다.
+    [[nodiscard]] std::string Gen1EquipmentArt(const Gen1EquipmentCategory& category, const WeaponClassification& weapon = {});
+
     struct Gen1HandLayout
     {
         bool keepOffHand = true;

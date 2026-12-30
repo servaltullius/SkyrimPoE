@@ -1,7 +1,4 @@
-"""머리줄의 제목, 탭, 오른쪽 레벨 표시와 단추가 좁은 화면에서도 겹치지 않는지 네 탭에서 확인한다.
-
-패널이 1110px보다 좁을 때 머리줄을 줄이는 규칙(.sk-narrow)은 스킬 탭에만 있어 그 폭은 스킬 탭만 본다.
-"""
+"""머리줄의 제목, 탭, 오른쪽 레벨 표시와 단추가 좁은 화면에서도 겹치지 않는지 네 탭에서 확인한다."""
 
 import json
 
@@ -46,8 +43,6 @@ def test_title_tabs_and_level_do_not_overlap(preview_page):
         for scale in scales:
             js(SCALE.replace("SCALE_VALUE", str(scale)))
             for tab, header in json.loads(js(HEADER)).items():
-                if header["narrow"] and tab != "skills":
-                    continue
                 lines[size, scale, tab] = header["lines"]
                 # 제목이 접히고도 모자랄 때만 경험치 막대를 줄인다.
                 assert header["bar"] == 96 or header["lines"] != 1 or header["narrow"], (size, scale, tab, header)

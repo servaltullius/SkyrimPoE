@@ -347,82 +347,71 @@
         </section>
       </div>
 
-      <!-- 탭 3(세대 1): 장착 장비 수치, 봉인 토큰 감정, 오브 제작. 그리기는 gear.js. -->
+      <!-- 탭 3(세대 1, 결정 571): 왼쪽 착용 장비 인형과 가방, 가운데 고른 장비와 토큰 감정, 오른쪽 오브 제작, 아래 능력치 한 줄. 그리기는 gear.js. -->
       <div id="tab-panel-gear2" class="g2 hidden">
-        <section class="g2-col g2-left">
+        <section class="g2-col g2-left" aria-label="착용 장비와 가방">
           <div class="g2-head">
-            <h2 class="g2-title">장착 장비</h2>
-            <span id="g2-eq-count" class="g2-head-sub"></span>
+            <h2 class="g2-title">착용 장비</h2>
+            <span id="g2-eq-note" class="g2-note is-warn"></span>
           </div>
-          <div id="g2-left-scroll" class="g2-scroll">
-            <div id="g2-equipped" class="g2-list"></div>
-            <div class="g2-section-label"><span id="g2-bag-label">감정한 장비</span> <span id="g2-bag-count" class="g2-section-count"></span></div>
-            <div id="g2-bag" class="g2-list"></div>
+          <div id="g2-doll" class="g2-doll"></div>
+          <div id="g2-charms" class="g2-charms"></div>
+          <div class="g2-head g2-bag-head">
+            <h2 id="g2-bag-label" class="g2-title">가방 장비</h2>
+            <div id="g2-bag-pages" class="g2-pages"></div>
           </div>
+          <div id="g2-bag" class="g2-bag"></div>
+          <div id="g2-bag-note" class="g2-bag-note"></div>
         </section>
 
-        <section class="g2-col g2-mid">
+        <section class="g2-col g2-mid" aria-label="고른 장비">
           <div class="g2-head">
-            <h2 class="g2-title">장비 상세</h2>
-            <span id="g2-item-tag" class="g2-head-sub"></span>
+            <span id="g2-item-tag" class="g2-note"></span>
+            <span id="g2-item-changes" class="g2-changes"></span>
           </div>
-          <div id="g2-item-scroll" class="g2-scroll g2-item-scroll">
-            <div id="g2-item" class="g2-item"></div>
+          <div id="g2-item" class="g2-item"></div>
+          <div class="g2-head g2-token-head">
+            <h2 class="g2-title"><span class="is-wide">토큰·주얼 </span>감정</h2>
+            <span id="g2-wisdom" class="g2-note"></span>
+            <div id="g2-token-pages" class="g2-pages"></div>
           </div>
-          <div class="g2-identify">
-            <div class="g2-identify-head">
-              <span class="g2-identify-title">토큰·주얼 감정</span>
-              <span id="g2-wisdom" class="g2-wisdom"></span>
-            </div>
-            <div id="g2-tokens" class="g2-list g2-token-list"></div>
-          </div>
+          <div id="g2-tokens" class="g2-tokens"></div>
         </section>
 
-        <aside class="g2-col g2-right">
-          <section id="g2-craft" class="g2-orbs hidden" aria-label="오브 제작">
-            <div class="g2-orb-switch" role="group" aria-label="오브 종류">
-              <button id="g2-mode-item" class="g2-btn is-selected" type="button" aria-pressed="true">장비 화폐</button>
-              <button id="g2-mode-gem" class="g2-btn" type="button" aria-pressed="false">쥬얼러</button>
+        <aside class="g2-col g2-right" aria-label="오브 제작">
+          <div id="g2-craft" class="g2-craft hidden">
+            <div class="g2-switch" role="group" aria-label="오브 종류">
+              <button id="g2-mode-item" type="button" aria-pressed="true">장비 화폐</button>
+              <button id="g2-mode-gem" type="button" aria-pressed="false">쥬얼러</button>
             </div>
-            <div class="g2-orb-target"><span>대상</span><span id="g2-craft-target" class="g2-craft-target"></span></div>
-            <div id="g2-orb-modes" class="g2-orb-modes">
-              <div id="g2-currency" class="g2-orb-mode g2-cur-grid"></div>
-              <div id="g2-gem-mode" class="g2-orb-mode is-inactive">
-                <div id="g2-gem-list" class="g2-list g2-gem-list"></div>
-                <div id="g2-jeweller" class="g2-cur-grid"></div>
+            <div id="g2-currency" class="g2-orbs"></div>
+            <div id="g2-gem-mode" class="g2-gems hidden">
+              <div id="g2-gem-list" class="g2-gem-list"></div>
+              <div id="g2-gem-pages" class="g2-pages"></div>
+              <div id="g2-jeweller" class="g2-orbs"></div>
+            </div>
+            <div class="g2-use">
+              <div class="g2-use-top">
+                <strong id="g2-craft-name"></strong>
+                <span id="g2-tiers" class="g2-tiers" role="group" aria-label="오브 등급"></span>
+              </div>
+              <div id="g2-craft-result" class="g2-craft-result">
+                <p id="g2-craft-message" class="g2-craft-msg" role="status"></p>
+                <div class="g2-use-act">
+                  <button id="g2-craft-use" class="g2-big" type="button" disabled>사용</button>
+                  <button id="g2-craft-cancel" class="g2-big is-plain" type="button" disabled>선택 해제</button>
+                </div>
               </div>
             </div>
-            <div id="g2-craft-result" class="g2-craft-result g2-orb-result">
-              <span id="g2-craft-message" class="g2-craft-msg" role="status"></span>
-              <button id="g2-craft-use" class="g2-btn" type="button" disabled>사용</button>
-              <button id="g2-craft-cancel" class="g2-btn" type="button" disabled>취소</button>
-            </div>
-          </section>
-          <div id="g2-right-scroll" class="g2-scroll">
-            <div class="g2-head">
-              <h2 class="g2-title">능력치</h2>
-            </div>
-            <div id="g2-stats" class="sk2-kv g2-kv"></div>
-            <div id="g2-slots" class="g2-craft hidden">
-              <div class="g2-craft-head">
-                <span class="g2-craft-title">반지 2·허리띠</span>
-              </div>
-              <div id="g2-virtual" class="g2-list"></div>
-              <div id="g2-virtual-error" class="g2-craft-result hidden"></div>
-              <div class="g2-craft-head">
-                <span class="g2-craft-title">호신부</span>
-                <span id="g2-charm-open" class="g2-craft-target"></span>
-              </div>
-              <div id="g2-charm-slots" class="g2-list"></div>
-              <div id="g2-charm-bag" class="g2-list"></div>
-              <div id="g2-charm-error" class="g2-craft-result hidden"></div>
-            </div>
-            <div id="g2-locked" class="g2-locked">
-              <div class="g2-locked-title">아직 열리지 않은 기능</div>
-              <p id="g2-locked-text" class="g2-locked-text">화폐 오브 제작, 호신부, 두 번째 반지·허리띠 칸은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.</p>
+            <div class="g2-result">
+              <h3>방금 바뀐 것</h3>
+              <div id="g2-result-lines" class="g2-result-lines"></div>
             </div>
           </div>
+          <p id="g2-locked" class="g2-locked">화폐 오브 제작은 다음 업데이트에서 열립니다. 지금은 봉인 토큰을 감정하고, 입은 장비의 PoE 수치를 확인할 수 있습니다.</p>
         </aside>
+
+        <div id="g2-strip" class="sk2-strip"></div>
       </div>
 
       <!-- 탭 4: 지도 장치 · 아틀라스 · 4차 전직 · 안전 제거 (6단계, 결정 166) -->

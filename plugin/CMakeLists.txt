@@ -135,6 +135,7 @@ add_library(skyrimpoe_core STATIC
     src/core/SkyUiTooltip.cpp
     src/core/ItemTooltipLines.cpp
     src/core/Gen1ItemStats.cpp
+    src/core/PictureCutout.cpp
     src/core/Gen1LootTable.cpp
     src/core/Gen1MapDrops.cpp
     src/core/Gen1DropForms.cpp
@@ -239,6 +240,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/DeathListener.cpp
         src/runtime/UiBridge.cpp
         src/runtime/UiHost.cpp
+        src/runtime/GearPictures.cpp
         src/runtime/UserSettingsStore.cpp
         src/runtime/SettingsMenu.cpp
         src/runtime/TooltipProbe.cpp
@@ -331,6 +333,7 @@ add_executable(skyrimpoe_tests
     tests/test_sky_ui_tooltip.cpp
     tests/test_grid.cpp
     tests/test_p5_item_stats.cpp
+    tests/test_picture_cutout.cpp
     tests/test_p5_loot_table.cpp
     tests/test_p5_drop_forms.cpp
     tests/test_p5_identification.cpp
@@ -524,6 +527,10 @@ add_custom_target(package_mod
         "${POE_UI_DIR}/img/rule.png"
         "${POE_UI_DIR}/img/lock.png"
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img"
+    # 장비 탭 그림(결정 571, tools/ui-art/make_gear_art.py와 make_orb_art.py로 만듦)
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${POE_UI_DIR}/img/gear"
+        "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img/gear"
     COMMAND "${Python3_EXECUTABLE}" "${POE_OAR_PACKAGER}" --package-dir "${POE_PACKAGE_DIR}"
     COMMAND "${Python3_EXECUTABLE}" -I "${POE_VFX_GENERATOR}" --out-dir "${POE_VFX_DIR}" --check
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"

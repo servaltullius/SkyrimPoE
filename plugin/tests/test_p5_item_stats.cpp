@@ -520,3 +520,26 @@ POE_TEST("P5 gen1 melee passives follow the PoE base weapon class, not the Skyri
     POE_CHECK(Gen1MeleeWeaponTag(fixtures, "base.Fixture_Dagger") == std::optional<std::string>("Dagger"));
     POE_CHECK(!Gen1MeleeWeaponTag(fixtures, "base.Fixture_Spear"));
 }
+
+POE_TEST("The gear tab draws each Skyrim equipment type with its own picture")
+{
+    using enum SkyrimWeaponKind;
+    const auto weapon = [](SkyrimWeaponKind kind, bool warhammer = false) {
+        return Gen1EquipmentArt(*ClassifyGen1Equipment(kind), { kind, warhammer });
+    };
+    POE_CHECK(weapon(OneHandSword) == "sword" && weapon(OneHandDagger) == "dagger");
+    POE_CHECK(weapon(OneHandAxe) == "axe" && weapon(OneHandMace) == "mace");
+    POE_CHECK(weapon(TwoHandSword) == "greatsword" && weapon(TwoHandAxe) == "battleaxe");
+    POE_CHECK(weapon(TwoHandAxe, true) == "warhammer");
+    POE_CHECK(weapon(Bow) == "bow" && weapon(Crossbow) == "crossbow" && weapon(Staff) == "staff");
+
+    const auto armour = [](EquipSlot slot, DefenseSubtype type) { return Gen1EquipmentArt(*ClassifyGen1Equipment(slot, type)); };
+    POE_CHECK(armour(EquipSlot::Helmet, DefenseSubtype::Armour) == "helm_heavy");
+    POE_CHECK(armour(EquipSlot::Body, DefenseSubtype::EnergyShield) == "body_cloth");
+    POE_CHECK(armour(EquipSlot::Gloves, DefenseSubtype::Evasion) == "gloves_light");
+    POE_CHECK(armour(EquipSlot::Boots, DefenseSubtype::Armour) == "boots_heavy");
+    POE_CHECK(armour(EquipSlot::OffHand, DefenseSubtype::Evasion) == "shield_light");
+    POE_CHECK(armour(EquipSlot::Ring1, DefenseSubtype::None) == "ring" && armour(EquipSlot::Amulet, DefenseSubtype::None) == "amulet");
+    POE_CHECK(Gen1EquipmentArt({ Gen1ItemFamily::Belt, std::nullopt }) == "belt");
+    POE_CHECK(Gen1EquipmentArt({ Gen1ItemFamily::Jewel, std::nullopt }) == "jewel");
+}

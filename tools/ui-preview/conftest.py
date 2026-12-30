@@ -172,8 +172,11 @@ def _preview_browser(tmp_path):
         )
         endpoint = profile / "DevToolsActivePort"
         for _ in range(150):
-            if endpoint.is_file():
-                port = endpoint.read_text().splitlines()[0]
+            try:
+                port = endpoint.read_text().partition("\n")[0]
+            except (FileNotFoundError, PermissionError):  # Edge has not finished writing it
+                port = ""
+            if port:
                 with urllib.request.urlopen(
                     f"http://127.0.0.1:{port}/json/list", timeout=2
                 ) as response:

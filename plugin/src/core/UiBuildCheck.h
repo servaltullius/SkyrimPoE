@@ -15,7 +15,8 @@ namespace SkyrimPoE::Core::UiBuildCheck
     // 5(P3): treeAllocatePath.choices는 새로 만나는 부모별 선택, tree.choiceSelections는 서버 확정 상태.
     // 6: 시작 젬 선택·연결을 분리한다. 이전 화면은 자동 지급 중단을 설명하지 못한다.
     // 7(결정 556): 패널의 hudLayout(키 이름 포함), 화면 배치를 저장하는 saveHudLayout, HUD 뷰의 poeSetHudLayout.
-    inline constexpr std::uint64_t kUiProtocolVersion = 7;
+    // 8(결정 571): 장비 줄의 art, 화폐의 minModLevel, 호신부의 baseFormId, 게임이 찍은 장비 3D 그림(poeUpdateGearPictures), 보이는 장비를 알리는 gearShown.
+    inline constexpr std::uint64_t kUiProtocolVersion = 8;
 
     enum class OperationKind { ReadOnly, StateChanging };
 
@@ -23,6 +24,7 @@ namespace SkyrimPoE::Core::UiBuildCheck
         { "close", OperationKind::ReadOnly },
         { "refresh", OperationKind::ReadOnly },
         { "treeSearchFocus", OperationKind::ReadOnly },
+        { "gearShown", OperationKind::ReadOnly },
         { "switchTab", OperationKind::ReadOnly },
         { "saveHudLayout", OperationKind::StateChanging },
         { "equip", OperationKind::StateChanging },

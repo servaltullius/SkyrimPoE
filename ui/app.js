@@ -46,7 +46,7 @@
   const sk2SpiritText = document.getElementById("sk2-spirit-text");
   const panelShell = document.querySelector(".panel-shell");
 
-  const UI_PROTOCOL_VERSION = 7;
+  const UI_PROTOCOL_VERSION = 8;
 
   // 결정 283: 고해상도 UI 배율. 뷰가 게임 해상도로 만들어지고 CSS 픽셀이 화면 픽셀과 1:1이라,
   // 화면 세로 1080을 기준으로 키운다(1080 이하는 1배). 자동 배율과 배수는 설정 메뉴(결정 556)나 INI [UI]에서 바꾼다.

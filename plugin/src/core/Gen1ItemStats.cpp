@@ -73,6 +73,39 @@ namespace SkyrimPoE::Core
         return std::nullopt;
     }
 
+    std::string Gen1EquipmentArt(const Gen1EquipmentCategory& category, const WeaponClassification& weapon)
+    {
+        const auto armour = [&](std::string_view part) {
+            const auto defence = category.defence.value_or(Gen1Defence::Heavy);
+            return std::string{ part } + (defence == Gen1Defence::Heavy ? "_heavy" : defence == Gen1Defence::Light ? "_light" : "_cloth");
+        };
+        switch (category.family) {
+        case Gen1ItemFamily::OneHandMelee:
+        case Gen1ItemFamily::TwoHandMelee:
+            switch (weapon.kind) {
+            case SkyrimWeaponKind::OneHandDagger: return "dagger";
+            case SkyrimWeaponKind::OneHandAxe:    return "axe";
+            case SkyrimWeaponKind::OneHandMace:   return "mace";
+            case SkyrimWeaponKind::TwoHandSword:  return "greatsword";
+            case SkyrimWeaponKind::TwoHandAxe:    return weapon.isWarhammer ? "warhammer" : "battleaxe";
+            default:                              return "sword";
+            }
+        case Gen1ItemFamily::Bow:      return "bow";
+        case Gen1ItemFamily::Crossbow: return "crossbow";
+        case Gen1ItemFamily::Staff:    return "staff";
+        case Gen1ItemFamily::Shield:   return armour("shield");
+        case Gen1ItemFamily::Helmet:   return armour("helm");
+        case Gen1ItemFamily::Body:     return armour("body");
+        case Gen1ItemFamily::Gloves:   return armour("gloves");
+        case Gen1ItemFamily::Boots:    return armour("boots");
+        case Gen1ItemFamily::Amulet:   return "amulet";
+        case Gen1ItemFamily::Ring:     return "ring";
+        case Gen1ItemFamily::Belt:     return "belt";
+        case Gen1ItemFamily::Jewel:    return "jewel";
+        }
+        return {};
+    }
+
     Gen1HandLayout GetGen1HandLayout(SkyrimWeaponKind right, SkyrimWeaponKind left, bool hasShield) noexcept
     {
         using enum SkyrimWeaponKind;
