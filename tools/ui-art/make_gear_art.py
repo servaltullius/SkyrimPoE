@@ -15,11 +15,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "ui" / "img" / "gear"
 MODELS = Path(__file__).with_name("gear_art_models.py")
+# 게임이 찍는 무기(LayDiagonally)처럼 위쪽 끝이 왼쪽 위로 가게 뒤집는다. 개수와 요구치 표시가 비는 두 구석에 놓인다.
+WEAPONS = {"axe", "battleaxe", "bow", "crossbow", "dagger", "greatsword", "mace", "staff", "sword", "warhammer"}
 
 
 def blender() -> str:
@@ -49,6 +51,8 @@ def main() -> None:
         rendered = sorted(Path(folder).glob("*.png"))
         for source in rendered:
             image = Image.open(source).convert("RGBA")
+            if source.stem in WEAPONS:
+                image = ImageOps.mirror(image)
             for path, size in sizes(source.stem):
                 save(image, path, size)
     print(f"{len(rendered)}개를 {OUT}에 저장했습니다.")

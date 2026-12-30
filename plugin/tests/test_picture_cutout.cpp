@@ -3,6 +3,7 @@
 #include "core/PictureCutout.h"
 
 #include <array>
+#include <numbers>
 
 using namespace SkyrimPoE::Core;
 
@@ -97,6 +98,101 @@ POE_TEST("A dark item is lit up without changing its hue, and a bright one is le
     auto black = plain(0, 0, 0);
     LightenPicture(black);
     POE_CHECK(black.rgba == plain(0, 0, 0).rgba);
+}
+
+namespace
+{
+    // 가운데를 지나는 막대. (dx, dy)는 막대가 뻗은 방향이고, 위쪽 끝의 4분의 1은 파란색, 나머지는 붉은색이다.
+    Picture Rod(std::uint32_t side, double length, double thickness, double dx, double dy)
+    {
+        Picture picture{ .width = side, .height = side, .rgba = std::vector<std::uint8_t>(side * side * 4ull, 0) };
+        const double size = std::hypot(dx, dy), middle = (side - 1) * 0.5;
+        for (std::uint32_t y = 0; y < side; ++y) {
+            for (std::uint32_t x = 0; x < side; ++x) {
+                const double along = ((x - middle) * dx + (y - middle) * dy) / size;
+                const double across = ((x - middle) * dy - (y - middle) * dx) / size;
+                if (std::abs(along) <= length * 0.5 && std::abs(across) <= thickness * 0.5) {
+                    auto* pixel = &picture.rgba[(y * side + x) * 4ull];
+                    pixel[along * (dy > 0.0 ? 1.0 : -1.0) < -length * 0.25 ? 2 : 0] = 200;
+                    pixel[3] = 255;
+                }
+            }
+        }
+        return picture;
+    }
+
+    double AlphaSum(const Picture& picture)
+    {
+        double sum = 0.0;
+        for (std::size_t i = 3; i < picture.rgba.size(); i += 4) {
+            sum += picture.rgba[i];
+        }
+        return sum;
+    }
+
+    // 파란 끝이 그림의 어느 구석에 있는지: 왼쪽이면 x가, 위쪽이면 y가 0.5보다 작다.
+    std::array<double, 2> BlueEnd(const Picture& picture)
+    {
+        double sum = 0.0, sumX = 0.0, sumY = 0.0;
+        for (std::uint32_t y = 0; y < picture.height; ++y) {
+            for (std::uint32_t x = 0; x < picture.width; ++x) {
+                const double blue = picture.rgba[(static_cast<std::size_t>(picture.width) * y + x) * 4 + 2];
+                sum += blue, sumX += blue * x, sumY += blue * y;
+            }
+        }
+        return { sumX / sum / picture.width, sumY / sum / picture.height };
+    }
+}
+
+POE_TEST("A long weapon is laid with its upper end at the top left, without being stretched or cut")
+{
+    // 곧게 선 것과 조금 기운 것, 이미 왼쪽 위로 누운 것, 오른쪽 위로 누운 것, 거의 옆으로 누운 것
+    for (const double dx : { 0.0, 0.1, -0.1, 0.6, 1.0, -0.6, -1.0, 9.0, -9.0 }) {
+        const auto rod = Rod(160, 120.0, 8.0, dx, 1.0);
+        const auto laid = LayDiagonally(rod);
+        const double side = (120.0 + 8.0) / std::numbers::sqrt2;
+        POE_CHECK(std::abs(laid.width - side) <= 4.0 && std::abs(laid.height - side) <= 4.0);
+        POE_CHECK(std::abs(AlphaSum(laid) / AlphaSum(rod) - 1.0) < 0.02);
+        const auto [x, y] = BlueEnd(laid);
+        POE_CHECK(x < 0.3 && y < 0.3);
+    }
+}
+
+POE_TEST("A weapon that is not long, or a picture without anything in it, is not turned")
+{
+    const auto broad = Rod(80, 60.0, 40.0, 0.0, 1.0);
+    POE_CHECK(LayDiagonally(broad).rgba == broad.rgba);
+    const Picture empty{ .width = 4, .height = 4, .rgba = std::vector<std::uint8_t>(64, 0) };
+    POE_CHECK(LayDiagonally(empty).rgba == empty.rgba);
+}
+
+POE_TEST("The dark parts of a thin item are lifted while its highlights stay apart")
+{
+    // 폭이 width이고 높이가 100인 막대. 위에서부터 어두운 곳, 밝은 곳, 가장 밝은 곳이다.
+    const auto lifted = [](std::uint32_t width) {
+        Picture picture{ .width = width, .height = 100, .rgba = {} };
+        for (std::uint32_t y = 0; y < 100; ++y) {
+            for (std::uint32_t x = 0; x < width; ++x) {
+                const std::uint8_t value = y < 90 ? 54 : y < 95 ? 162 : 216;
+                picture.rgba.insert(picture.rgba.end(), { value, static_cast<std::uint8_t>(value / 2), 0, 255 });
+            }
+        }
+        LiftThinPicture(picture);
+        const auto at = [&](std::uint32_t y, int channel) { return static_cast<int>(picture.rgba[y * width * 4ull + channel]); };
+        POE_CHECK(std::abs(at(0, 0) - at(0, 1) * 2) <= 1 && at(0, 2) == 0 && at(0, 3) == 255);  // 색조와 투명도는 그대로다
+        return std::array{ at(0, 0), at(92, 0), at(99, 0) };
+    };
+    POE_CHECK((lifted(60) == std::array{ 54, 162, 216 }));
+    POE_CHECK((lifted(5) == std::array{ 80, 191, 231 }));
+    const auto between = lifted(13);
+    POE_CHECK(between[0] > 54 && between[0] < 80);
+
+    Picture edge{ .width = 1, .height = 40, .rgba = {} };
+    for (int i = 0; i < 40; ++i) {
+        edge.rgba.insert(edge.rgba.end(), { 100, 40, 0, 100 });
+    }
+    LiftThinPicture(edge);
+    POE_CHECK(edge.rgba[0] == 100 && edge.rgba[1] == 40);  // 알파를 미리 곱한 색은 알파를 넘지 않는다
 }
 
 POE_TEST("Items on screen get a picture even when the player owns more than the limit")

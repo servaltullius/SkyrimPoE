@@ -2932,6 +2932,7 @@ html, body {
 .g2-slot-art img { width: 100%; height: 100%; }
 .g2-slot-name { flex: none; padding: 1px 5px 4px; font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .g2-flag { position: absolute; left: 0; top: 0; max-width: 100%; box-sizing: border-box; padding: 1px 6px 2px; background: #5b221b; color: #ffd2c6; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; }
+.g2-slot:is([data-slot=main], [data-slot=off]) .g2-flag { left: auto; right: 0; } /* 무기의 위쪽 끝이 왼쪽 위에 온다 */
 .g2-flag.is-raw { background: #3a342c; color: var(--sk-text); }
 .g2-slot[data-slot=main] { grid-area: 1 / 1 / 3 / 5; }
 .g2-slot[data-slot=helm] { grid-area: 1 / 5 / 2 / 9; }
@@ -2955,12 +2956,12 @@ html, body {
 /* 왼쪽: 가방 */
 .g2-bag-head { margin-top: 8px; border-top: 1px solid var(--sk-line-strong); }
 .g2-bag { flex: 1 0 var(--bag-min); min-height: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: var(--row); gap: var(--gap); align-content: start; margin: 0 var(--inset); --row: var(--tile); --gap: 6px; }
-.g2-tile { position: relative; min-width: 0; min-height: 0; padding: 4px; }
+.g2-tile { position: relative; min-width: 0; min-height: 0; padding: 3px; }
 .g2-tile img { width: 100%; height: 100%; }
 .g2-tile.is-off { opacity: 0.35; }
-.g2-count { position: absolute; right: 3px; bottom: 1px; padding: 0 3px; background: rgba(10, 9, 12, 0.78); font-size: 13px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.g2-count { position: absolute; right: 0; top: 0; padding: 0 3px; background: rgba(10, 9, 12, 0.78); font-size: 13px; line-height: 17px; font-variant-numeric: tabular-nums; }
 .g2-low { display: inline-block; width: 16px; background: #7a2c22; color: #ffe2da; font-size: 12px; font-weight: 700; line-height: 16px; text-align: center; }
-.g2-tile .g2-low { position: absolute; left: 0; top: 0; }
+.g2-tile .g2-low { position: absolute; left: 0; bottom: 0; } /* 개수처럼 누운 무기가 비우는 구석에 둔다 */
 .g2-bag-note { flex: none; height: 28px; padding: 0 var(--inset); font-size: 13px; line-height: 26px; color: var(--sk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* 가운데: 고른 장비 */

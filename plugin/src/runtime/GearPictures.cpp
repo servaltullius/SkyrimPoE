@@ -386,6 +386,11 @@ namespace SkyrimPoE::Runtime::GearPictures
                 return;
             }
             Core::LightenPicture(*picture);
+            const auto* object = RE::TESForm::LookupByID(form);
+            if (object && object->Is(RE::FormType::Weapon)) {
+                *picture = Core::LayDiagonally(std::move(*picture));
+                Core::LiftThinPicture(*picture);
+            }
             auto& entry = g_entries[form];
             const auto big = Core::ShrinkPicture(*picture, kBigSide);
             if (!MakePageTexture(device, big, std::format("gear-{:08X}-big", form), entry.big) ||

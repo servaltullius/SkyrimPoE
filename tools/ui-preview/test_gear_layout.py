@@ -103,6 +103,36 @@ def test_the_longest_craft_result_fits(preview_page, size, scale):
     assert faults(js, scale, "full") == []
 
 
+# 표시(badge) 밑에 깔린 그림의 불투명한 정도(0~1). 그림은 칸에 맞춰 줄어들므로 실제로 그려진 자리에서 잰다.
+COVERED = """window.covered=(badge,img)=>{
+  const b=badge.getBoundingClientRect(), box=img.getBoundingClientRect(), k=Math.min(box.width/img.naturalWidth,box.height/img.naturalHeight);
+  const left=box.left+(box.width-img.naturalWidth*k)/2, top=box.top+(box.height-img.naturalHeight*k)/2;
+  const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+  const g=c.getContext('2d'); g.drawImage(img,0,0);
+  const x0=Math.max(0,Math.floor((b.left-left)/k)), y0=Math.max(0,Math.floor((b.top-top)/k));
+  const x1=Math.min(c.width,Math.ceil((b.right-left)/k)), y1=Math.min(c.height,Math.ceil((b.bottom-top)/k));
+  if(x1<=x0||y1<=y0)return 0;
+  const a=g.getImageData(x0,y0,x1-x0,y1-y0).data; let sum=0;
+  for(let i=3;i<a.length;i+=4)sum+=a[i];
+  return sum/255/(a.length/4);};0"""
+
+
+@pytest.mark.parametrize(("size", "scale"), [SIZES[1], SIZES[4], SIZES[6]])
+def test_marks_do_not_cover_the_weapon(preview_page, size, scale):
+    js, wait = open_gear(preview_page, "&craft=1", size, scale)
+    js(COVERED)
+    for name in ("sword", "dagger", "axe", "mace", "staff", "greatsword", "battleaxe", "warhammer", "bow", "crossbow"):
+        js(f"""{{ const tile=all('.g2-tile')[0], main=slot('main');
+          tile.querySelectorAll('.g2-count,.g2-low').forEach(n=>n.remove()); main.querySelectorAll('.g2-flag').forEach(n=>n.remove());
+          const mark=(to,tag,name,text)=>{{const n=document.createElement(tag);n.className=name;n.textContent=text;to.appendChild(n)}};
+          mark(tile,'span','g2-count','2'); mark(tile,'b','g2-low','!'); mark(main,'span','g2-flag','옵션 없음');
+          tile.querySelector('img').src='img/gear/s/{name}.png'; main.querySelector('img').src='img/gear/{name}.png'; }}0""")
+        wait("[all('.g2-tile')[0],slot('main')].every(n=>{const i=n.querySelector('img');return i.complete&&i.naturalWidth>0})")
+        hidden = js("(()=>{const t=all('.g2-tile')[0],m=slot('main'),i=t.querySelector('img');"
+                    "return [covered(t.querySelector('.g2-count'),i),covered(t.querySelector('.g2-low'),i),covered(m.querySelector('.g2-flag'),m.querySelector('img'))]})()")
+        assert max(hidden) < 0.25, (name, hidden)
+
+
 def test_using_an_orb_shows_what_changed_and_keeps_the_orb(preview_page):
     js, wait = open_gear(preview_page, "&craft=1")
     assert js("itemName()") == "전쟁 곡괭이"

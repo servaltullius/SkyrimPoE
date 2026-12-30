@@ -28,8 +28,14 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::optional<Picture> CutOutPicture(std::span<const std::uint8_t> overBlack,
         std::span<const std::uint8_t> overWhite, std::uint32_t width, std::uint32_t height, std::uint32_t rowPitch);
 
+    // 길쭉한 물체를 위쪽 끝이 왼쪽 위로 가게 대각선으로 눕힌다. 네모 칸에서 가장 길고 굵게 보이는 방향이다.
+    [[nodiscard]] Picture LayDiagonally(Picture picture);
+
     // 어두운 물체가 어두운 화면에 묻히지 않게 색조를 지키며 밝힌다. 밝은 물체는 그대로 둔다.
     void LightenPicture(Picture& picture);
+
+    // 가늘어서 묻히는 물체의 어두운 곳을 한 번 더 밝힌다. 가늘수록 더 밝히고, 넓은 물체는 그대로 둔다.
+    void LiftThinPicture(Picture& picture);
 
     // 긴 변이 maxSide가 되게 줄인다(면적 평균). 이미 작으면 그대로 돌려준다.
     [[nodiscard]] Picture ShrinkPicture(const Picture& source, std::uint32_t maxSide);
