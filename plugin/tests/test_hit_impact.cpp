@@ -106,6 +106,33 @@ POE_TEST("Even a light hit shows and a tenth of the life is the strongest push")
     POE_CHECK_NEAR(JoltStrength(5.0), 1.0, 1e-6);
 }
 
+POE_TEST("Every hit leaves a mark that fits its damage and the body")
+{
+    using enum HitMark;
+    for (const auto type : { DamageType::Physical, DamageType::Fire, DamageType::Cold, DamageType::Lightning, DamageType::Chaos }) {
+        for (const bool physical : { false, true }) {
+            for (const bool bleeds : { false, true }) {
+                for (const bool blunt : { false, true }) {
+                    const auto marks = MarksFor(type, physical, bleeds, blunt);
+                    POE_CHECK(marks.body || marks.element);
+                    POE_CHECK(marks.element.has_value() == (type != DamageType::Physical));
+                    const bool blood = marks.body == Cut || marks.body == Crush;
+                    POE_CHECK(blood == (physical && bleeds));
+                }
+            }
+        }
+    }
+    POE_CHECK((MarksFor(DamageType::Physical, true, true, false) == HitMarks{ .body = Cut }));
+    POE_CHECK((MarksFor(DamageType::Physical, true, true, true) == HitMarks{ .body = Crush }));
+    POE_CHECK((MarksFor(DamageType::Physical, true, false, true) == HitMarks{ .body = Hard }));
+    POE_CHECK((MarksFor(DamageType::Lightning, true, true, false) == HitMarks{ .body = Cut, .element = Lightning }));
+    POE_CHECK((MarksFor(DamageType::Cold, true, false, false) == HitMarks{ .element = Cold }));
+    POE_CHECK((MarksFor(DamageType::Fire, false, true, false) == HitMarks{ .element = Fire }));
+    POE_CHECK(MarkScale(0.0) == 0.0f && MarkScale(std::numeric_limits<double>::quiet_NaN()) == 0.0f);
+    POE_CHECK(MarkScale(0.001) >= 0.85f && MarkScale(0.05) > MarkScale(0.01));
+    POE_CHECK_NEAR(MarkScale(3.0), 1.2, 1e-6);
+}
+
 POE_TEST("Hit impact settings read the INI and the user file")
 {
     const auto defaults = LoadConfigFromString("").config;

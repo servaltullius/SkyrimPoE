@@ -489,8 +489,8 @@ namespace SkyrimPoE::Runtime
         }
         if (confirmedLoss > 0.0 && !isDamageOverTime) {
             const bool contact = sendHitReaction && origin == Origin::SecondaryAttack;
-            HitImpact::Strike(*target, { .lost = hitRes.absorbedByEs + hitLoss,
-                .blood = actualHpLoss > 0.0 && (contact || physicalFraction >= Core::kFleshShare), .weapon = contact, .from = totemActor });
+            HitImpact::Strike(*target, { .lost = hitRes.absorbedByEs + hitLoss, .type = dominantType,
+                .physical = contact || physicalFraction >= Core::kFleshShare, .blood = actualHpLoss > 0.0, .weapon = contact, .from = totemActor });
             BodyLook::Hit(target, dominantType);
         }
         return confirmedLoss > 0.0;

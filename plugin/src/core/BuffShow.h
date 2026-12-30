@@ -71,6 +71,7 @@ namespace SkyrimPoE::Core
     inline constexpr float kEvisDustSec = 1.1f;
     inline constexpr float kEvisStepSec = 0.32f;
     inline constexpr float kKnifeHitSec = 0.45f;
+    inline constexpr float kHitMarkSec = 0.6f;
     inline constexpr float kKnifeThrowSec = 0.3f;
     inline constexpr float kShadowBurstSec = 0.9f;
     inline constexpr float kShadeRiseSec = 0.9f;

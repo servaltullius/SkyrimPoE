@@ -82,7 +82,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         };
         struct Carrier { Handle body; Infection infection; };
         struct Transfer { Carrier source; Handle target; bool minion{}; };
-        struct Vine { Handle actor; std::vector<double> expiry; };
+        // arrives는 바닥의 덩굴이 그 적의 발밑에 닿는 때(주문을 쓴 뒤의 초)
+        struct Vine { Handle actor; std::vector<double> expiry; double arrives{}; };
         struct Crystal { Point at; double life{}; std::unordered_set<std::uint64_t> shots; };
         struct Zone
         {
@@ -664,6 +665,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
 
         constexpr float kOrbHeight = 95.0f;   // 폭풍 보주가 떠 있는 높이. 번개도 여기서 나간다
         constexpr float kVineStep = 100.0f;  // 덩굴 모델 하나의 길이
+        constexpr double kVineSpeed = 850.0;
 
         void Draw(const Zone& z)
         {
@@ -700,7 +702,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
                 break;
             // 삼킨 피해만큼 부푼다.
-            case Kind::LivingBomb: hold(ModelEffects::kLivingBomb, z.chest, 0.7f + 0.6f * static_cast<float>(z.fed)); break;
+            case Kind::LivingBomb: hold(ModelEffects::kLivingBomb, z.chest, 0.8f + 0.5f * static_cast<float>(z.fed)); break;
             case Kind::Thunderstorm: hold(ModelEffects::kRainfall, z.at, scale); break;
             case Kind::Entangle:
                 for (std::size_t i = 0; i + 1 < z.floor.size() && i < 32; ++i) {
@@ -720,7 +722,14 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     const auto actor = vine.actor.get();
                     if (!actor || actor->IsDead() || !actor->Is3DLoaded() ||
                         std::ranges::none_of(vine.expiry, [&](double expiry) { return expiry > z.clock.elapsed; })) continue;
-                    ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind, ModelEffects::BodyFeet(*actor), actor->GetScale());
+                    // 바닥의 덩굴이 닿은 뒤에 땅에서 올라와 감는다. 적마다 감긴 모양과 방향이 다르다.
+                    constexpr double kClimbSec = 0.35;
+                    constexpr float kTall = 118.0f, kTurn = 2.4f;
+                    const auto climbed = std::clamp((z.clock.elapsed - vine.arrives) / kClimbSec, 0.0, 1.0);
+                    if (climbed <= 0.0) continue;
+                    const auto left = static_cast<float>((1.0 - climbed) * (1.0 - climbed));
+                    ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind[id % std::size(ModelEffects::kVineBind)],
+                        ModelEffects::BodyFeet(*actor) - Point{ 0, 0, kTall * left * actor->GetScale() }, actor->GetScale(), kTurn * static_cast<float>(id % 17));
                 }
                 break;
             default: break;
@@ -797,7 +806,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto length = std::min(static_cast<float>(s.radius),
                 ProjectileRuntime::WallDistance(player, z.at + Point{ 0, 0, 35 }, z.direction, static_cast<float>(s.radius)));
-            const auto reach = std::min(length, static_cast<float>(z.clock.elapsed * 850.0));
+            const auto reach = std::min(length, static_cast<float>(z.clock.elapsed * kVineSpeed));
             // 덩굴 연출이 따라갈 바닥. 뻗은 만큼만 잰다.
             while (z.floor.size() < static_cast<std::size_t>(reach / kVineStep) + 1)
                 z.floor.push_back(Floor(z.at + z.direction * (kVineStep * static_cast<float>(z.floor.size()))));
@@ -818,7 +827,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 if (distance > vine->radiusSkyrim || !scene.Eligible(target.get())) continue;
                 auto& current = z.vines[id];
                 const auto handle = target->GetHandle();
-                if (handle != current.actor) current = { handle, {} };
+                if (handle != current.actor)
+                    current = { handle, {}, std::max(z.clock.elapsed, (delta.x * z.direction.x + delta.y * z.direction.y) / kVineSpeed) };
                 std::erase_if(current.expiry, [&](double expiry) { return expiry <= z.clock.elapsed; });
                 if (current.expiry.size() < s.vines + (wet ? s.extraVines : 0)) {
                     current.expiry.push_back(z.clock.elapsed + s.vineDuration);

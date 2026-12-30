@@ -152,7 +152,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
         "SkyrimPoE\\vfx\\ice_wall_a.nif", "SkyrimPoE\\vfx\\ice_wall_b.nif", "SkyrimPoE\\vfx\\ice_wall_c.nif",
     };
     inline constexpr const char* kVine = "SkyrimPoE\\vfx\\vine.nif";  // 바닥을 기는 덩굴 한 토막. 반복. +Y로 100
-    inline constexpr const char* kVineBind = "SkyrimPoE\\vfx\\vine_bind.nif";  // 몸을 감은 덩굴. 반복. 발밑. 배율은 액터 크기
+    inline constexpr const char* kVineBind[]{ "SkyrimPoE\\vfx\\vine_bind.nif", "SkyrimPoE\\vfx\\vine_bind_b.nif", "SkyrimPoE\\vfx\\vine_bind_c.nif" };  // 몸을 감은 덩굴. 반복. 발밑. 배율은 액터 크기
     inline constexpr const char* kRainfall = "SkyrimPoE\\vfx\\rainfall.nif";  // 폭우. 반복
     inline constexpr const char* kFireStreak = "SkyrimPoE\\vfx\\fire_streak.nif";  // 하늘에서 내리꽂힌 불줄기. 끝점. +X 위쪽에서 온다
     inline constexpr const char* kFrostStreak = "SkyrimPoE\\vfx\\frost_streak.nif";
@@ -217,6 +217,14 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kStanceRingBlood = "SkyrimPoE\\vfx\\stance_ring_blood.nif";  // 피를 본 뒤의 준비 태세
     inline constexpr const char* kVortexBlade = "SkyrimPoE\\vfx\\vortex_blade.nif";  // 칼날 소용돌이에서 뽑아낸 칼날 하나. 반복. 칼의 한가운데, +Y가 나아가는 쪽
     inline constexpr const char* kKnifeShadow = "SkyrimPoE\\vfx\\knife_shadow.nif";  // 숨었다가 던진 칼. 반복. 칼의 한가운데, +Y가 나아가는 쪽
+    // 맞은 자리. 전용 이펙트가 없는 스킬도 모두 쓴다. +Y가 맞은 몸이 밀리는 쪽이다. 고르는 규칙은 core/HitImpact.h
+    inline constexpr const char* kHitCut = "SkyrimPoE\\vfx\\hit_cut.nif";      // 베인 살
+    inline constexpr const char* kHitCrush = "SkyrimPoE\\vfx\\hit_crush.nif";  // 깨진 살
+    inline constexpr const char* kHitHard = "SkyrimPoE\\vfx\\hit_hard.nif";    // 피가 없는 몸
+    inline constexpr const char* kHitFire = "SkyrimPoE\\vfx\\hit_fire.nif";
+    inline constexpr const char* kHitCold = "SkyrimPoE\\vfx\\hit_cold.nif";
+    inline constexpr const char* kHitLightning = "SkyrimPoE\\vfx\\hit_lightning.nif";
+    inline constexpr const char* kHitChaos = "SkyrimPoE\\vfx\\hit_chaos.nif";
     inline constexpr const char* kKnifeHit = "SkyrimPoE\\vfx\\knife_hit.nif";  // 던진 칼이 맞은 자리. +Y가 칼이 나아가던 쪽
     inline constexpr const char* kKnifeHitShadow = "SkyrimPoE\\vfx\\knife_hit_shadow.nif";  // 숨었다가 던진 칼이 맞은 자리
     inline constexpr const char* kKnifeThrow = "SkyrimPoE\\vfx\\knife_throw.nif";  // 칼을 던지는 팔. 가슴, +Y가 앞

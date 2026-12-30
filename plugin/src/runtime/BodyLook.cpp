@@ -49,6 +49,27 @@ namespace SkyrimPoE::Runtime::BodyLook
             return made;
         }
 
+        // 기본 게임의 불 셰이더는 불덩이를 빠르게 쏘아 올려 머리와 어깨 위의 허공에 뜬다. 짧고 느리게 고쳐 몸에서 타게 한다.
+        RE::TESEffectShader* MakeFire(RE::FormID vanilla)
+        {
+            auto* source = RE::TESForm::LookupByID<RE::TESEffectShader>(vanilla);
+            auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::TESEffectShader>();
+            auto* made = source && factory ? factory->Create() : nullptr;
+            if (!made) return source;
+            made->data = source->data;
+            for (const auto texture : { &RE::TESEffectShader::fillTexture, &RE::TESEffectShader::particleShaderTexture, &RE::TESEffectShader::holesTexture,
+                     &RE::TESEffectShader::membranePaletteTexture, &RE::TESEffectShader::particlePaletteTexture })
+                (made->*texture).textureName = (source->*texture).textureName;
+            auto& d = made->data;
+            d.particleShaderInitialVelocity3 = std::min(d.particleShaderInitialVelocity3, 26.0f);
+            d.particleShaderAcceleration3 = std::min(d.particleShaderAcceleration3, 40.0f);
+            d.particleShaderInitialSpeedAlongNormal = std::min(d.particleShaderInitialSpeedAlongNormal, 3.0f);
+            d.particleShaderInitialSpeedAlongNormalVariance = std::min(d.particleShaderInitialSpeedAlongNormalVariance, 3.0f);
+            d.particleShaderScaleKey1 = std::min(d.particleShaderScaleKey1, 8.0f);
+            d.particleShaderScaleKey2 = std::min(d.particleShaderScaleKey2, 14.0f);
+            return made;
+        }
+
         RE::TESEffectShader* Shader(Look look)
         {
             // Skyrim.esm: FrostFXShader, FrostIceFormFXShader, ShockFXShaderNew, FireFXShader
@@ -57,6 +78,7 @@ namespace SkyrimPoE::Runtime::BodyLook
             auto& shader = shaders[static_cast<std::size_t>(look)];
             if (shader) return shader;
             switch (look) {
+            case Look::Fire: return shader = MakeFire(kVanilla[static_cast<std::size_t>(look)]);
             case Look::BladeDash: return shader = Make({ { 255, 226, 178, 0 }, 0.10f, 1.6f, 0.45f, 2.2f });
             case Look::BladeEnd: return shader = Make({ { 255, 214, 150, 0 }, 0.45f, 1.2f, 0.10f, 1.6f });
             case Look::ShadeDash: return shader = Make({ { 61, 204, 118, 0 }, 0.16f, 1.4f, 0.30f, 1.6f });

@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/HitImpact.h"
 
+#include "core/BuffShow.h"
 #include "core/HitImpact.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
@@ -8,8 +9,10 @@
 #include "runtime/ModelEffects.h"
 #include "runtime/UserSettingsStore.h"
 
+#include <array>
 #include <chrono>
 #include <mutex>
+#include <numbers>
 #include <random>
 #include <unordered_map>
 
@@ -21,17 +24,19 @@ namespace SkyrimPoE::Runtime::HitImpact
         using Point = RE::NiPoint3;
 
         constexpr std::chrono::duration<double> kApart{ 0.1 };  // 같은 적에게서 피와 소리를 다시 내기까지
-        constexpr std::uint32_t kBloodAtOnce = 6;               // 한 갱신에 피를 흘리는 적. 무리를 벨 때의 부담을 막는다
+        constexpr std::uint32_t kBloodAtOnce = 6;               // 한 갱신에 핏자국을 남기는 적. 무리를 벨 때의 부담을 막는다
         constexpr std::uint32_t kSoundsAtOnce = 3;
-        constexpr float kPush = 5.0f;                           // 가장 멀리 밀렸을 때의 거리
-        constexpr float kLeanDeg = 5.0f;                        // 그때 기우는 각도
-        constexpr float kSkin = 15.0f;                          // 몸 가운데에서 살갗까지
+        constexpr std::uint32_t kMarksAtOnce = 10;              // 한 갱신에 이펙트를 띄우는 적
+        constexpr float kPush = 8.0f;                           // 가장 멀리 밀렸을 때의 거리
+        constexpr float kLeanDeg = 8.0f;                        // 그때 기우는 각도
+        constexpr float kTwistDeg = 9.0f;                       // 그때 몸이 돌아가는 각도
 
         struct Pending
         {
             RE::ActorHandle target, from;
             double lost{};
-            bool blood{}, weapon{};
+            Core::DamageType type{};
+            bool physical{}, blood{}, weapon{}, byEngine{};
         };
 
         std::mutex g_lock;
@@ -45,7 +50,8 @@ namespace SkyrimPoE::Runtime::HitImpact
             RE::ActorHandle who;
             Core::HitJolt jolt;
             BodyNode node;
-            Clock::time_point shown{};  // 마지막으로 피나 소리를 낸 때
+            float twist{};              // 맞은 쪽으로 몸이 돌아가는 방향
+            Clock::time_point shown{};  // 마지막으로 이펙트나 소리를 낸 때
         };
         std::unordered_map<RE::FormID, Body> g_bodies;
         Stats g_stats;
@@ -67,17 +73,90 @@ namespace SkyrimPoE::Runtime::HitImpact
             return nullptr;
         }
 
-        // 평타가 맞았을 때 엔진이 채우는 것 가운데 피와 타격음이 읽는 칸
-        RE::HitData MakeHit(const Pending& blow, RE::Actor& target, RE::Actor& player, RE::TESObjectWEAP* weapon, const Point& away)
+        // -1에서 1까지. 주 갱신에서만 쓴다.
+        float Spread()
         {
             static std::minstd_rand random{ 581 };
-            std::uniform_real_distribution<float> spread{ -1.0f, 1.0f };
-            const float scale = target.GetScale();
-            const Point side{ -away.y, away.x, 0.0f };
+            return std::uniform_real_distribution<float>{ -1.0f, 1.0f }(random);
+        }
 
+        // 몸집마다 다른 것
+        struct Build
+        {
+            float give;  // 밀리는 정도. 거인이나 드워븐 센추리온은 덜 밀린다
+            float skin;  // 몸 가운데에서 살갗까지
+            float mark;  // 맞은 자리 이펙트의 크기
+        };
+        Build BuildOf(const RE::Actor& actor)
+        {
+            const auto* race = actor.GetRace();
+            switch (race ? race->data.raceSize.get() : RE::RACE_SIZE::kMedium) {
+            case RE::RACE_SIZE::kSmall: return { 1.0f, 13.0f, 0.8f };
+            case RE::RACE_SIZE::kLarge: return { 0.6f, 36.0f, 1.4f };
+            case RE::RACE_SIZE::kExtraLarge: return { 0.3f, 60.0f, 2.0f };
+            default: return { 1.0f, 21.0f, 1.0f };
+            }
+        }
+
+        // 때린 쪽의 살갗. 맞을 때마다 조금씩 다른 자리다.
+        Point WoundOn(const RE::Actor& target, const Point& away)
+        {
+            const float scale = target.GetScale();
+            const auto build = BuildOf(target);
+            const Point side{ -away.y, away.x, 0.0f };
+            return ModelEffects::BodyCenter(target) - away * (build.skin * scale) + side * (9.0f * scale * build.mark * Spread()) +
+                Point{ 0.0f, 0.0f, 18.0f * scale * build.mark * Spread() };
+        }
+
+        // 붉은 피를 흘리는 몸. 뼈, 쇠, 돌, 껍데기, 유령으로 된 종족은 맞았을 때 쓰는 재질이 살갗이 아니다.
+        bool Bleeds(const RE::Actor& actor)
+        {
+            constexpr RE::FormID kSkin = 0x00012F3F, kDragon = 0x0005ADD4, kAlduin = 0x000E7714;  // Skyrim.esm
+            const auto* base = actor.GetActorBase();
+            const auto* race = actor.GetRace();
+            if (!GoreAllowed() || !race || (base && !base->Bleeds()) || race->data.flags.any(RE::RACE_DATA::Flag::kDontShowBloodSpray)) return false;
+            const auto* material = race->bloodImpactMaterial;
+            for (int depth = 0; material && depth < 8; ++depth, material = material->parentType) {
+                if (const auto id = material->GetFormID(); id == kSkin || id == kDragon || id == kAlduin) return true;
+            }
+            return false;
+        }
+
+        // 철퇴, 전투 망치, 맨손
+        bool IsBlunt(const RE::Actor& actor)
+        {
+            const auto* form = actor.GetEquippedObject(false);
+            if (!form) return true;
+            const auto* weapon = form->As<RE::TESObjectWEAP>();
+            return weapon && (weapon->IsOneHandedMace() || weapon->IsHandToHandMelee() || weapon->HasKeywordString("WeapTypeWarhammer"));
+        }
+
+        // 맞은 자리의 섬광과 핏줄기
+        bool ShowMark(const Pending& blow, const RE::Actor& target, const Point& wound, const Point& away, bool blunt, double lifeRatio)
+        {
+            static constexpr std::array<const char*, static_cast<std::size_t>(Core::HitMark::Count)> kModels{ ModelEffects::kHitCut,
+                ModelEffects::kHitCrush, ModelEffects::kHitHard, ModelEffects::kHitFire, ModelEffects::kHitCold, ModelEffects::kHitLightning,
+                ModelEffects::kHitChaos };
+            constexpr float kReach = 100.0f;
+            const auto marks = Core::MarksFor(blow.type, blow.physical, blow.blood && Bleeds(target), blunt);
+            const float size = Core::MarkScale(lifeRatio) * BuildOf(target).mark * target.GetScale();
+            const auto show = [&](Core::HitMark mark, float share) {
+                // 베인 줄은 비스듬하고, 나머지는 아무 쪽으로나 돈다.
+                const float turn = Spread();
+                const float roll = mark == Core::HitMark::Cut ? std::copysign(0.35f + 0.75f * std::abs(turn), turn) : std::numbers::pi_v<float> * turn;
+                return ModelEffects::PlayAlong(kModels[static_cast<std::size_t>(mark)], wound, wound + away * (kReach * size * share), kReach,
+                    Core::kHitMarkSec, roll);
+            };
+            const bool body = marks.body && show(*marks.body, 1.0f);
+            const bool element = marks.element && show(*marks.element, marks.body ? 0.8f : 1.0f);
+            return body || element;
+        }
+
+        // 평타가 맞았을 때 엔진이 채우는 것 가운데 핏자국과 타격음이 읽는 칸
+        RE::HitData MakeHit(const Pending& blow, RE::Actor& player, RE::TESObjectWEAP* weapon, const Point& wound, const Point& away)
+        {
             RE::HitData hit{};
-            hit.hitPosition = ModelEffects::BodyCenter(target) - away * (kSkin * scale) + side * (8.0f * scale * spread(random)) +
-                Point{ 0.0f, 0.0f, 18.0f * scale * spread(random) };
+            hit.hitPosition = wound;
             hit.hitDirection = away;
             hit.aggressor = player.GetHandle();
             hit.target = blow.target;
@@ -124,18 +203,6 @@ namespace SkyrimPoE::Runtime::HitImpact
                 !AilmentRuntime::IsFrozen(actor.GetFormID());
         }
 
-        // 거인이나 드워븐 센추리온은 덜 밀린다.
-        float Give(const RE::Actor& actor)
-        {
-            const auto* race = actor.GetRace();
-            if (!race) return 1.0f;
-            switch (race->data.raceSize.get()) {
-            case RE::RACE_SIZE::kLarge: return 0.6f;
-            case RE::RACE_SIZE::kExtraLarge: return 0.3f;
-            default: return 1.0f;
-            }
-        }
-
         // 발을 축으로 (x, y) 쪽으로 기울인다.
         RE::NiMatrix3 Lean(float x, float y)
         {
@@ -156,13 +223,24 @@ namespace SkyrimPoE::Runtime::HitImpact
             return turn;
         }
 
+        RE::NiMatrix3 Twist(float degrees)
+        {
+            RE::NiMatrix3 turn;
+            const float angle = RE::deg_to_rad(degrees);
+            turn.entry[0][0] = turn.entry[1][1] = std::cos(angle);
+            turn.entry[1][0] = std::sin(angle);
+            turn.entry[0][1] = -turn.entry[1][0];
+            return turn;
+        }
+
         void Sway(Body& body, float dt)
         {
             const auto who = body.who.get();
             if (who && body.jolt.Moving() && CanSway(*who)) {
                 body.jolt.Step(dt);
-                if (body.jolt.Moving() &&
-                    body.node.Set(*who, { body.jolt.X() * kPush, body.jolt.Y() * kPush, 0.0f }, Lean(body.jolt.X(), body.jolt.Y()))) return;
+                const float x = body.jolt.X(), y = body.jolt.Y();
+                if (body.jolt.Moving() && body.node.Set(*who, { x * kPush, y * kPush, 0.0f },
+                        Lean(x, y) * Twist(body.twist * kTwistDeg * std::hypot(x, y)))) return;
             }
             body.jolt = {};
             if (body.node.Moved()) body.node.Restore(who.get());
@@ -180,6 +258,12 @@ namespace SkyrimPoE::Runtime::HitImpact
         }
     }
 
+    bool GoreAllowed()
+    {
+        const auto* setting = RE::GetINISetting("bDisableAllGore:General");
+        return !setting || !setting->GetBool();
+    }
+
     void Strike(RE::Actor& target, const Blow& blow)
     {
         if (!(blow.lost > 0.0) || !std::isfinite(blow.lost) || target.IsPlayerRef()) return;
@@ -190,8 +274,10 @@ namespace SkyrimPoE::Runtime::HitImpact
         if (pending.target != handle) pending = { .target = handle };
         if (blow.lost >= pending.lost) {
             pending.lost = blow.lost;
+            pending.type = blow.type;
             pending.from = from;
         }
+        pending.physical |= blow.physical;
         pending.blood |= blow.blood;
         pending.weapon |= blow.weapon;
     }
@@ -212,17 +298,17 @@ namespace SkyrimPoE::Runtime::HitImpact
             blows.swap(g_pending);
             std::erase_if(g_engine, [&](const auto& hit) { return now - hit.second > std::chrono::duration<double>(Core::kEngineHitSec); });
             for (auto& [id, blow] : blows) {
-                if (!(blow.blood || blow.weapon) || !g_engine.contains(id)) continue;
-                blow.blood = blow.weapon = false;
-                ++g_stats.byEngine;
+                blow.byEngine = g_engine.contains(id);
+                g_stats.byEngine += blow.byEngine;
             }
         }
 
         auto* player = RE::PlayerCharacter::GetSingleton();
         const auto settings = UserSettingsStore::Get();
         auto* weapon = player && !blows.empty() ? MeleeWeapon(*player) : nullptr;
+        const bool blunt = player && !blows.empty() && IsBlunt(*player);
         static const bool knownBlood = REL::Module::get().version() == Addresses::kSupportedAeVersion;
-        std::uint32_t bled = 0, sounded = 0;
+        std::uint32_t bled = 0, sounded = 0, marked = 0;
         for (const auto& [id, blow] : blows) {
             const auto who = blow.target.get();
             if (!player || !who || !who->Is3DLoaded() || who->IsDisabled() || who->IsDeleted()) continue;
@@ -230,21 +316,29 @@ namespace SkyrimPoE::Runtime::HitImpact
             const auto away = Away(*who, source ? *source : *player);
             auto& body = g_bodies[id];
             if (body.who != blow.target) body = { .who = blow.target };
-            if (settings->hitJolt && CanSway(*who)) {
-                body.jolt.Kick(away.x, away.y, Give(*who) * Core::JoltStrength(blow.lost / std::max(1.0f, who->GetActorValueMax(RE::ActorValue::kHealth))));
+            const double lifeRatio = blow.lost / std::max(1.0f, who->GetActorValueMax(RE::ActorValue::kHealth));
+            const bool sways = CanSway(*who);
+            if (settings->hitJolt && sways) {
+                if (!body.jolt.Moving()) body.twist = std::copysign(1.0f, Spread());
+                body.jolt.Kick(away.x, away.y, BuildOf(*who).give * Core::JoltStrength(lifeRatio));
                 ++g_stats.jolts;
             }
+            g_stats.held += !sways;
 
-            const bool bleeds = blow.blood && knownBlood && bled < kBloodAtOnce;
-            const bool sounds = blow.weapon && weapon && sounded < kSoundsAtOnce;
-            if (!settings->hitImpact || !(bleeds || sounds) || now - body.shown < kApart) continue;
+            if (!settings->hitImpact || blow.byEngine || now - body.shown < kApart) continue;
             body.shown = now;
-            auto hit = MakeHit(blow, *who, *player, weapon, away);
+            const auto wound = WoundOn(*who, away);
+            if (marked < kMarksAtOnce) marked += ShowMark(blow, *who, wound, away, blunt, lifeRatio);
+            const bool bleeds = blow.physical && blow.blood && knownBlood && bled < kBloodAtOnce;
+            const bool sounds = blow.weapon && weapon && sounded < kSoundsAtOnce;
+            if (!bleeds && !sounds) continue;
+            auto hit = MakeHit(blow, *player, weapon, wound, away);
             if (sounds) Sound(hit);
             if (bleeds) Bleed(*who, hit);
             sounded += sounds;
             bled += bleeds;
         }
+        g_stats.marks += marked;
         g_stats.sounds += sounded;
         g_stats.blood += bled;
 

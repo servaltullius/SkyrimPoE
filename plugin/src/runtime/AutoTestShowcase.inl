@@ -115,7 +115,8 @@
                 bool settled = false;
                 RE::NiPoint3 at{}, forward{}, player{};
             } camera{};
-            HitImpact::Stats impacts{};        // 앞 장면까지의 맞은 반응
+            std::string scene;                 // 지금 장면의 이름
+            HitImpact::Stats impacts{};        // 이 장면이 시작할 때까지의 맞은 반응
             HitReaction::Stats reactions{};
             std::vector<std::string> failures;
             bool reported = false;
@@ -574,6 +575,15 @@
                         values->RestoreActorValue(RE::ActorValue::kStamina, std::max(0.0f,
                             values->GetPermanentActorValue(RE::ActorValue::kStamina) - values->GetActorValue(RE::ActorValue::kStamina)));
                     }
+                    const auto impact = HitImpact::GetStatsForTest();
+                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine > was.jolts + was.marks + was.held + was.byEngine) {
+                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}, 밀지 않음 {}, 엔진이 낸 타격 {}.", show.scene,
+                            impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, impact.held - was.held,
+                            impact.byEngine - was.byEngine));
+                    }
+                    show.scene = name;
+                    show.impacts = impact;
+                    show.reactions = HitReaction::GetStatsForTest();
                     ++show.shown;
                     LogInfo(std::format("showcase {}/{}: {}", show.shown, show.scenes, name));
                     if (!ModState::AllowsGameplay()) ShowcaseFailed(std::format("{}: 모드가 꺼져 있음({})", name, ModState::Get()->reason));

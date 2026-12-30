@@ -55,10 +55,10 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | `sand_burst_1~2.wav`, `smoke_screen_1~2.wav`, `gas_burst_1~3.wav`, `snipe_burst_1~3.wav`, `curse_despair_1~2.wav`, `wind_dance_1~3.wav`, `ghost_dance_1~2.wav` | Claude Opus. 일부는 GPT-6.3 Astra가 듣고 다시 섞음 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
 | `evis_finish_1~3.wav`, `shadow_strike_1~3.wav`, `echo_strike_1~3.wav`, `vine_bind_1~3.wav`, `infernal_cry_1~2.wav` | GPT-6.3 Astra | sfx-skill의 합성과 CC0 녹음 |
 | `glory_ready_1~2.wav`, `parry_open_1~2.wav`, `armour_break_1~3.wav`, `comet_fall_1~2.wav`, `avatar_rise_1~2.wav` | Claude Opus. 일부는 GPT-6.3 Astra가 듣고 고침 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
-| `bomb_burst_1~3.wav`, `fire_burst_1~3.wav`, `fire_spray_1~3.wav`, `forge_slam_1~3.wav`, `infuse_spend_1~3.wav`, `oil_ignite_1~2.wav`, `collect_mana_1~3.wav`, `contagion_1~3.wav`, `shadow_burst_1~3.wav`, `shock_awe_1~2.wav`, `tornado_loop_1.wav`, `tornado_start_1~2.wav`, `blade_burst_1~3.wav`, `ground_break_1~4.wav`, `evis_open_1~3.wav`, `eviscerate_1~4.wav`, `knife_throw_1~3.wav`, `blade_swing_1~4.wav`, `firestorm_hit_1~4.wav` | GPT-6.3 Astra. 원작의 효과음과 이름을 가리고 견준 뒤 새로 만듦 | sfx-skill의 합성과 CC0 녹음에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
-| `cast_fire_1~3.wav`, `curse_weakness_1~2.wav`, `mana_tempest_1~2.wav`, `mark_cast_1~2.wav`, `blood_burst_1~4.wav`, `evis_end_1~3.wav`, `whirling_daggers_1~3.wav`, `arctic_shield_1~3.wav`, `charge_spend_1~3.wav`, `frost_nock_1~2.wav`, `eclipse_1~2.wav`, `frost_hit_1~4.wav`, `hail_hit_1~5.wav`, `intimidate_1~2.wav`, `wall_break_1~3.wav`, `wall_rise_1~3.wav`, `dagger_slash_1~3.wav` | 위와 같음 | sfx-skill의 합성과 CC0 녹음 |
+| `bomb_burst_1~3.wav`, `fire_burst_1~3.wav`, `fire_spray_1~3.wav`, `forge_slam_1~3.wav`, `infuse_spend_1~3.wav`, `oil_ignite_1~2.wav`, `collect_mana_1~3.wav`, `contagion_1~3.wav`, `shadow_burst_1~3.wav`, `shock_awe_1~2.wav`, `tornado_loop_1.wav`, `tornado_start_1~2.wav`, `blade_burst_1~3.wav`, `ground_break_1~4.wav`, `evis_open_1~3.wav`, `eviscerate_1~4.wav`, `knife_throw_1~3.wav`, `firestorm_hit_1~4.wav` | GPT-6.3 Astra. 원작의 효과음과 이름을 가리고 견준 뒤 새로 만듦 | sfx-skill의 합성과 CC0 녹음에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
+| `cast_fire_1~3.wav`, `curse_weakness_1~2.wav`, `mana_tempest_1~2.wav`, `mark_cast_1~2.wav`, `blood_burst_1~4.wav`, `evis_end_1~3.wav`, `whirling_daggers_1~3.wav`, `arctic_shield_1~3.wav`, `charge_spend_1~3.wav`, `frost_nock_1~2.wav`, `eclipse_1~2.wav`, `frost_hit_1~4.wav`, `hail_hit_1~5.wav`, `intimidate_1~2.wav`, `wall_break_1~3.wav`, `wall_rise_1~3.wav`, `dagger_slash_1~3.wav`, `blade_swing_1~4.wav` | 위와 같음 | sfx-skill의 합성과 CC0 녹음 |
 
-생성음을 섞은 84개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`, `put4.py`, `put5.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 것은 `astra_v3`과 `astra_v4`에, 원작과 견줘 새로 만든 것은 `n5a`~`n5c`, `n6a`~`n6c`, `n7a`, `n7b`에 있다. 단발음은 −11 LUFS가 기준이고 정점이 세거나 자주 나는 것은 −12~−16으로 낮췄다. 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20, 반복하는 `sand_loop`와 `tornado_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
+생성음을 섞은 80개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`, `put4.py`, `put5.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 것은 `astra_v3`과 `astra_v4`에, 원작과 견줘 새로 만든 것은 `n5a`~`n5c`, `n6a`~`n6c`, `n7a`, `n7b`에 있다. 단발음은 −11 LUFS가 기준이고 정점이 세거나 자주 나는 것은 −12~−16으로 낮췄다. 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20, 반복하는 `sand_loop`와 `tornado_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
 
 ## 녹음 출처
 
@@ -83,6 +83,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [53759](https://freesound.org/s/53759/) | rujido 3.wav | pepingrillin |
 | [54961](https://freesound.org/s/54961/) | Breath Human Sci.wav | cidchili |
 | [59878](https://freesound.org/s/59878/) | paper\_crumpling.wav | vibe\_crc |
+| [60001](https://freesound.org/s/60001/) | Air Cutting 14 | qubodup |
 | [60002](https://freesound.org/s/60002/) | Swoosh 15 Windy | qubodup |
 | [60004](https://freesound.org/s/60004/) | Fast Sword Swing Sound | qubodup |
 | [60007](https://freesound.org/s/60007/) | Swipe Whoosh | qubodup |
@@ -93,6 +94,8 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [71507](https://freesound.org/s/71507/) | Gong1.wav | pfeifferc |
 | [72189](https://freesound.org/s/72189/) | whip01.wav | snowflakes |
 | [74892](https://freesound.org/s/74892/) | lightning strike.wav | parnellij |
+| [75536](https://freesound.org/s/75536/) | swish Bamboo pole w insect net 04.wav | ra\_gun |
+| [75541](https://freesound.org/s/75541/) | swish Bamboo pole w insect net 09.wav | ra\_gun |
 | [75542](https://freesound.org/s/75542/) | swish Bamboo pole w insect net 10.wav | ra\_gun |
 | [75544](https://freesound.org/s/75544/) | swish Bamboo pole w insect net 12.wav | ra\_gun |
 | [77466](https://freesound.org/s/77466/) | Sea-waves gargle gully-090714.wav | ra\_gun |
@@ -171,6 +174,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [181580](https://freesound.org/s/181580/) | MatchStrike07.wav | kingsrow |
 | [181679](https://freesound.org/s/181679/) | Knife throw.mp3 | Gingie |
 | [182359](https://freesound.org/s/182359/) | MrM\_Gas\_Steam\_Escape.wav | mrmccormack |
+| [182694](https://freesound.org/s/182694/) | Knife Blades.mp3 | kingsrow |
 | [183451](https://freesound.org/s/183451/) | Wood Crack 4 | corkscr3w |
 | [185825](https://freesound.org/s/185825/) | Stones in a Gong | LloydEvans09 |
 | [186748](https://freesound.org/s/186748/) | Splash-eau-goudron1.wav | rombart |
@@ -179,6 +183,8 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [187338](https://freesound.org/s/187338/) | Duct Tape Ripped Off.wav | baidonovan |
 | [187381](https://freesound.org/s/187381/) | Foley Snow Footsteps .wav | jamesrodavidson |
 | [190917](https://freesound.org/s/190917/) | emptied\_sink\_washbasin\_faucet\_hydrophone.wav | SwampCommand |
+| [192053](https://freesound.org/s/192053/) | MXL993\_Yarstick\_Swoosh\_1.wav | Wdfourtee |
+| [192054](https://freesound.org/s/192054/) | MXL993\_Yarstick\_Swoosh\_6.wav | Wdfourtee |
 | [194849](https://freesound.org/s/194849/) | NM-Mejor-Lado-Thunder-01.wav | aaronstar |
 | [202018](https://freesound.org/s/202018/) | singing bell hit 1.wav | ryancacophony |
 | [202231](https://freesound.org/s/202231/) | hammering or knocking sound | deraj |
@@ -239,6 +245,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [321143](https://freesound.org/s/321143/) | Concrete and Glass breaking in dumpster | rodincoil |
 | [321283](https://freesound.org/s/321283/) | glass cling 03.wav | goldendiaphragm |
 | [321889](https://freesound.org/s/321889/) | Hammer and anvil | Duasun |
+| [322437](https://freesound.org/s/322437/) | sharpeningkitchenknife.wav | vumseplutten1709 |
 | [326802](https://freesound.org/s/326802/) | Sword\_Clash (52).wav | JohnBuhr |
 | [327817](https://freesound.org/s/327817/) | wood on wood taps.flac | arseniiv |
 | [328611](https://freesound.org/s/328611/) | Glass breaking  | leandrocordeiro |
@@ -288,6 +295,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [349787](https://freesound.org/s/349787/) | BottleRocket02.wav | kingsrow |
 | [349792](https://freesound.org/s/349792/) | BottleRocket05.wav | kingsrow |
 | [352444](https://freesound.org/s/352444/) | Small Velcro, 4x Rips, Fast, Slow | Kinoton |
+| [352719](https://freesound.org/s/352719/) | Woosh (stick swung in the air) | Dalesome |
 | [354097](https://freesound.org/s/354097/) | rip of a rotten bough, close up, H6.wav | Bini\_trns |
 | [354098](https://freesound.org/s/354098/) | rip of a rotten bough slowly, close up, cracking, H6.wav | Bini\_trns |
 | [354102](https://freesound.org/s/354102/) | single small branch snapping, close up, high frequency, H6.wav | Bini\_trns |
@@ -400,10 +408,13 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [412430](https://freesound.org/s/412430/) | Small Knife Slide | 1histori |
 | [413854](https://freesound.org/s/413854/) | Ambience - Freezing Rain falling on snow-covered leaves | jaegrover |
 | [414693](https://freesound.org/s/414693/) | Evil Exhale | Mafon2 |
+| [417998](https://freesound.org/s/417998/) | Ophelia's Voice | JavierZumer |
 | [418274](https://freesound.org/s/418274/) | Fire\_Wood\_Crackle\_Dry.WAV | 29chaza |
 | [418417](https://freesound.org/s/418417/) | Water splash, emptying a bucket 9 | wormer2 |
 | [420061](https://freesound.org/s/420061/) | sand paper.wav | 14FPanskaPavlik\_Filip |
 | [420102](https://freesound.org/s/420102/) | 04\_hammering\_into\_the\_anvil.wav | 14F\_Panska\_Dittrichova\_Diana |
+| [420300](https://freesound.org/s/420300/) | wind13.m4a | tonik-95 |
+| [420323](https://freesound.org/s/420323/) | wind9.m4a | tonik-95 |
 | [420869](https://freesound.org/s/420869/) | bubbles in glass cup 2.wav | swordofkings128 |
 | [421094](https://freesound.org/s/421094/) | Metal pipe Swing-1.wav | Deathscyp |
 | [422623](https://freesound.org/s/422623/) | Crack and Crunch | Aurelon |
@@ -414,6 +425,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [424606](https://freesound.org/s/424606/) | Crumpling Paper | Maxyspb |
 | [425704](https://freesound.org/s/425704/) | Woosh\_Low\_Short\_01.wav | moogy73 |
 | [426317](https://freesound.org/s/426317/) | Knife Sharpen.wav | MTJohnson |
+| [427823](https://freesound.org/s/427823/) | Whoosh #1 | Kinoton |
 | [431825](https://freesound.org/s/431825/) | Medium distance shotgun 1.wav | moosegravy |
 | [432056](https://freesound.org/s/432056/) | Wind deep blow | otreck |
 | [434425](https://freesound.org/s/434425/) | explosion02.wav | V-ktor |

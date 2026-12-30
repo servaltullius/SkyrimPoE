@@ -17,6 +17,7 @@
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FieldScene.h"
+#include "runtime/HitImpact.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
@@ -512,9 +513,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         // 이름 있는 인물과 사람 모양이 아닌 적은 그대로 두고, 게임의 유혈 끄기 설정을 따른다.
         void Behead(Actor& victim)
         {
-            const auto* setting = RE::GetINISetting("bDisableAllGore:General");
             const auto* base = victim.GetActorBase();
-            if ((setting && setting->GetBool()) || !base || base->IsUnique() || victim.IsChild() ||
+            if (!HitImpact::GoreAllowed() || !base || base->IsUnique() || victim.IsChild() ||
                 !victim.HasKeywordString("ActorTypeNPC")) return;
             const auto* tasks = SKSE::GetTaskInterface();
             if (!tasks) return;
