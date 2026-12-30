@@ -119,7 +119,7 @@ python ../01-cyclone-motion/build_proto1.py --only 1b --clip out/cyclone_pose.hk
 
 - `gen_cyclone_loop.py`: 지금 쓰는 자세 다섯 벌의 생성기와 수치 점검
 - `gen_rain_release.py`: 화살비와 우박폭풍 탄환의 발사 동작 생성기
-- `gen_skill_motion.py`: 도약, 질주, 연타, 던지기, 치켜들기, 내려치기, 휘두르기의 동작 22개를 무기별로 만드는 생성기([잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)). 인자는 `gen_cyclone_loop.py`와 같고 결과는 `out/skill_*.hkx`에 둔다. `tools/package/skill_motions.py`가 이것을 묶는다
+- `gen_skill_motion.py`: 도약, 질주, 연타와 연속 찌르기, 던지기, 치켜들기, 내려치기, 휘두르기, 올려 베기, 함성, 방패 두드리기, 뒤로 뛰기, 돌며 베기, 쌍수 내려치기, 날 벼리기의 동작 17가지를 쥐는 무기마다 하나씩 47개로 만드는 생성기([잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)). 인자는 `gen_cyclone_loop.py`와 같고 결과는 `out/skill_*.hkx`에 둔다. `tools/package/skill_motions.py`가 이것을 묶는다
 - `gen_cyclone.py`: 처음 만든 회전 모션 생성기. 뼈대 계산(`Rig`)은 위의 둘도 씁니다
 - `preview.py`: 스킨 메시 미리보기(다른 프로젝트의 렌더 코드를 불러 씀)
 - `hkxanim.py`: hkxc XML 읽기·쓰기, 쿼터니언, 순운동학(복사본)

@@ -920,7 +920,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (ProjectileRuntime::WallDistance(player, z.at + Point{ 0, 0, 40 },
                         side * (offset < 0 ? -1.0f : 1.0f), std::abs(offset)) < std::abs(offset)) continue;
                     z.crystals.push_back({ Point{ at.x, at.y, floor }, s.crystalLife, {} });
-                    ProjectileRuntime::DrawFrostSpikes(Point{ at.x, at.y, floor + 24.0f }, z.direction, 55.0f);
+                    ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, Point{ at.x, at.y, floor + 24.0f }, z.direction, 55.0f);
                 }
             }
             const auto nearby = scene.Collect(z.at, s.wallLength * 0.5 + 100);
@@ -945,8 +945,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
                 if (ice.life > 0) continue;
                 const auto factor = s.CrystalMultiplier(z.clock.elapsed, manual);
-                ModelEffects::Play(ModelEffects::kFrostBurst, ice.at + Point{ 0, 0, 60 }, 0.7f, Core::kFrostBurstSec, z.direction);
-                ProjectileRuntime::DrawFrostSpikes(ice.at + Point{ 0, 0, 24 }, z.direction, 90.0f);
+                ModelEffects::Play(ModelEffects::kWallBreak, ice.at, 1.0f, Core::kWallBreakSec, z.direction);
                 Blast(z, ice.at, scene, Source(z.cast, 1), s.radius, factor);
                 if (z.lightning) {
                     const auto* extra = Source(z.cast, 2);

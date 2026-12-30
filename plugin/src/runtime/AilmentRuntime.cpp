@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/RallyRuntime.h"
+#include "runtime/BodyLook.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/AilmentRuntime.h"
@@ -275,6 +276,28 @@ namespace SkyrimPoE::Runtime
             av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kSpeedMult, -prevDelta);
             av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, 0.01f);
             av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, -0.01f);
+        }
+
+        // 걸린 상태 이상을 몸에 보인다. 갱신마다 조금씩 이어 붙이므로 상태가 끝나면 저절로 사라진다.
+        void ShowAilments(RE::Actor* actor)
+        {
+            using BodyLook::Look;
+            constexpr float kHoldSec = 0.25f;
+            bool frozen{}, chilled{}, shocked{}, burning{};
+            {
+                std::scoped_lock lk(g_mutex);
+                const auto id = actor->GetFormID();
+                const auto* state = g_ailments.GetState(id);
+                if (!state) return;
+                frozen = g_ailments.IsFrozen(id);
+                chilled = state->chillRemaining > 0.0;
+                shocked = state->shockRemaining > 0.0;
+                burning = state->igniteRemaining > 0.0;
+            }
+            if (frozen) BodyLook::Wear(actor, Look::Frozen, kHoldSec);
+            else if (chilled) BodyLook::Wear(actor, Look::Frost, kHoldSec);
+            if (shocked) BodyLook::Wear(actor, Look::Shock, kHoldSec);
+            if (burning) BodyLook::Wear(actor, Look::Fire, kHoldSec);
         }
 
         void SyncActorSpeedFromAilment(RE::Actor* actor)
@@ -807,6 +830,7 @@ namespace SkyrimPoE::Runtime
             }
 
             SyncActorSpeedFromAilment(actor);
+            ShowAilments(actor);
 
             const auto dealDot = [&](double damage, Core::DamageType type, bool bypass, double coveredFraction) {
                 (void)SkillExecution::DealDirectSkillDamage(actor, damage, type, false, bypass, true,

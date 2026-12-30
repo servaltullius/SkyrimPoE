@@ -946,6 +946,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             s.blocking = true;
             s.nextPulse = s.now + source->data.shield.Interval(source->speed);
             const auto at = player->GetPosition();
+            SkillMotion::Drum(std::clamp(s.nextPulse - s.now, 0.25, 0.6));
             ShockWave(at, source->Radius());
             SoundEffects::Play(Cue::IronNova, at);
             PassiveRuntime::Record(Core::PassiveCondition::Attacked, s.scene.generation);
@@ -1242,10 +1243,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         }
         using Motion = Core::SkillMotion;
         if (kind == Kind::LeapSlam) SkillMotion::Play(Motion::Leap, duration);
-        else if (kind == Kind::ArmourBreaker) SkillMotion::Play(Motion::Swing, duration);
-        else if (kind != Kind::ForgeHammer) SkillMotion::Play(Motion::Slam, duration);
+        else if (kind == Kind::Earthshatter) SkillMotion::Turn(Motion::Leap, duration, 1, 42.0f);  // 뛰어 한 바퀴 돌며 내려친다
+        else if (kind != Kind::ForgeHammer) SkillMotion::Play(Motion::Smash, duration);
         else if (job.returning) SkillMotion::Play(Motion::Raise, std::max(0.6, duration));
-        else SkillMotion::Play(Motion::Slam, (job.start - s->now) / Core::kSlamImpact);  // 내려치는 순간 망치가 날아간다
+        else SkillMotion::Play(Motion::Hurl, (job.start - s->now) / Core::kSlamImpact);  // 팔을 다 뻗는 순간 망치가 날아간다
         if (kind == Kind::ArmourBreaker && c->hands.Dual()) {
             c->left = s->left;
             s->left = !s->left;

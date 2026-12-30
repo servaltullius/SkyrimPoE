@@ -1,0 +1,127 @@
+#include "PCH.h"
+#include "core/Types.h"
+#include "runtime/BodyLook.h"
+
+#include <array>
+#include <map>
+#include <mutex>
+
+namespace SkyrimPoE::Runtime::BodyLook
+{
+    namespace
+    {
+        using Key = std::pair<RE::FormID, Look>;
+        using Effect = RE::NiPointer<RE::ShaderReferenceEffect>;
+
+        std::mutex g_mutex;
+        std::map<Key, float> g_wanted;
+
+        // 게임이 끝날 때 엔진 객체를 뒤늦게 지우지 않도록 해제하지 않는다.
+        std::map<Key, Effect>& Worn()
+        {
+            static auto& worn = *new std::map<Key, Effect>;
+            return worn;
+        }
+
+        struct Flash
+        {
+            RE::Color color;
+            float fadeSec{}, edge{}, fill{}, scale{};
+        };
+
+        // 기본 게임의 치유 셰이더에서 섞는 방식만 가져온다. 입자와 소리는 쓰지 않는다. 플러그인 레코드가 아니라 처음 쓸 때 만든다.
+        RE::TESEffectShader* Make(const Flash& flash)
+        {
+            constexpr RE::FormID kHeal = 0x00012FD9;
+            const auto* source = RE::TESForm::LookupByID<RE::TESEffectShader>(kHeal);
+            auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::TESEffectShader>();
+            auto* made = source && factory ? factory->Create() : nullptr;
+            if (!made) return nullptr;
+            made->data = source->data;
+            auto& d = made->data;
+            d.flags = RE::EffectShaderData::Flags::kDisableParticleShader;
+            d.addonModels = nullptr;
+            d.ambientSound = nullptr;
+            d.particleShaderFullParticleBirthRatio = d.particleShaderPersistantParticleCount = 0.0f;
+            d.edgeEffectColor = d.fillTextureEffectColorKey1 = d.fillTextureEffectColorKey2 = d.fillTextureEffectColorKey3 = flash.color;
+            d.edgeEffectAlphaFadeInTime = d.fillTextureEffectAlphaFadeInTime = 0.015f;
+            d.edgeEffectFullAlphaTime = d.fillTextureEffectFullAlphaTime = 0.03f;
+            d.edgeEffectAlphaFadeOutTime = d.fillTextureEffectAlphaFadeOutTime = flash.fadeSec;
+            d.edgeEffectFullAlphaRatio = d.edgeEffectPersistentAlphaRatio = flash.edge;
+            d.fillTextureEffectFullAlphaRatio = d.fillTextureEffectPersistentAlphaRatio = flash.fill;
+            d.edgeEffectAlphaPulseAmplitude = d.fillTextureEffectAlphaPulseAmplitude = 0.0f;
+            d.fillTextureEffectColorKeyScaleTimeColorKey1Scale = d.fillTextureEffectColorKeyScaleTimeColorKey2Scale =
+                d.fillTextureEffectColorKeyScaleTimeColorKey3Scale = 1.0f;
+            d.edgeEffectFallOff = 1.0f;
+            d.colorScale = flash.scale;
+            return made;
+        }
+
+        RE::TESEffectShader* Shader(Look look)
+        {
+            // Skyrim.esm: FrostFXShader, FrostIceFormFXShader, ShockFXShaderNew, FireFXShader
+            constexpr std::array<RE::FormID, 4> kVanilla{ 0x0001F03A, 0x000DC20D, 0x000D33A0, 0x0001B212 };
+            static std::array<RE::TESEffectShader*, static_cast<std::size_t>(Look::Count)> shaders{};
+            auto& shader = shaders[static_cast<std::size_t>(look)];
+            if (shader) return shader;
+            switch (look) {
+            case Look::BladeDash: return shader = Make({ { 255, 226, 178, 0 }, 0.10f, 1.6f, 0.45f, 2.2f });
+            case Look::BladeEnd: return shader = Make({ { 255, 214, 150, 0 }, 0.45f, 1.2f, 0.10f, 1.6f });
+            case Look::ShadeDash: return shader = Make({ { 61, 204, 118, 0 }, 0.16f, 1.4f, 0.30f, 1.6f });
+            default: return shader = RE::TESForm::LookupByID<RE::TESEffectShader>(kVanilla[static_cast<std::size_t>(look)]);
+            }
+        }
+
+        // 수명이 다해 사라지는 중인 것은 되살릴 수 없으니 끝난 것으로 본다.
+        bool Over(const Effect& effect)
+        {
+            return !effect || effect->finished || effect->GetRefCount() <= 1 || effect->age >= effect->lifetime;
+        }
+    }
+
+    void Wear(RE::TESObjectREFR* who, Look look, float seconds)
+    {
+        if (!who || look >= Look::Count || !(seconds > 0.0f) || !std::isfinite(seconds)) return;
+        std::scoped_lock lock(g_mutex);
+        auto& wanted = g_wanted[{ who->GetFormID(), look }];
+        wanted = std::max(wanted, seconds);
+    }
+
+    void Hit(RE::TESObjectREFR* who, Core::DamageType type)
+    {
+        constexpr float kHitSec = 0.2f;  // 셰이더가 스스로 0.8~1.5초에 걸쳐 사라진다
+        switch (type) {
+        case Core::DamageType::Cold: Wear(who, Look::Frost, kHitSec); break;
+        case Core::DamageType::Lightning: Wear(who, Look::Shock, kHitSec); break;
+        case Core::DamageType::Fire: Wear(who, Look::Fire, kHitSec); break;
+        default: break;
+        }
+    }
+
+    void Update()
+    {
+        std::map<Key, float> wanted;
+        {
+            std::scoped_lock lock(g_mutex);
+            wanted.swap(g_wanted);
+        }
+        auto& worn = Worn();
+        std::erase_if(worn, [](const auto& entry) { return Over(entry.second); });
+        for (const auto& [key, seconds] : wanted) {
+            if (const auto it = worn.find(key); it != worn.end()) {
+                it->second->lifetime = std::max(it->second->lifetime, it->second->age + seconds);
+                continue;
+            }
+            auto* who = RE::TESForm::LookupByID<RE::TESObjectREFR>(key.first);
+            auto* shader = Shader(key.second);
+            if (!who || !shader || who->IsDeleted() || who->IsDisabled() || !who->Is3DLoaded()) continue;
+            if (auto* effect = who->ApplyEffectShader(shader, seconds)) worn.emplace(key, Effect(effect));
+        }
+    }
+
+    void Reset()
+    {
+        std::scoped_lock lock(g_mutex);
+        g_wanted.clear();
+    }
+}

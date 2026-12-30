@@ -124,6 +124,8 @@ namespace SkyrimPoE::Core
         // Without a target nearby the sprint is just travel and does not spend the cooldown.
         [[nodiscard]] bool Step(std::uint64_t item, std::uint64_t equipped, bool sprinting, double elapsed,
             const MirageStats& stats, bool targets = true) noexcept;
+        // While the player cannot act. Time runs on, and a sprint that began or lasted through it is not a new dodge.
+        void Wait(std::uint64_t item, std::uint64_t equipped, bool sprinting, double elapsed) noexcept;
     };
 
     // Squared distance to a finite projectile segment. Reject points behind the muzzle.

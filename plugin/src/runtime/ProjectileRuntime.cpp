@@ -711,16 +711,15 @@ namespace SkyrimPoE::Runtime
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
                 return out;
             }
-            // 투사체는 공중에서 터진다. 바닥에 까는 얼음 파동을 그 높이에 두면 허공에 뜨므로, 얼음은 그 아래 바닥에서 솟게 한다.
+            // 투사체는 공중에서 터진다. 바닥에 까는 얼음 파동을 그 높이에 두면 허공에 뜨므로, 공중에는 눈과 김을, 그 아래 바닥에는 깨진 얼음판을 그린다.
             constexpr float kAboveFloor = 24.0f;
             const bool frost = vfxId == FormIds::kVfxIceNova && cast.gemId != "gem.IceNova" && std::isfinite(radius) && radius > 0.0f &&
                 g_testHitTargetAtomic.load(std::memory_order_acquire) == 0;
             const bool airborne = frost && (cast.gemId == "gem.FrostBolt" || center.z - ProjectileRuntime::GroundZ(player, center) > kAboveFloor);
             if (airborne) {
                 const auto from = center - player->GetPosition();
-                if (cast.gemId == "gem.FrostBolt")
-                    ModelEffects::Play(ModelEffects::kFrostBurst, center, 0.6f * radius / ModelEffects::kModelRadius, Core::kFrostBurstSec, NextModelFacing());
-                ProjectileRuntime::DrawFrostHit(center, from, radius);
+                ModelEffects::Play(ModelEffects::kFrostBurst, center, 0.6f * radius / ModelEffects::kModelRadius, Core::kFrostBurstSec, NextModelFacing());
+                ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, center, from, radius);
                 SkillExecution::SpawnHarmlessVfx(center, vfxId, {}, 0.2f, 1.15f);  // 소리와 빛만 얻을 만큼 작게 겹친다
             } else {
                 SkillExecution::SpawnAreaVfx(center, vfxId, radius);
@@ -1770,9 +1769,10 @@ namespace SkyrimPoE::Runtime
             LaunchInfusedFirebolts(cast, location, travelDir, hitActor);
             // 충돌 폭발이 없는 투사체(서리 구체 관통, 서리 화살침 직격, 전기불꽃 적중)에도 소형 원소 타격 연출을 띄운다.
             if (dealt.dealt && plan.impactExplosion < 0 && g_testHitTargetAtomic.load(std::memory_order_acquire) == 0) {
-                constexpr float kColdHitRadius = 62.0f;  // 한 발이 세우는 얼음. 사람의 두 다리를 두른다
+                constexpr float kColdHitRadius = 62.0f;  // 한 발이 얼리는 바닥. 사람의 두 다리를 두른다
                 if (rolled.domType == Core::DamageType::Cold) {
-                    ProjectileRuntime::DrawFrostHit(location, travelDir, kColdHitRadius);
+                    ModelEffects::Play(ModelEffects::kDartPuff, location, 1.0f, Core::kDartPuffSec, travelDir);
+                    ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, location, travelDir, kColdHitRadius);
                     SoundEffects::Play(Core::SoundCue::FrostHit, location);
                 } else if (const auto hitVfx = VfxForDamageType(rolled.domType); hitVfx != 0) {
                     SkillExecution::SpawnHarmlessVfx(location, hitVfx, RE::NiPoint3{}, 0.26f, 0.45f);
@@ -2723,24 +2723,19 @@ namespace SkyrimPoE::Runtime
         ModelEffects::Drop(ModelEffects::Owner::StormCharge, id);
     }
 
-    void ProjectileRuntime::DrawFrostHit(const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius)
-    {
-        if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
-        ModelEffects::Play(ModelEffects::kIcePuff, at, std::clamp(radius / 110.0f, 0.55f, 1.2f), Core::kIcePuffSec, direction);
-        DrawFrostSpikes(at, direction, radius);
-    }
-
-    void ProjectileRuntime::DrawFrostSpikes(const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius)
+    void ProjectileRuntime::DrawFrostFloor(FrostFloor kind, const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !(radius > 0.0f) || g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
         const float z = GroundZ(player, at);
-        constexpr float kReach = 230.0f;  // 나는 용이나 절벽 밖처럼 바닥이 멀면 솟을 자리가 없다
+        constexpr float kReach = 230.0f;  // 나는 용이나 절벽 밖처럼 바닥이 멀면 얼 자리가 없다
         if (!std::isfinite(z) || at.z - z > kReach) return;
-        if (!g_lingering.Admit(Core::LingerKind::FrostHit, at.x, at.y, z, radius)) return;
+        const bool rubble = kind == FrostFloor::Rubble;
+        if (!g_lingering.Admit(rubble ? Core::LingerKind::IceRubble : Core::LingerKind::FrostCrust, at.x, at.y, z, radius)) return;
         const RE::NiPoint3 flat{ direction.x, direction.y, 0.0f };
-        ModelEffects::Play(ModelEffects::kFrostSpikes, { at.x, at.y, z }, std::min(radius / ModelEffects::kModelRadius, 1.6f),
-            Core::kFrostSpikesSec, VecLen(flat) > 0.05f ? NormalizeVec(flat) : NextModelFacing());
+        ModelEffects::Play(rubble ? ModelEffects::kIceRubble : ModelEffects::kFrostCrust, { at.x, at.y, z },
+            std::min(radius / ModelEffects::kModelRadius, 1.6f), rubble ? Core::kIceRubbleSec : Core::kFrostCrustSec,
+            VecLen(flat) > 0.05f ? NormalizeVec(flat) : NextModelFacing());
     }
 
     void ProjectileRuntime::DrawPoisonBurst(const RE::NiPoint3& at, float radius)
@@ -2795,7 +2790,8 @@ namespace SkyrimPoE::Runtime
         case Core::LingerKind::HeraldAsh: onFloor(ModelEffects::kHeraldAsh, Core::kHeraldAshSec); break;
         case Core::LingerKind::Frost:
         case Core::LingerKind::Plague:
-        case Core::LingerKind::FrostHit: break;  // 바닥에 남기지 않거나 제 함수가 그린다
+        case Core::LingerKind::FrostCrust:
+        case Core::LingerKind::IceRubble: break;  // 바닥에 남기지 않거나 제 함수가 그린다
         }
     }
 
@@ -2818,7 +2814,10 @@ namespace SkyrimPoE::Runtime
         }
         if (!onBody) return;
         if (effect == LightningBeams) DrawArcHit(at, 0.7f);
-        else if (effect == IceShards) DrawFrostHit(at, direction, 75.0f);
+        else if (effect == IceShards) {
+            ModelEffects::Play(ModelEffects::kIcePuff, at, 0.75f, Core::kIcePuffSec, direction);
+            DrawFrostFloor(FrostFloor::Crust, at, direction, 75.0f);
+        }
     }
 
     void ProjectileRuntime::DrawPlagueStream(const RE::NiPoint3& corpse, const RE::Actor& target)

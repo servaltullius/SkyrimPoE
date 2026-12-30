@@ -144,6 +144,20 @@ POE_TEST("Sprinting away from any enemy keeps the mirage and its cooldown for th
     POE_CHECK(trigger.cooldown == 10);
 }
 
+POE_TEST("A jump keeps the mirage standing and does not swallow the next sprint")
+{
+    MirageTrigger trigger;
+    const MirageStats link{6, 10, 0.7};
+    POE_CHECK(!trigger.Step(1, 4, false, 0, link) && trigger.Step(1, 4, true, 0, link));
+    trigger.Wait(1, 4, true, 2);
+    POE_CHECK(trigger.source == 1 && trigger.remaining == 4 && trigger.cooldown == 8);
+    POE_CHECK(!trigger.Step(1, 4, true, 8, link) && !trigger.cooldown);  // 뛰어오른 채 이어진 질주는 새 질주가 아니다
+    trigger.Wait(1, 4, false, 1);
+    POE_CHECK(!trigger.Step(1, 4, false, 0, link) && trigger.Step(1, 4, true, 0, link));
+    trigger.Wait(1, 5, false, 1);  // 공중에서 무기를 바꾸면 끝난다
+    POE_CHECK(!trigger.remaining && trigger.cooldown == 9);
+}
+
 POE_TEST("Gas necrotic poison has one independent slot and never spreads")
 {
     AilmentSystem ailments;

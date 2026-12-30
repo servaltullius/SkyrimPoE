@@ -63,6 +63,7 @@
 #include "runtime/InfusionRuntime.h"
 #include "runtime/BreachRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
+#include "runtime/BodyLook.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
@@ -561,6 +562,7 @@ namespace
             Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
             Runtime::SkillMotion::Reset();
+            Runtime::BodyLook::Reset();
             Runtime::CompanionActors::Reset();
             Runtime::SkillCues::Reset();
             Runtime::SoundEffects::Reset();
@@ -624,6 +626,7 @@ namespace
                 Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
                 Runtime::SkillMotion::Reset();
+                Runtime::BodyLook::Reset();
                 Runtime::SkillCues::Reset();
             }
             if (!paused) Runtime::SkillMotion::Update(dt);
@@ -636,6 +639,7 @@ namespace
             Runtime::SkillCues::Update(dt, paused);
             Runtime::SoundEffects::Update(dt, paused);
             Runtime::ModelEffects::Update();
+            Runtime::BodyLook::Update();
             Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);
             Runtime::AutoTest::Tick(main, dt);

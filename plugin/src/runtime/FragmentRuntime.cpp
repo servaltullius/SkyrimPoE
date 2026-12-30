@@ -110,7 +110,7 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             const float radius = static_cast<float>(shot.gemStats->radiusSkyrim * shot.supports.AttackRadiusMultiplier(*shot.stats));
             const auto center = ProjectileGeometry::ActorAimCenter(frozen);
             ModelEffects::Play(ModelEffects::kFragmentShatter, center, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
-            ProjectileRuntime::DrawFrostSpikes(center, center - player->GetPosition(), radius);
+            ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Rubble, center, center - player->GetPosition(), radius);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, center);
             const double damage = Core::BowRecordedDamage(burst, critical.damageMult) * shot.supports.areaDamageMult;
             unsigned hits = 0;

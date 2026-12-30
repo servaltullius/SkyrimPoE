@@ -214,10 +214,11 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         auto* state = player ? player->AsActorState() : nullptr;
         auto* held = player ? player->GetEquippedObject(false) : nullptr;
         auto* weapon = held ? held->As<RE::TESObjectWEAP>() : nullptr;
-        const bool valid = scene.world && stats && stats->gemGeneration == 1 && state && !player->IsDead() && state->IsWeaponDrawn() &&
-            state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal && !player->IsOnMount() &&
-            !player->IsInKillMove() && !player->IsInRagdollState() && !player->IsInMidair() &&
+        const bool valid = scene.world && stats && stats->gemGeneration == 1 && state && !player->IsDead() &&
             weapon && (weapon->IsBow() || weapon->IsCrossbow()) && player->GetParentCell();
+        // A jump, a fall or a kill move only holds the mirage up. It keeps its place and its time runs on.
+        const bool steady = valid && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
+            !player->IsOnMount() && !player->IsInKillMove() && !player->IsInRagdollState() && !player->IsInMidair();
         std::optional<std::uint8_t> index;
         if (valid) {
             for (std::uint8_t i = 0; i < stats->slotStats.size(); ++i) {
@@ -242,11 +243,13 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         const bool sprint = valid && (state->IsSprinting() || (g_testSprint.load(std::memory_order_relaxed) && SaveLoad::IsTestSessionOpen()));
         const auto key = index ? stats->slotStats[*index].gemInstanceId : 0;
         const auto equipped = index ? weapon->GetFormID() : 0;
-        const bool edge = key && !current.clock.wasSprinting && sprint;
-        const bool due = current.clock.remaining > 0 && current.clock.untilNext <= seconds;
+        const bool edge = steady && key && !current.clock.wasSprinting && sprint;
+        const bool due = steady && current.clock.remaining > 0 && current.clock.untilNext <= seconds;
         if (index && (edge || due) && !Resolve(current, *stats, *index, weapon->IsCrossbow())) index.reset();
         const bool targets = index && edge && !scene.Collect(player->GetPosition(), kSight).empty();
-        const bool spawned = current.clock.Step(index ? key : 0, index ? equipped : 0, sprint, seconds, current.data, targets);
+        bool spawned = false;
+        if (index && !steady) current.clock.Wait(key, equipped, sprint, seconds);
+        else spawned = current.clock.Step(index ? key : 0, index ? equipped : 0, sprint, seconds, current.data, targets);
         if (edge && !spawned && SaveLoad::IsTestSessionOpen())
             SKSE::log::info("Mirage: 질주했지만 나타나지 않음(연결한 공격 {}, 가까운 적 {}, 재사용 {:.1f}초, 지속 {:.1f}초).",
                 index.has_value(), targets, current.clock.cooldown, current.data.duration);
@@ -268,7 +271,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             current.grenades.Advance(seconds);
             current.chargeTime += seconds;
         }
-        if (index && current.clock.remaining > 0 && current.clock.untilNext <= 0) {
+        if (index && steady && current.clock.remaining > 0 && current.clock.untilNext <= 0) {
             if (current.linked != current.skill.gem.instanceId) current.clock.remaining = 0;
             else current.clock.untilNext = Shoot(current, player, weapon, stats, epoch);
         }

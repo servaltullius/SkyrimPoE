@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/BodyLook.h"
 #include "runtime/SwordActionRuntime.h"
 
 #include "core/BladePillar.h"
@@ -1201,7 +1202,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (buff.plan.Instance() != plan.Instance() || !Valid(buff.plan)) buff = {};
             buff.plan = plan;
             buff.effect.Activate(data, charges);
-            SkillMotion::Play(Core::SkillMotion::Raise, 0.8);
+            SkillMotion::Play(Core::SkillMotion::Gird, 0.8);
             if (kind == Action::Winds) g_state.stance.reset();
             if (kind == Action::Winds) {
                 ModelEffects::Play(ModelEffects::kTailwind, at, 1.1f, Core::kTailwindSec, direction);
@@ -1240,7 +1241,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         if (kind == Action::Dash) {
             constexpr double kDashSeconds = 0.16;
             SkillMotion::Glide(*destination, kDashSeconds, 0.0f, true);
-            SkillMotion::Play(Core::SkillMotion::Rend, std::clamp(UseSeconds(plan), 0.35, 0.8));
+            SkillMotion::Play(Core::SkillMotion::Rend, std::clamp(UseSeconds(plan) * 1.2, 0.5, 0.95));
+            BodyLook::Wear(player, BodyLook::Look::BladeDash, 0.10f);
         } else if (destination) {
             player->SetPosition(*destination, true);
             if (player->GetPosition().GetDistance(*destination) > 16 || !Valid(plan))
@@ -1253,8 +1255,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         g_state.recovery = UseSeconds(plan);
         // 이 스킬들은 누르는 순간 맞는다. 준비 동작을 건너뛰고 치는 자세부터 보인다.
         if (kind == Action::Bloodied) SkillMotion::Strike(std::clamp(g_state.recovery * 0.6, 0.2, 0.4), direction, false);
-        else if (kind == Action::Gladiator) SkillMotion::Whirl(std::clamp(g_state.recovery * 0.7, 0.3, 0.5), 1);
-        else if (kind == Action::Earthrend) SkillMotion::Play(Core::SkillMotion::Slam, std::clamp(g_state.recovery * 0.8, 0.45, 0.8), Core::kSlamRaised);
+        else if (kind == Action::Gladiator) SkillMotion::Turn(Core::SkillMotion::Twin, std::clamp(g_state.recovery, 0.45, 0.9), 1);
+        else if (kind == Action::Earthrend) SkillMotion::Play(Core::SkillMotion::Rise, std::clamp(g_state.recovery * 0.8, 0.45, 0.8), Core::kRiseCoiled);
         else if (kind == Action::Conduit) SkillMotion::Play(Core::SkillMotion::Raise, 0.75, Core::kRaiseRising);
         if (kind == Action::Dash) {
             Dash(plan, at, *destination);

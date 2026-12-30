@@ -126,6 +126,11 @@ namespace SkyrimPoE::Core
         return trigger;
     }
 
+    void MirageTrigger::Wait(std::uint64_t item, std::uint64_t equipped, bool sprinting, double elapsed) noexcept
+    {
+        (void)Step(item, equipped, sprinting || wasSprinting, elapsed, {}, false);
+    }
+
     std::optional<double> TornadoEntry(const std::array<float, 3>& start, const std::array<float, 3>& end,
         const std::array<float, 3>& center, double radius) noexcept
     {

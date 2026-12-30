@@ -12,6 +12,7 @@
 #include "runtime/SwordActionRuntime.h"
 #include "runtime/RallyRuntime.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BodyLook.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FieldScene.h"
@@ -38,6 +39,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -116,6 +118,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Point zone{};        // 화면에 그리는 범위의 한가운데와 반경. 실제 범위를 부드럽게 좇는다
             float zoneRadius{};
             unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
+            std::unordered_map<ID, unsigned> cuts;  // 적마다 벤 횟수. 덜 벤 적에게 먼저 간다
         };
 
         struct Storm
@@ -352,6 +355,32 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return Corridor(player, from, delta / distance, travel);
         }
 
+        // 내장 적출의 연타는 벨 때마다 자리를 옮긴다. 칼이 이미 닿는 적이라도 그 적을 스쳐 지나 뒤쪽에 서고,
+        // 뒤가 막혔으면 옆자리를 찾는다. 설 곳이 없을 때만 다가서거나 제자리에서 벤다.
+        std::optional<Point> Beside(Player* player, Actor* target, unsigned strikes)
+        {
+            const auto reach = Landing(player, target, Delivery::Pursuit);
+            if (!reach) return {};
+            const auto from = player->GetPosition();
+            const auto at = target->GetPosition();
+            const float ahead = std::hypot(at.x - from.x, at.y - from.y) > 1.0f ?
+                std::atan2(at.y - from.y, at.x - from.x) : std::atan2(std::cos(player->GetAngleZ()), std::sin(player->GetAngleZ()));
+            const float hand = strikes % 2 ? 1.0f : -1.0f;
+            for (const float turn : { 0.4f, -0.4f, 1.1f, -1.1f, 1.8f, -1.8f }) {
+                const Point out{ std::cos(ahead + turn * hand), std::sin(ahead + turn * hand), 0 };
+                float gap = 96.0f;
+                while (gap < 150.0f && ProjectileGeometry::DistanceToBody(at + out * gap, target) < Core::kTotemRadius + 8.0f) gap += 9.0f;
+                Point way = at + out * gap - from;
+                way.z = 0;
+                const float travel = way.Length();
+                if (travel < ProjectileGeometry::kShortestDash) continue;
+                const auto spot = Corridor(player, from, way / travel, travel);
+                if (spot && std::abs(spot->z - at.z) <= 40.0f && spot->GetDistance(at) <= 160.0f &&
+                    Clear(player, *spot + Point{ 0, 0, 65 }, ProjectileGeometry::ActorAimCenter(target))) return spot;
+            }
+            return reach;
+        }
+
         // Follow the normal computed attack path for derived hits. Their damage already
         // includes the gem's primary multiplier, equipment, conversions and supports.
         // Do not send them back through the graph or charge the player again.
@@ -501,7 +530,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             SoundEffects::Play(Core::SoundCue::EvisFinish, at);
         }
 
-        void ShowOpening(const Chain& chain, const Player& player)
+        void ShowOpening(const Chain& chain, Player& player)
         {
             const auto from = player.GetPosition();
             const auto scale = std::min(1.5f, 1.0f + 0.08f * static_cast<float>(chain.charges));
@@ -509,6 +538,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 Core::kEvisOpenSec, chain.opening - from);
             ModelEffects::Play(ModelEffects::kEvisDust, from, 0.65f * scale, Core::kEvisDustSec, chain.opening - from);
             SoundEffects::Play(Core::SoundCue::EvisOpen, from);
+            BodyLook::Wear(&player, BodyLook::Look::BladeDash, 0.12f);
             if (!chain.firstKilled) return;
             ShowKill(chain.opening, chain.opening - from);
             if (auto* victim = RE::TESForm::LookupByID<Actor>(chain.previous); victim && !chain.unique) Behead(*victim);
@@ -526,13 +556,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         }
 
         // 연타를 끝까지 한 뒤 칼을 거둔다. 도중에 끊긴 연타에는 넣지 않는다.
-        void ShowEnding(const Player& player)
+        void ShowEnding(Player& player)
         {
             const auto at = player.GetPosition();
             const auto yaw = player.GetAngleZ();
             ModelEffects::Play(ModelEffects::kEvisDust, at, player.GetScale(), Core::kEvisDustSec, { std::sin(yaw), std::cos(yaw), 0 });
             SoundEffects::Play(Core::SoundCue::EvisEnd, at);
-            SkillMotion::Play(Core::SkillMotion::Swing, 0.5);
+            BodyLook::Wear(&player, BodyLook::Look::BladeEnd, 0.10f);
+            SkillMotion::Play(Core::SkillMotion::Gird, 0.7, Core::kGirdDrawn);  // 검을 옆으로 뿌려 거둔다
         }
 
         bool Continue(Chain& chain, Player* player, double dt)
@@ -550,11 +581,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 return !t || !std::isfinite(t->GetPosition().GetDistance(from));
             });
             std::ranges::sort(targets, {}, [&](const auto& t) {
-                return std::pair{ t->GetFormID() == chain.previous, t->GetPosition().GetDistance(from) };
+                const auto cut = chain.cuts.find(t->GetFormID());
+                return std::tuple{ cut == chain.cuts.end() ? 0u : cut->second, t->GetFormID() == chain.previous,
+                    t->GetPosition().GetDistance(from) };
             });
             for (const auto& t : targets) {
                 auto* actor = t.get();
-                const auto point = Landing(player, actor, Delivery::Pursuit);
+                const auto point = Beside(player, actor, seq.strikes);
                 if (!point || !Eligible(player, actor, Delivery::Pursuit) || !Current(cast, player)) continue;
                 const auto rarity = Rarity(actor);
                 const bool unique = SkillExecution::IsBossOrDragon(actor);
@@ -569,11 +602,15 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (!Pursuing(cast)) return false;
                 const bool leapt = point->GetDistance(from) > 1.0f;
                 // 다음 타격 전에 몸이 적 앞에 서 있는 순간이 있어야 순간이동으로 보인다.
-                if (leapt) SkillMotion::Trail(from, std::min(0.10, 0.5 * seq.interval));
+                if (leapt) {
+                    SkillMotion::Trail(from, std::min(0.08, 0.45 * seq.interval));
+                    BodyLook::Wear(player, BodyLook::Look::BladeDash, 0.05f);
+                }
                 // The strong attack that opened the chain may still have its second blade to land.
                 SkillMotion::Strike(seq.interval, direction, seq.strikes > 1);
                 chain.lastPosition = player->GetPosition();
                 chain.previous = actor->GetFormID();
+                ++chain.cuts[chain.previous];
                 const double scale = seq.NextDamage();
                 if (!Hit(cast, player, actor, scale, Delivery::Pursuit)) return false;
                 if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit, true);
@@ -592,6 +629,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
                     ModelEffects::PlayAlong(ModelEffects::kEvisDash, from + chest, chain.lastPosition + chest, 200.0f,
                         Core::kEvisDashSec, 0.0f);
+                    ModelEffects::Play(ModelEffects::kEvisStep, from, player->GetScale(), Core::kEvisStepSec, chain.lastPosition - from);
                 }
                 if (killed) {
                     ShowKill(actor->GetPosition(), direction);
@@ -817,6 +855,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             chain->cast = cast;
             chain->order = contact.order;
             chain->previous = id;
+            chain->cuts[id] = 1;
             chain->rarity = Rarity(target);
             chain->unique = SkillExecution::IsBossOrDragon(target);
             chain->lastPosition = contact.from;

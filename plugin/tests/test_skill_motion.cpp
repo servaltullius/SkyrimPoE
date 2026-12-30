@@ -80,6 +80,37 @@ POE_TEST("A blow that lands at once starts with the weapon already raised")
     }
 }
 
+POE_TEST("Stabs and cuts each run through their own four parts")
+{
+    MotionClock clock;
+    clock.Strike(0.2);
+    clock.Strike(0.2);
+    clock.Strike(0.2, SkillMotion::Stabs);
+    POE_CHECK(clock.Motion() == SkillMotion::Stabs && clock.Phase() == 0.0f);
+    clock.Strike(0.2, SkillMotion::Stabs);
+    POE_CHECK(clock.Motion() == SkillMotion::Stabs && std::abs(clock.Phase() - 0.25f) < 1e-4f);
+    clock.Strike(0.2, SkillMotion::None);
+    POE_CHECK(clock.Motion() == SkillMotion::Stabs);
+}
+
+POE_TEST("A turning motion goes round once inside its window and never back")
+{
+    for (const auto motion : { SkillMotion::Leap, SkillMotion::Twirl, SkillMotion::Twin }) {
+        const auto window = TurnOf(motion);
+        POE_CHECK(window.from >= 0.0 && window.from < window.to && window.to < 1.0);
+        double last = 0.0;
+        for (double phase = 0.0; phase <= 1.0; phase += 0.01) {
+            const double share = window.Share(phase);
+            POE_CHECK(share >= last && share <= 1.0);
+            last = share;
+        }
+        POE_CHECK(window.Share(window.from) == 0.0 && window.Share(window.to) == 1.0);
+    }
+    // The leap has finished its turn before the weapon lands. Any other motion does not turn at all.
+    POE_CHECK(TurnOf(SkillMotion::Leap).to < kLeapImpact);
+    POE_CHECK(TurnOf(SkillMotion::Smash).Share(0.9) == 0.0);
+}
+
 POE_TEST("Bad lengths leave the body alone")
 {
     MotionClock clock;

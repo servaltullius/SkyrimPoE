@@ -532,7 +532,7 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "breaker_hit.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
               "conflux_fire.nif", "conflux_cold.nif", "conflux_lightning.nif", "ice_wall_a.nif", "ice_wall_b.nif",
               "ice_wall_c.nif",
-              "evis_open.nif", "evis_finish.nif", "evis_dash.nif", "evis_dust.nif", "evis_zone.nif",
+              "evis_open.nif", "evis_finish.nif", "evis_dash.nif", "evis_dust.nif", "evis_step.nif", "evis_zone.nif",
               "knife_shadow.nif", "knife_hit.nif", "knife_hit_shadow.nif", "knife_throw.nif", "knife_throw_shadow.nif", "shadow_burst.nif", "shade_rise.nif", "shade_dash.nif", "blade_cut.nif", "dagger_cut.nif", "decay_coat.nif",
               "glory_ready.nif", "shadow_slash.nif", "echo_slash.nif", "remnant_mana.nif",
               "remnant_night.nif", "scrap_plates.nif", "rage_aura.nif", "avatar_flame.nif", "avatar_rise.nif", "ember_coat.nif", "drenched.nif",
@@ -540,7 +540,7 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "whisper_link.nif", "stance_ring.nif", "stance_ring_blood.nif", "vortex_blade.nif", "aura_blood.nif", "frost_nock.nif", "spend_frenzy.nif", "spend_endurance.nif", "spend_power.nif", "spend_fire.nif",
               "spend_cold.nif", "spend_lightning.nif", "sign_parry.nif", "sign_cull.nif", "sign_sense.nif", "sign_grasp.nif", "sign_prey.nif",
               "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif",
-              "ice_puff.nif", "oil_splash.nif")
+              "ice_puff.nif", "ice_rubble.nif", "wall_break.nif", "oil_splash.nif")
 
 
 def install_rain_assets(package):

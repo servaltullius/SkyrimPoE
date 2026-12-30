@@ -92,7 +92,7 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
         const auto radius = static_cast<float>(burst->radiusSkyrim);
         if (hit.consumedFreeze) {
             ModelEffects::Play(ModelEffects::kFragmentShatter, point, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
-            ProjectileRuntime::DrawFrostSpikes(point, point - player->GetPosition(), radius);
+            ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Rubble, point, point - player->GetPosition(), radius);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, point);
         } else {
             ModelEffects::Play(ModelEffects::kSnipeBurst, point, radius / ModelEffects::kModelRadius, Core::kSnipeBurstSec,

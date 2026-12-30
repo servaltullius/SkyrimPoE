@@ -251,6 +251,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/RunicWardRuntime.cpp
         src/runtime/InfusionRuntime.cpp
         src/runtime/ModelEffects.cpp
+        src/runtime/BodyLook.cpp
         src/runtime/CameraShake.cpp
         src/runtime/HeadTracking.cpp
         src/runtime/SoundEffects.cpp
@@ -591,7 +592,8 @@ add_custom_target(package_mod
         "${POE_VFX_DIR}/arc_hit.nif"
         "${POE_VFX_DIR}/frost_bolt.nif"
         "${POE_VFX_DIR}/frost_burst.nif"
-        "${POE_VFX_DIR}/frost_spikes.nif"
+        "${POE_VFX_DIR}/frost_crust.nif"
+        "${POE_VFX_DIR}/dart_puff.nif"
         "${POE_VFX_DIR}/frost_dart.nif"
         "${POE_VFX_DIR}/remnant_fire.nif"
         "${POE_VFX_DIR}/remnant_cold.nif"

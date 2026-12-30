@@ -350,7 +350,7 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             }
         }
         CrushRuntime::OnWarcry(skill.cry.radius);
-        SkillMotion::Play(Core::SkillMotion::Raise, 0.9, Core::kRaiseRising);
+        SkillMotion::Play(Core::SkillMotion::Cry, 0.9, Core::kCryDrawn);
         const auto wide = static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius;
         if (skill.Ancestral()) {
             ModelEffects::PlayOnPlayer(ModelEffects::kAvatarRise, 0.0f, Player::GetSingleton()->GetScale(), Core::kAvatarRiseSec);

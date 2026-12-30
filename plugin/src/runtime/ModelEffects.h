@@ -136,7 +136,10 @@ namespace SkyrimPoE::Runtime::ModelEffects
         "SkyrimPoE\\vfx\\arc_bolt.nif", "SkyrimPoE\\vfx\\arc_bolt_b.nif", "SkyrimPoE\\vfx\\arc_bolt_c.nif",
     };
     inline constexpr const char* kArcHit = "SkyrimPoE\\vfx\\arc_hit.nif";          // 그 번개를 맞은 몸. 가슴. 배율은 액터 크기
-    inline constexpr const char* kFrostSpikes = "SkyrimPoE\\vfx\\frost_spikes.nif";  // 냉기에 맞은 적의 발밑에서 솟는 얼음. 바닥, +Y가 날아온 방향. 반경에 맞춘다
+    inline constexpr const char* kFrostCrust = "SkyrimPoE\\vfx\\frost_crust.nif";  // 냉기에 맞은 적의 발밑이 얼고 얼음판이 깨져 들린다. 바닥, +Y가 날아온 방향. 반경에 맞춘다
+    inline constexpr const char* kIceRubble = "SkyrimPoE\\vfx\\ice_rubble.nif";  // 얼어 있던 적이 깨지며 떨어지는 얼음덩어리. 바닥. 반경에 맞춘다
+    inline constexpr const char* kDartPuff = "SkyrimPoE\\vfx\\dart_puff.nif";  // 냉기 투사체가 몸에 맞은 자리. +Y가 날아온 방향
+    inline constexpr const char* kWallBreak = "SkyrimPoE\\vfx\\wall_break.nif";  // 서리 방벽 한 칸이 무너진다. 바닥, +Y가 벽의 앞
     inline constexpr const char* kFrostBurst = "SkyrimPoE\\vfx\\frost_burst.nif";  // 서리 구체의 폭발. 맞은 자리. 반경에 맞춘다
 
     // 다른 스킬의 모델을 빌려 쓰던 스킬의 제 모양(결정 581). 따로 적지 않은 것은 바닥이 기준이고 반경에 맞춘다
@@ -176,6 +179,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kEvisFinish = "SkyrimPoE\\vfx\\evis_finish.nif";  // 내장 적출의 연타로 죽은 적. 가슴
     inline constexpr const char* kEvisDash = "SkyrimPoE\\vfx\\evis_dash.nif";  // 연타 사이에 적에게서 적으로 옮겨 간 자취. +Y로 200
     inline constexpr const char* kEvisDust = "SkyrimPoE\\vfx\\evis_dust.nif";  // 연타의 시작과 끝에 이는 먼지와 칼날의 번쩍임. 발밑, +Y가 앞
+    inline constexpr const char* kEvisStep = "SkyrimPoE\\vfx\\evis_step.nif";  // 연타로 자리를 옮길 때 떠난 자리에 남는 몸의 빛. 발밑, +Y가 간 쪽
     inline constexpr const char* kEvisZone = "SkyrimPoE\\vfx\\evis_zone.nif";  // 연타가 닿는 범위. 반복. 바닥. 반경에 맞춘다
     inline constexpr const char* kSpend[] = {  // 충전과 주입을 써 버린 순간. 플레이어의 가슴. SkillCues::Spent 순서
         "SkyrimPoE\\vfx\\spend_frenzy.nif", "SkyrimPoE\\vfx\\spend_endurance.nif", "SkyrimPoE\\vfx\\spend_power.nif",

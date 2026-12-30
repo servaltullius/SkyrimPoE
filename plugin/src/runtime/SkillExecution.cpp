@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/PopularSupports.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/BodyLook.h"
 #include "runtime/DaggerSkillRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -483,6 +484,9 @@ namespace SkyrimPoE::Runtime
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
         if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
             HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss);
+        }
+        if (confirmedLoss > 0.0 && !isDamageOverTime) {
+            BodyLook::Hit(target, dominantType);
         }
         return confirmedLoss > 0.0;
     }

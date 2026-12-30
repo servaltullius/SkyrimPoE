@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/BodyLook.h"
 #include "runtime/DaggerSkillRuntime.h"
 
 #include "core/AilmentSystem.h"
@@ -926,7 +927,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     if (stage.both) (void)Hit(scene, player, cast, target, kind, Hand::Off, factor * modifier);
                 }
             };
-            SkillMotion::Strike(std::clamp(cast.period, 0.08, 0.4), aim, step > 0);
+            SkillMotion::Strike(std::clamp(cast.period, 0.08, 0.4), aim, step > 0,
+                night ? Core::SkillMotion::Flurry : Core::SkillMotion::Stabs);
             SoundEffects::Play(cast.ambush.hidden ? Core::SoundCue::ShadowStrike : Core::SoundCue::CycloneWhoosh, at);
             if (stage.spirits) SoundEffects::Play(Core::SoundCue::EchoStrike, at);
             sweep(at, false);
@@ -1338,7 +1340,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 scene.cloud->cast = std::move(cast);
                 scene.cloud->prepaid = scene.cloud->channel = true;
                 scene.cloud->next = 0;
-                SkillMotion::Play(Core::SkillMotion::Raise, 0.7, Core::kRaiseRising);
+                SkillMotion::Play(Core::SkillMotion::Gird, 0.7, 0.20);  // 두 팔을 가슴 앞에 모았다가 펼친다
                 return {};
             }
             const bool ambush = scene.eclipse.load() || scene.hidden.load();
@@ -1417,11 +1419,14 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                         // The combo measures its reach from where the player already stands.
                         player->SetPosition(*end, true);
                         SkillMotion::Trail(from, 0.12);
-                    } else SkillMotion::Glide(*end, kSlide, shroud ? 0.0f : 16.0f, true);
+                        BodyLook::Wear(player, BodyLook::Look::ShadeDash, 0.08f);
+                    } else SkillMotion::Glide(*end, kSlide, shroud ? 0.0f : 24.0f, true);
                 }
             }
-            if (whirl) SkillMotion::Whirl(cast.period, std::max(1, static_cast<int>(std::lround(cast.period / 0.36))));
-            else if (shroud || knives) SkillMotion::Play(Core::SkillMotion::Throw, shroud ? 0.7 : std::clamp(cast.period, 0.3, 0.6), shroud ? 0.0 : 0.24);
+            if (whirl) SkillMotion::Turn(Core::SkillMotion::Twirl, cast.period + Core::MotionClock::kFadeSec,
+                std::max(1, static_cast<int>(std::lround(cast.period / 0.42))), 34.0f);
+            else if (shroud) SkillMotion::Play(Core::SkillMotion::Throw, 0.7);
+            else if (knives) SkillMotion::Play(Core::SkillMotion::Hop, std::clamp(cast.period, 0.5, 0.8), 0.04);
             // Shroud is a cancel. It never locks out the attack that should break stealth.
             scene.busy = shroud ? 0.0 : cast.period * (kind == Kind::Assault ? action.count : 1);
             action.cast = std::move(cast);

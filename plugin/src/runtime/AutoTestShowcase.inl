@@ -518,6 +518,7 @@
             static constexpr float kSpinRadius = 150.0f;
 
             std::vector<MeleeProbeAction> list;
+            bool noon = false;  // 긴 시연은 하루가 저문다. 장면마다 낮으로 되돌려 끝까지 같은 빛에서 본다.
 
             void Custom(Act fn) { list.push_back({ .kind = K::Custom, .run = std::move(fn) }); }
             void Wait(float sec, Act each = {}) { list.push_back({ .kind = K::Wait, .value = sec, .run = std::move(each) }); }
@@ -525,9 +526,10 @@
             void Title(std::string name)
             {
                 ++g_showcase.scenes;
-                Custom([name](RE::PlayerCharacter* p) {
+                Custom([name, noon = noon](RE::PlayerCharacter* p) {
                     auto& show = g_showcase;
                     show.sceneStart = Clock::now();
+                    if (auto* calendar = RE::Calendar::GetSingleton(); noon && calendar && calendar->gameHour) calendar->gameHour->value = 13.0f;
                     if (p->GetPosition().GetDistance(show.home) > 60.0f) p->SetPosition(show.home, true);
                     p->SetAngle({ show.lookDown, 0.0f, show.yaw });
                     RestorePlayerVitals(p, true, true);

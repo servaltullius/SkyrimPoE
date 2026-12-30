@@ -288,7 +288,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             }
         }
         CrushRuntime::OnWarcry(skill->radius);
-        SkillMotion::Play(Core::SkillMotion::Raise, 0.9, Core::kRaiseRising);
+        SkillMotion::Play(Core::SkillMotion::Cry, 0.9, Core::kCryDrawn);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
         if (skill->infernal) {
             ModelEffects::Play(ModelEffects::kFireCry, at, static_cast<float>(skill->radius) / ModelEffects::kModelRadius, Core::kFireCrySec);

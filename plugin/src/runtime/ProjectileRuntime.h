@@ -76,10 +76,10 @@ namespace SkyrimPoE::Runtime
         static void DrawStormCharge(std::uint64_t id, const RE::NiPoint3& at, const Core::StormCharge& charge);
         static void EndStormCharge(std::uint64_t id);
         // at에서 독이 터지고 그 아래 바닥으로 radius(스카이림 단위)까지 퍼진다. 주 갱신 스레드에서만 부른다.
-        // 냉기에 맞은 자리. 몸에는 작은 얼음 조각, 그 아래 바닥에는 솟는 얼음을 그린다. direction은 날아온 방향이고 없어도 된다.
-        static void DrawFrostHit(const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius);
-        // 그 가운데 바닥의 얼음만. 아래에 바닥이 없으면 그리지 않는다.
-        static void DrawFrostSpikes(const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius);
+        // 냉기가 at에 닿은 뒤 그 아래 바닥에 남는 것. 크러스트는 언 땅의 얼음판이 깨져 들리고, 덩어리는 얼어 있던 몸이 깨져 떨어진다.
+        // direction은 날아온 방향이고 없어도 된다. 아래에 바닥이 없으면 그리지 않는다. 주 갱신 스레드에서만 부른다.
+        enum class FrostFloor : std::uint8_t { Crust, Rubble };
+        static void DrawFrostFloor(FrostFloor kind, const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius);
         static void DrawPoisonBurst(const RE::NiPoint3& at, float radius);
         // 원소와 독 화살이 at에 맞는 순간. 날아온 길의 자취와, 몸에 맞았으면(onBody) 그 자리의 섬광이나 서리를 그린다. 주 갱신 스레드에서만 부른다.
         static void DrawBowHit(const Core::BowArrowHit& hit, const RE::NiPoint3& at, const RE::NiPoint3& direction, bool onBody);

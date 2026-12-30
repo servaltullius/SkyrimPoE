@@ -94,6 +94,8 @@ namespace SkyrimPoE::Runtime::SkillMotion
             std::optional<Path> path;
             double spinSeconds{}, spinElapsed{};
             int turns{};
+            bool posed{};                  // 도는 동안 회오리바람의 자세가 아니라 제 클립을 보인다
+            float hop{};                   // 도는 동안 몸이 뜨는 높이
             std::optional<float> heading;  // 몸이 바라볼 쪽(게임의 방위각). 연타가 적을 따라 돈다
             float facing{};                // 캐릭터가 보는 쪽에서 몸이 지금 돌아가 있는 각도
             Point trail;                   // 순간이동한 뒤 몸이 아직 따라오지 못한 거리
@@ -113,13 +115,13 @@ namespace SkyrimPoE::Runtime::SkillMotion
         }
 
         // 동작을 보일 수 있는 몸인가
-        bool Free(Player* player, bool attacking = false)
+        bool Free(Player* player, bool attacking = false, bool blocking = false)
         {
             const auto* state = player && player->Is3DLoaded() && !player->IsDead() ? player->AsActorState() : nullptr;
             return state && state->IsWeaponDrawn() && (attacking || state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone) &&
                 state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal && state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal &&
                 !state->IsBleedingOut() && !player->IsStaggering() && !player->IsInRagdollState() && !player->IsInKillMove() &&
-                !player->IsOnMount() && !player->IsBlocking();
+                !player->IsOnMount() && player->IsBlocking() == blocking;
         }
 
         bool Begin(Player* player) { return Free(player) && !CycloneRuntime::HoldsBody(); }
@@ -128,6 +130,7 @@ namespace SkyrimPoE::Runtime::SkillMotion
         {
             g_state.clock = {};
             g_state.turns = 0;
+            g_state.posed = false;
             g_state.heading.reset();
             g_state.grace = 0.0;
             SetPose(player, Core::SkillMotion::None);
@@ -162,18 +165,44 @@ namespace SkyrimPoE::Runtime::SkillMotion
         }
     }
 
+    namespace
+    {
+        void Start(Player* player, Core::SkillMotion motion, double seconds, double from)
+        {
+            g_state.turns = 0;
+            g_state.posed = false;
+            g_state.clock.Start(motion, seconds, from);
+            if (g_state.clock.Motion() == Core::SkillMotion::None) return;
+            CycloneClip::Show(g_state.clock.Phase());
+            SetPose(player, motion);
+        }
+    }
+
     void Play(Core::SkillMotion motion, double seconds, double from)
     {
         auto* player = Player::GetSingleton();
-        if (!Begin(player)) return;
-        g_state.turns = 0;
-        g_state.clock.Start(motion, seconds, from);
-        if (g_state.clock.Motion() == Core::SkillMotion::None) return;
-        CycloneClip::Show(g_state.clock.Phase());
-        SetPose(player, motion);
+        if (Begin(player)) Start(player, motion, seconds, from);
     }
 
-    void Strike(double interval, const Point& toward, bool cutAttack)
+    void Turn(Core::SkillMotion motion, double seconds, int turns, float peak)
+    {
+        auto* player = Player::GetSingleton();
+        if (!Begin(player) || turns < 1) return;
+        Start(player, motion, seconds, 0.0);
+        if (g_state.clock.Motion() == Core::SkillMotion::None) return;
+        g_state.turns = turns;
+        g_state.posed = true;
+        g_state.hop = peak;
+    }
+
+    void Drum(double seconds)
+    {
+        auto* player = Player::GetSingleton();
+        if (Free(player, false, true) && !CycloneRuntime::HoldsBody())
+            Start(player, Core::SkillMotion::Drum, seconds, Core::kDrumRaised);
+    }
+
+    void Strike(double interval, const Point& toward, bool cutAttack, Core::SkillMotion motion)
     {
         auto* player = Player::GetSingleton();
         if (!Free(player, true) || CycloneRuntime::HoldsBody()) return;
@@ -183,13 +212,14 @@ namespace SkyrimPoE::Runtime::SkillMotion
             (void)player->NotifyAnimationGraph("attackStop");
             g_state.grace = 0.2;
         }
-        const bool going = g_state.clock.Motion() == Core::SkillMotion::Flurry;
+        const bool going = g_state.clock.Motion() == motion;
         g_state.turns = 0;
+        g_state.posed = false;
         if (std::hypot(toward.x, toward.y) > 1.0f) g_state.heading = std::atan2(toward.x, toward.y);
-        g_state.clock.Strike(interval);
-        if (g_state.clock.Motion() != Core::SkillMotion::Flurry) return;
+        g_state.clock.Strike(interval, motion);
+        if (g_state.clock.Motion() != motion) return;
         CycloneClip::Show(g_state.clock.Phase());
-        if (!going) SetPose(player, Core::SkillMotion::Flurry);
+        if (!going) SetPose(player, motion);
     }
 
     void Whirl(double seconds, int turns)
@@ -200,6 +230,7 @@ namespace SkyrimPoE::Runtime::SkillMotion
         g_state.spinSeconds = seconds;
         g_state.spinElapsed = 0.0;
         g_state.turns = turns;
+        g_state.posed = false;
         SetPose(player, Core::SkillMotion::Whirl);
     }
 
@@ -248,9 +279,10 @@ namespace SkyrimPoE::Runtime::SkillMotion
         if (s.clock.Motion() != Core::SkillMotion::None) {
             s.grace -= dt;
             s.clock.Advance(dt);
-            if (s.clock.Motion() == Core::SkillMotion::None || !Free(player, s.grace > 0.0)) {
+            if (s.clock.Motion() == Core::SkillMotion::None ||
+                !Free(player, s.grace > 0.0, s.clock.Motion() == Core::SkillMotion::Drum)) {
                 EndPose(player);
-            } else if (s.turns) {
+            } else if (s.turns && !s.posed) {
                 s.spinElapsed += dt;
             } else {
                 CycloneClip::Show(s.clock.Phase());
@@ -269,8 +301,15 @@ namespace SkyrimPoE::Runtime::SkillMotion
         const float wanted = s.heading ? WrapAngle(*s.heading - player->GetAngleZ()) : 0.0f;
         s.facing = WrapAngle(s.facing + WrapAngle(wanted - s.facing) * static_cast<float>(std::min(1.0, dt / 0.05)));
         if (down || (!s.heading && std::abs(s.facing) < 0.01f)) s.facing = 0.0f;
-        const double turned = s.turns ? std::min(1.0, s.spinElapsed / s.spinSeconds) * s.turns * Core::CycloneSpin::kFullTurn : 0.0;
-        if (turned > 0.0) CycloneClip::Follow(turned);
+        double turned = 0.0;
+        if (s.turns && s.posed) {
+            const double share = Core::TurnOf(s.clock.Motion()).Share(s.clock.Phase());
+            turned = share * s.turns * Core::CycloneSpin::kFullTurn;
+            offset.z += Core::HopHeight(share, s.hop);
+        } else if (s.turns) {
+            turned = std::min(1.0, s.spinElapsed / s.spinSeconds) * s.turns * Core::CycloneSpin::kFullTurn;
+            if (turned > 0.0) CycloneClip::Follow(turned);
+        }
         // 방위각은 위에서 보아 시계 방향, 행렬의 각도는 반대 방향이다.
         const auto angle = static_cast<float>(turned) - s.facing;
         if (angle != 0.0f || offset.SqrLength() > 0.0f) s.body.Set(*player, offset, angle);

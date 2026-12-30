@@ -583,6 +583,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         return stats ? stats->charges[Core::Index(kind)] : std::uint8_t{};
     };
 
+    script.noon = true;
     script.View(false);
     script.Arm(kIronSwordId, 0);
     custom([](RE::PlayerCharacter* p) {

@@ -42,6 +42,11 @@ def test_numbers_match_the_dll():
     ("throw", "1hm_idle.hkx", 2, 0, "one"), ("throw", "dw1hm1hmidle.hkx", 2, 2, "dual"), ("raise", "2hm_idle.hkx", 5, 0, "two"),
     ("raise", "2hw_idle.hkx", 10, 0, "heavy"), ("slam", "1hm_idle.hkx", 4, 11, "one"), ("slam", "2hm_idle.hkx", 5, 0, "two"),
     ("slam", "2hw_idle.hkx", 6, 0, "heavy"), ("swing", "dw1hm1hmidle.hkx", 4, 4, "dual"), ("swing", "2hw_idle.hkx", 10, 0, "heavy"),
+    ("rise", "2hm_idle.hkx", 5, 0, "two"), ("stabs", "dw1hm1hmidle.hkx", 2, 2, "dual"), ("smash", "2hw_idle.hkx", 10, 0, "heavy"),
+    ("cry", "2hm_idle.hkx", 5, 0, "two"), ("gird", "1hm_runforward.hkx", 1, 11, "one"), ("twin", "1hm_idle.hkx", 1, 1, "dual"),
+    ("drum", "shd_blockidle.hkx", 4, 11, "shield"),
+    # The shield is struck only while it is up, and a guard without a shield has no such pose.
+    ("drum", "1hm_idle.hkx", 4, 11, None), ("drum", "shd_blockidle.hkx", 4, 0, None), ("smash", "shd_blockidle.hkx", 4, 11, None),
     # A bow has none of these clips. The leap and the sideways swing have no greatsword pose.
     ("throw", "1hm_idle.hkx", 7, 0, None), ("leap", "2hm_idle.hkx", 5, 0, None), ("swing", "2hm_idle.hkx", 5, 0, None),
 ])

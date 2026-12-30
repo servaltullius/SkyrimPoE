@@ -11,7 +11,11 @@ namespace SkyrimPoE::Runtime::SkillMotion
     void Play(Core::SkillMotion motion, double seconds, double from = 0.0);
     // 연타의 한 번. 부를 때마다 다음 베기로 넘어가고, 몸은 toward 쪽으로 돈다.
     // 연타를 연 엔진의 공격이 남아 있으면 cutAttack일 때 끊고, 아니면 동작을 넣지 않는다.
-    void Strike(double interval, const RE::NiPoint3& toward, bool cutAttack);
+    void Strike(double interval, const RE::NiPoint3& toward, bool cutAttack, Core::SkillMotion motion = Core::SkillMotion::Flurry);
+    // 제 동작을 하며 그 자리에서 turns바퀴 돈다. 언제 도는지는 Core::TurnOf가 정한다. peak는 도는 동안 보이는 몸이 뜨는 높이다.
+    void Turn(Core::SkillMotion motion, double seconds, int turns, float peak = 0.0f);
+    // 방어하는 중에 방패를 두드린다. 다른 동작은 방어하는 동안 나오지 않는다.
+    void Drum(double seconds);
     // 몸을 돌리며 회오리바람의 자세를 쓴다. turns는 도는 바퀴 수다.
     void Whirl(double seconds, int turns);
 

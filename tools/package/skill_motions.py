@@ -14,22 +14,27 @@ import package_oar
 
 MARK = b"SkyrimPoE.SkillMotion"  # DLL은 이 주석이 있는 클립만 스킬의 진행에 맞춰 넘긴다(plugin/src/runtime/CycloneClip.cpp)
 MOTION_VALUE = 76
-NUMBERS = {"leap": 2, "rend": 3, "flurry": 4, "throw": 5, "raise": 6, "slam": 7, "swing": 8}
+NUMBERS = {"leap": 2, "rend": 3, "flurry": 4, "throw": 5, "raise": 6, "slam": 7, "swing": 8, "rise": 9, "stabs": 10,
+           "drum": 11, "smash": 12, "hurl": 13, "cry": 14, "hop": 15, "twirl": 16, "twin": 17, "gird": 18}
 # 뛰지 않고 걷는 동안과 제자리에서 도는 동안에는 동작이 보이지 않는다. 클립마다 0.2MB라 드문 자세까지 넣지 않는다.
 SUFFIXES = [suffix for suffix in package_oar.LOCOMOTION_SUFFIXES if suffix == "idle" or suffix.startswith("run")]
 ONE = [f"1hm_{suffix}.hkx" for suffix in SUFFIXES]
 TWO = [f"2hm_{suffix}.hkx" for suffix in SUFFIXES]
-ONE_HANDED, GREATSWORD, HEAVY = (1, 2, 3, 4), (5,), (6, 10)  # IsEquippedType: 검, 단검, 도끼, 철퇴 / 양손검 / 전투 도끼, 전투 망치
+ONE_HANDED, GREATSWORD, HEAVY, SHIELD = (1, 2, 3, 4), (5,), (6, 10), 11  # IsEquippedType: 검, 단검, 도끼, 철퇴 / 양손검 / 전투 도끼, 전투 망치 / 방패
 # 쥐는 법: (오른손 무기, 왼손 무기, 바꿀 클립). 뒤에 있는 것이 이긴다. 쌍수는 한손의 조건도 채우므로 한손보다 뒤에 둔다.
 GRIPS = {
     "one": (ONE_HANDED, (), ONE),
     "dual": (ONE_HANDED, ONE_HANDED, [*ONE, "dw1hm1hmidle.hkx"]),
     "two": (GREATSWORD, (), TWO),
     "heavy": (HEAVY, (), [*TWO, "2hw_idle.hkx", "2hw_runarmblend.hkx"]),
+    "shield": (ONE_HANDED, (SHIELD,), ["shd_blockidle.hkx"]),  # 방어하는 중에 하는 동작
 }
 MOTIONS = [(motion, grip) for motion, grips in (("leap", ("one", "dual", "heavy")), ("rend", ("one", "dual", "two")),
            ("flurry", ("one", "dual", "two")), ("throw", ("one", "dual")), ("raise", ("one", "dual", "two", "heavy")),
-           ("slam", ("one", "dual", "two", "heavy")), ("swing", ("one", "dual", "heavy"))) for grip in grips]
+           ("slam", ("one", "dual", "two", "heavy")), ("swing", ("one", "dual", "heavy")), ("rise", ("one", "dual", "two")),
+           ("stabs", ("one", "dual")), ("drum", ("shield",)), ("smash", ("one", "dual", "heavy")), ("hurl", ("one", "dual", "heavy")),
+           ("cry", ("one", "dual", "two", "heavy")), ("hop", ("one", "dual")), ("twirl", ("one", "dual")), ("twin", ("one", "dual")),
+           ("gird", ("one", "dual", "two"))) for grip in grips]
 FIRST_PRIORITY = 2000000020  # assets/oar는 2000000015까지 쓴다
 
 

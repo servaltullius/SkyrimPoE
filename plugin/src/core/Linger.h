@@ -13,7 +13,7 @@
 // 폭발이 끝난 자리에 잠깐 남는 눈, 불씨, 연기, 바닥 자국과 시체에서 번지는 독 줄기. 피해와 무관한 연출이다.
 namespace SkyrimPoE::Core
 {
-    enum class LingerKind : std::uint8_t { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague, FrostHit };
+    enum class LingerKind : std::uint8_t { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague, FrostCrust, IceRubble };
 
     // 모델이 다 사라질 때까지의 시간. 모델과 같아야 한다(tools/vfx/build_vfx_nifs.py --check).
     inline constexpr float kIceAfterSec = 4.0f;
@@ -44,7 +44,8 @@ namespace SkyrimPoE::Core
         case LingerKind::HeraldIce: return { kHeraldIceSec, 1.2 };
         case LingerKind::HeraldAsh: return { kHeraldAshSec, 1.2 };
         case LingerKind::Plague: return { kPlagueSplashSec, 0.5 };
-        case LingerKind::FrostHit: return { kFrostSpikesSec, 0.4 };  // 한 적에게 몰아 맞는 화살침은 얼음을 한 번만 솟게 한다
+        case LingerKind::FrostCrust: return { kFrostCrustSec, 0.4 };  // 한 적에게 몰아 맞는 화살침은 바닥을 한 번만 얼린다
+        case LingerKind::IceRubble: return { kIceRubbleSec, 0.4 };
         }
         return {};
     }

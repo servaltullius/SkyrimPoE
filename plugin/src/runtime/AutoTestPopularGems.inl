@@ -117,7 +117,8 @@ const auto demoGive = [&](DemoGiven given) {
         }
     });
     if (given == DemoGiven::Frenzy) {
-        expect("격분 충전 준비", 1.5f, [charges] { return charges(Core::ChargeKind::Frenzy) > 0; });
+        // 셋을 주면 능력치가 따라오는 데 몇 프레임이 걸린다. 다 찬 뒤에 세어야 썼는지 알 수 있다.
+        expect("격분 충전 준비", 1.5f, [charges] { return charges(Core::ChargeKind::Frenzy) >= 3; });
     } else if (const auto held = demoInfusion(given)) {
         expect("원소 주입 준비", 4.0f, [held] { return InfusionRuntime::Counts()[*held] > 0; });
     }
@@ -159,7 +160,7 @@ const auto demoMirage = [&](std::uint8_t slot) {
         if (auto* events = RE::UserEvents::GetSingleton()) (void)MeleeProbe::SendButton(events->sprint, 1, 0);
     });
     const auto appeared = [=] { return BowMirageRuntime::Status(*source).remaining > 0; };
-    list.push_back({ .kind = K::Wait, .value = 0.75f,
+    list.push_back({ .kind = K::Wait, .value = 1.5f,
         .run = [=](RE::PlayerCharacter*) { movement(1, 1, 0.2f); }, .until = appeared });
     // 흉내 낸 키로는 엔진이 질주를 시작하지 않는다. 까닭을 남기고, 질주하는 것으로 여기게 해 소환을 확인한다. 진짜 키는 따로 확인한다.
     custom([=](RE::PlayerCharacter* p) {
@@ -334,7 +335,7 @@ const auto demoPower = [&](PopularShowcase::Step step) {
 };
 
 // 검에 끼운 젬. 교전은 보통 공격, 내장 적출은 강공격으로 나간다.
-const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& build) {
+const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& build, bool faint) {
     const std::string name(step.title);
     const bool heavy = step.action == DemoAction::Heavy;
     const bool fires = !heavy || step.given == DemoGiven::Frenzy;
@@ -345,6 +346,12 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
     custom(aim);
     wait(0.5f);
     demoGive(step.given);
+    // 앞 장면의 공격이 남아 있으면 엔진이 새 입력을 버린다.
+    expect("앞 공격이 끝남", 4.0f, [] {
+        const auto* p = RE::PlayerCharacter::GetSingleton();
+        const auto* state = p ? p->AsActorState() : nullptr;
+        return state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone;
+    });
     list.push_back({ .kind = heavy ? K::Hold : K::Tap, .value = heavy ? 0.6f : 0.0f, .right = true });
     wait(step.seconds);
     custom([=](RE::PlayerCharacter*) {
@@ -357,12 +364,14 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
             return actor && actor->IsDead();
         });
         LogInfo(std::format("showcase {}: 쓰러진 적 {}/{}.", name, fallen, g_melee.targets.size()));
+        if (faint && !fallen) ShowcaseFailed(name + ": 아무도 쓰러지지 않아 더 이어지지 않음");
     });
     struck(name);
 };
 
 const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
     std::uint16_t demoMask{};
+    bool faint = false;  // 지금 세워 둔 적이 한두 번에 쓰러지는 무리인가
     for (const auto& step : steps) {
         if (step.Start()) {
             demoMask = 0;
@@ -374,11 +383,12 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
                 if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
             });
             // 두 번쯤 맞으면 죽는 적을 흩어 세운다. 옆에서 보아야 적에게서 적으로 옮겨 가는 것이 보인다.
-            static constexpr float kFaintLife = 60.0f;
+            static constexpr float kPackLife = 14.0f;
             static constexpr std::array kPack{ std::pair{ 110.0f, 0.0f }, std::pair{ 260.0f, -160.0f }, std::pair{ 290.0f, 130.0f },
                 std::pair{ 400.0f, -30.0f }, std::pair{ 150.0f, 220.0f }, std::pair{ 440.0f, -210.0f }, std::pair{ 470.0f, 170.0f } };
+            faint = step.action == DemoAction::Faint;
             if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
-            else if (step.action == DemoAction::Faint) crowd(kPack, kFaintLife, 1.0f);
+            else if (step.action == DemoAction::Faint) crowd(kPack, kPackLife, 1.0f);
             else crowd(kCrowd, kCrowdLife, kShowcaseRight);
             continue;
         }
@@ -415,7 +425,7 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
             break;
         case DemoAction::Strike:
         case DemoAction::Heavy:
-            demoBlade(step, build);
+            demoBlade(step, build, faint);
             demoSpent(step.given);
             break;
         case DemoAction::Power:
