@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "runtime/SpiritRuntime.h"
 
+#include "core/BuffShow.h"
 #include "core/DataPack.h"
 #include "core/EnergyShield.h"
 #include "core/SkillSystem.h"
@@ -15,6 +16,7 @@
 #include "runtime/RallyRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include <algorithm>
@@ -266,11 +268,13 @@ namespace SkyrimPoE::Runtime::SpiritRuntime
         double restore = 0.0;
         std::uint64_t ended{};
         double cooldown{};
+        unsigned plates{};
         {
             std::scoped_lock lock(g_mutex);
             if (!Sync(generation)) return;
             auto& state = g_state;
             state.armour.Advance(seconds, stats->spirit.plating);
+            plates = state.armour.Count();
             state.critical.Advance(seconds);
             if (state.recovery && (state.recovery != stats->spirit.recovery.instance ||
                     !Core::GetPlayerEnergyShield().Convalescing())) {
@@ -297,13 +301,18 @@ namespace SkyrimPoE::Runtime::SpiritRuntime
         if (generation != CombatHooks::CombatGeneration()) return;
         if (ended && g_skills) g_skills->StartCooldown(ended, cooldown);
         for (const auto& drop : visible)
-            ModelEffects::Hold(ModelEffects::Owner::ManaRemnant, drop.id, ModelEffects::kRemnantCold, drop.at, 0.8f);
+            ModelEffects::Hold(ModelEffects::Owner::ManaRemnant, drop.id, ModelEffects::kRemnantMana, drop.at, 1.0f);
+        // 주운 판금은 많을수록 여러 겹으로 몸을 돈다.
+        const int layers = Core::ShardSetsFor(plates, stats->spirit.plating.maximum);
+        for (int i = 0; i < layers; ++i)
+            SkillCues::Wear(SkillCues::Body::Scrap, ModelEffects::kScrapPlates, -9.0f * static_cast<float>(i), 1.0f + 0.12f * static_cast<float>(i),
+                2.1f * static_cast<float>(i), static_cast<std::uint32_t>(i));
         if (collected) {
             // Like infusions, collection counts even without a usable resource pool.
             PassiveRuntime::Record(Core::PassiveCondition::CollectedRemnant, generation);
             if (restore > 0) CombatHooks::GainRemnantMana(*stats, restore, generation);
-            SoundEffects::Play(Core::SoundCue::CollectCold, pos);
-            ModelEffects::Play(ModelEffects::kSnapCold, pos, 0.28f, 0.6f);
+            SoundEffects::Play(Core::SoundCue::CollectMana, pos);
+            ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[static_cast<std::size_t>(Core::AuraTint::Blue)], 0.0f, 0.6f * player->GetScale(), 0.6f);
         }
     }
 }

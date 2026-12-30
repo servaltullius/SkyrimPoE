@@ -1,23 +1,25 @@
 // Included by BuildGemSceneActions. No changes to the 0.5 showcase or its loadout.
 using DemoAction = PopularShowcase::Action;
+using DemoGiven = PopularShowcase::Given;
 static_assert(PopularShowcase::kShot == kBowRootSlot);
 struct BeforeDemos
 {
     decltype(PersistentState::slots) slots{};
     Core::InputAssignments assignments{};
     std::uint16_t mask{};
+    bool robe{};  // 요양 장면의 로브를 입고 있다
 };
 const auto beforeDemos = std::make_shared<BeforeDemos>();
 custom([beforeDemos](RE::PlayerCharacter*) {
     const auto state = SaveLoad::GetStateCopy();
-    *beforeDemos = { state.slots, state.inputAssignments, state.activeAuraMask };
+    *beforeDemos = { .slots = state.slots, .assignments = state.inputAssignments, .mask = state.activeAuraMask };
 });
 const auto resetDemo = [&](bool restore) {
     custom([restore, beforeDemos](RE::PlayerCharacter* p) {
         g_showcase.facing.reset();
         CombatHooks::SetTestCritOverride(-1);
         TakeOffShowcaseGear(p, Core::EquipSlot::OffHand);
-        TakeOffShowcaseGear(p, Core::EquipSlot::Body);
+        if (std::exchange(beforeDemos->robe, false)) DressShowcase(p);
         SaveLoad::UpdateState([&](PersistentState& state) {
             state.activeAuraMask = restore ? beforeDemos->mask : 0;
             state.inputAssignments = restore ? beforeDemos->assignments : Core::MakeEmptyInputAssignments();
@@ -51,7 +53,8 @@ const auto demoGroup = [&](DemoAction action) {
         // mage is moved or aimed by the showcase.
         static constexpr std::array attackers{ std::pair{ 190.0f, 95.0f }, std::pair{ 190.0f, -95.0f } };
         crowd(attackers, kCrowdLife, 0.0f);
-    } else crowd(kRing, kCrowdLife, 0.0f);
+    } else if (action == DemoAction::Spells) crowd(kField, kCrowdLife, kShowcaseRight);
+    else crowd(kRing, kCrowdLife, 0.0f);
     if (action == DemoAction::Spells) {
         script.Arm(kIronSwordId, 0);
         readyHands();
@@ -68,6 +71,49 @@ const auto demoGroup = [&](DemoAction action) {
             wait(1.0f);
         }
     }
+};
+const auto demoInfusion = [](DemoGiven given) -> std::optional<std::size_t> {
+    switch (given) {
+    case DemoGiven::FireInfusion: return Core::Index(Core::InfusionKind::Fire);
+    case DemoGiven::ColdInfusion: return Core::Index(Core::InfusionKind::Cold);
+    case DemoGiven::LightningInfusion: return Core::Index(Core::InfusionKind::Lightning);
+    default: return std::nullopt;
+    }
+};
+// 조건을 갖춰 준다. 갖춘 것이 실제로 쓰였는지는 장면 뒤에 demoSpent로 본다.
+const auto demoGive = [&](DemoGiven given) {
+    if (given == DemoGiven::Nothing || given == DemoGiven::Rain) return;
+    custom([given](RE::PlayerCharacter* p) {
+        const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        const auto generation = CombatHooks::CombatGeneration();
+        if (!stats) return ShowcaseFailed("조건을 갖출 능력치가 없음");
+        if (given == DemoGiven::Frenzy) return PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Frenzy, 3, generation);
+        // 잔류물은 만든 원소와 다른 주입을 준다.
+        using Infusion = Core::InfusionKind;
+        if (given == DemoGiven::FireInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Cold, 1, p->GetPosition(), generation, true);
+        if (given == DemoGiven::ColdInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Lightning, 1, p->GetPosition(), generation, true);
+        if (given == DemoGiven::LightningInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Fire, 1, p->GetPosition(), generation, true);
+        for (const auto& handle : g_melee.targets) {
+            const auto target = handle.get();
+            if (!target) continue;
+            const auto id = target->GetFormID();
+            if (given == DemoGiven::Burning) AilmentRuntime::ForceIgniteForTest(id, 1.0, 30.0);
+            else if (given == DemoGiven::Shocked) AilmentRuntime::ForceShockForTest(id, 30.0);
+            else (void)Core::ActiveEnemyArmourBreaks().Accumulate(id, generation, 1.0, 100.0, Core::PassiveStatTotals{});
+        }
+    });
+    if (given == DemoGiven::Frenzy) {
+        expect("격분 충전 준비", 1.5f, [charges] { return charges(Core::ChargeKind::Frenzy) > 0; });
+    } else if (const auto held = demoInfusion(given)) {
+        expect("원소 주입 준비", 4.0f, [held] { return InfusionRuntime::Counts()[*held] > 0; });
+    }
+    custom([](RE::PlayerCharacter*) { g_showcase.beats = SkillCues::ShatteredForTest(); });
+};
+const auto demoSpent = [&](DemoGiven given) {
+    if (given == DemoGiven::Frenzy) expect("격분 충전 소모", 1.0f, [charges] { return charges(Core::ChargeKind::Frenzy) == 0; });
+    else if (const auto held = demoInfusion(given)) expect("원소 주입 소모", 1.0f, [held] { return InfusionRuntime::Counts()[*held] == 0; });
+    else if (given == DemoGiven::BrokenArmour)
+        expect("부서진 방어구 이용", 1.0f, [] { return SkillCues::ShatteredForTest() > g_showcase.beats; });
 };
 const auto demoMirage = [&](std::uint8_t slot) {
     const auto source = std::make_shared<std::uint64_t>();
@@ -97,7 +143,7 @@ const auto demoMirage = [&](std::uint8_t slot) {
     const auto appeared = [=] { return BowMirageRuntime::Status(*source).remaining > 0; };
     list.push_back({ .kind = K::Wait, .value = 0.75f,
         .run = [=](RE::PlayerCharacter*) { movement(1, 1, 0.2f); }, .until = appeared });
-    // 흉내 낸 키로 질주가 시작되지 않으면 까닭을 남기고 질주 상태만 켜서 소환을 확인한다. 진짜 키는 따로 확인한다.
+    // 흉내 낸 키로는 엔진이 질주를 시작하지 않는다. 까닭을 남기고, 질주하는 것으로 여기게 해 소환을 확인한다. 진짜 키는 따로 확인한다.
     custom([=](RE::PlayerCharacter* p) {
         const auto* state = p->AsActorState();
         const auto* controls = RE::PlayerControls::GetSingleton();
@@ -105,11 +151,10 @@ const auto demoMirage = [&](std::uint8_t slot) {
             state && state->IsSprinting(), controls ? controls->data.moveInputVec.y : 0.0f, p->IsMoving(), state && state->IsWeaponDrawn(),
             p->AsActorValueOwner()->GetActorValue(RE::ActorValue::kStamina)));
     });
-    list.push_back({ .kind = K::Wait, .value = 0.5f, .run = [=](RE::PlayerCharacter* p) {
-        if (auto* state = p->AsActorState(); state && !appeared()) state->actorState1.sprinting = 1;
-    }, .until = appeared });
-    custom([=](RE::PlayerCharacter* p) {
-        if (auto* state = p->AsActorState()) state->actorState1.sprinting = 0;
+    custom([=](RE::PlayerCharacter*) { BowMirageRuntime::SetSprintForTest(!appeared()); });
+    list.push_back({ .kind = K::Wait, .value = 0.5f, .until = appeared });
+    custom([=](RE::PlayerCharacter*) {
+        BowMirageRuntime::SetSprintForTest(false);
         movement(0, 0, 0.3f);
         g_showcase.facing.reset();
     });
@@ -152,6 +197,7 @@ const auto demoShot = [&](const PopularShowcase::Step& step, const GemBuild& bui
 const auto demoPower = [&](PopularShowcase::Step step) {
     const std::string name(step.title);
     heal();
+    demoGive(step.given);
     script.Title(name);
     custom(aim);
     // The showcase already supplies glory and charges to isolate activation.
@@ -269,50 +315,64 @@ const auto demoPower = [&](PopularShowcase::Step step) {
     });
 };
 
-std::uint16_t demoMask{};
-for (const auto& step : PopularShowcase::kSteps) {
-    if (step.Start()) {
-        demoMask = 0;
-        demoGroup(step.action);
-        continue;
-    }
-    if (step.action == DemoAction::Close || step.action == DemoAction::Far) {
-        custom([](RE::PlayerCharacter* p) {
-            if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
-        });
-        if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
-        else crowd(kCrowd, kCrowdLife, kShowcaseRight);
-        continue;
-    }
-    GemBuild build{ .gem = step.gem, .held = step.held };
-    for (const auto support : step.supports) if (!support.empty()) build.supports.push_back(support);
-    const std::string title(step.title);
-    switch (step.action) {
-    case DemoAction::Reserve:
-        if (step.gem == "gem.Convalescence")
-            custom([](RE::PlayerCharacter* p) { (void)WearShowcaseBody(p, "base.Tattered_Robe"); });
-        demoMask |= static_cast<std::uint16_t>(1u << step.slot);
-        light(step.slot, build, demoMask);
-        script.Title(title);
-        wait(std::max(0.9f, step.seconds));
-        if (step.gem == "gem.ProjectedMirage") demoMirage(step.slot);
-        if (step.gem == "gem.RavenousSwarm")
-            expect("곤충 무리 소환과 명중", 2.0f, [] {
-                const auto active = RetinueRuntime::ViewForTest();
-                return active.swarms > 0 && active.attackingSwarms > 0;
+const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
+    std::uint16_t demoMask{};
+    for (const auto& step : steps) {
+        if (step.Start()) {
+            demoMask = 0;
+            demoGroup(step.action);
+            continue;
+        }
+        if (step.action == DemoAction::Close || step.action == DemoAction::Far) {
+            custom([](RE::PlayerCharacter* p) {
+                if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
             });
-        break;
-    case DemoAction::Load: fill(step.slot, build); break;
-    case DemoAction::Cast: cast(title, build, step.seconds, 1, step.slot); break;
-    case DemoAction::Arrow:
-    case DemoAction::Bolt: demoShot(step, build); break;
-    case DemoAction::Power:
-    case DemoAction::Press:
-        if (step.Installs()) fill(step.slot, build);
-        demoPower(step);
-        break;
-    default: ShowcaseFailed("정의되지 않은 시연 동작"); break;
+            if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
+            else crowd(kCrowd, kCrowdLife, kShowcaseRight);
+            continue;
+        }
+        GemBuild build{ .gem = step.gem, .held = step.held };
+        for (const auto support : step.supports) if (!support.empty()) build.supports.push_back(support);
+        const std::string title(step.title);
+        switch (step.action) {
+        case DemoAction::Reserve:
+            if (step.gem == "gem.Convalescence")
+                custom([beforeDemos](RE::PlayerCharacter* p) { beforeDemos->robe = WearShowcaseBody(p, "base.Tattered_Robe"); });
+            demoMask |= static_cast<std::uint16_t>(1u << step.slot);
+            light(step.slot, build, demoMask);
+            script.Title(title);
+            wait(std::max(0.9f, step.seconds));
+            if (step.gem == "gem.ProjectedMirage") demoMirage(step.slot);
+            if (step.gem == "gem.RavenousSwarm")
+                expect("곤충 무리 소환과 명중", 2.0f, [] {
+                    const auto active = RetinueRuntime::ViewForTest();
+                    return active.swarms > 0 && active.attackingSwarms > 0;
+                });
+            break;
+        case DemoAction::Load: fill(step.slot, build); break;
+        case DemoAction::Cast:
+            demoGive(step.given);
+            cast(title, build, step.seconds, 1, step.slot);
+            demoSpent(step.given);
+            if (step.given == DemoGiven::Rain) expect("비에 젖어 더 자란 덩굴", 1.0f, [] { return FieldSpellRuntime::OvergrownForTest(); });
+            break;
+        case DemoAction::Arrow:
+        case DemoAction::Bolt:
+            demoGive(step.given);
+            demoShot(step, build);
+            demoSpent(step.given);
+            break;
+        case DemoAction::Power:
+        case DemoAction::Press:
+            if (step.Installs()) fill(step.slot, build);
+            demoPower(step);
+            demoSpent(step.given);
+            break;
+        default: ShowcaseFailed("정의되지 않은 시연 동작"); break;
+        }
     }
-}
+};
+if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Conditions) runDemos(PopularShowcase::kSteps);
+if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Popular) runDemos(PopularShowcase::kConditionSteps);
 clear();
 resetDemo(true);

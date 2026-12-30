@@ -280,9 +280,7 @@ namespace SkyrimPoE::Runtime
             for (std::size_t i = 0; i < Core::kSkillSlotCount; ++i) {
                 const auto& slot = state.slots[i];
                 if (!slot.occupied || (snap.effectiveActiveAuraMask & (1u << i)) == 0) continue;
-                if (slot.gem.gemId == Core::kWindDancerId) lit.push_back({ slot.gem.instanceId, Core::AuraTint::Green });
-                else if (slot.gem.gemId == Core::kGhostDanceId) lit.push_back({ slot.gem.instanceId, Core::AuraTint::Blue });
-                else if (const auto tint = Core::AuraTintOf(slot.gem.gemId)) lit.push_back({ slot.gem.instanceId, *tint });
+                if (const auto tint = Core::AuraTintOf(slot.gem.gemId)) lit.push_back({ slot.gem.instanceId, *tint });
             }
             g_switched.Observe(std::move(lit));
         }
@@ -291,7 +289,7 @@ namespace SkyrimPoE::Runtime
         {
             const auto index = static_cast<std::size_t>(tint);
             ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[index], 0.0f, player.GetScale(), Core::kAuraOnSec);
-            SoundEffects::Play(static_cast<Core::SoundCue>(static_cast<std::size_t>(Core::SoundCue::AuraSilver) + index),
+            SoundEffects::Play(Core::AuraCue(tint),
                 player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(player) });
         }
 

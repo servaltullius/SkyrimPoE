@@ -35,6 +35,7 @@
 #include <mutex>
 #include <numbers>
 #include <random>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -1246,7 +1247,8 @@ namespace SkyrimPoE::Runtime
         void SpawnArcBoltBetween(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& from,
-            const RE::NiPoint3& to)
+            const RE::NiPoint3& to,
+            bool surge = false)  // 번개 주입을 쓴 줄기
         {
             if (!player || g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) {
                 return;
@@ -1259,12 +1261,13 @@ namespace SkyrimPoE::Runtime
             SoundEffects::Play(SoundEffects::SoundCue::Beam, to);
             constexpr float kModelLength = 200.0f, kBoltSec = 0.65f;
             const int segments = std::clamp(static_cast<int>(std::ceil(dist / 260.0f)), 1, 6);
-            std::uniform_int_distribution<std::size_t> shape(0, std::size(ModelEffects::kArcBolt) - 1);
+            const std::span<const char* const> shapes = surge ? std::span<const char* const>{ ModelEffects::kArcSurge } : ModelEffects::kArcBolt;
+            std::uniform_int_distribution<std::size_t> shape(0, shapes.size() - 1);
             std::uniform_real_distribution<float> turn(0.0f, 2.0f * std::numbers::pi_v<float>);
             const auto step = delta / static_cast<float>(segments);
             for (int i = 0; i < segments; ++i) {
                 const auto start = from + step * static_cast<float>(i);
-                ModelEffects::PlayAlong(ModelEffects::kArcBolt[shape(ProjRng())], start, start + step, kModelLength, kBoltSec, turn(ProjRng()));
+                ModelEffects::PlayAlong(shapes[shape(ProjRng())], start, start + step, kModelLength, kBoltSec, turn(ProjRng()));
             }
         }
 
@@ -1297,10 +1300,11 @@ namespace SkyrimPoE::Runtime
         {
             if (!player || !g_dataPack || !g_config) return;
             const auto ndir = NormalizeVec(aimDir);
+            const bool surge = cast.gen1.infused.has_value();
             const auto directPool = CollectArcCandidates3D(player, aimOrigin, kArcInitialRange, true);
             if (directPool.empty()) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
-                SpawnArcBoltBetween(player, aimOrigin, missPoint);
+                SpawnArcBoltBetween(player, aimOrigin, missPoint, surge);
                 DrawArcHit(missPoint, 0.7f);
                 return;
             }
@@ -1340,7 +1344,7 @@ namespace SkyrimPoE::Runtime
             }
             if (!firstTarget) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
-                SpawnArcBoltBetween(player, aimOrigin, missPoint);
+                SpawnArcBoltBetween(player, aimOrigin, missPoint, surge);
                 DrawArcHit(missPoint, 0.7f);
                 return;
             }
@@ -1363,7 +1367,7 @@ namespace SkyrimPoE::Runtime
                 hitIds.push_back(current->GetFormID());
                 RE::Actor* const target = current.get();
                 const auto targetCenter = ActorAimCenter(target);
-                SpawnArcBoltBetween(player, prevHopOrigin, targetCenter);
+                SpawnArcBoltBetween(player, prevHopOrigin, targetCenter, surge);
                 if (gen1Primary) {
                     chainTravel += VecLen(targetCenter - prevHopOrigin);
                     BladePillarRuntime::OnLightningBeam(prevHopOrigin, targetCenter);
@@ -1392,7 +1396,7 @@ namespace SkyrimPoE::Runtime
                         for (std::size_t i = 0; i < count; ++i) {
                             if (branches[i]) hitIds.push_back(branches[i]->GetFormID());
                             else SpawnArcBoltBetween(player, targetCenter, targetCenter +
-                                RotateYaw(ndir, static_cast<float>(u01(ProjRng()) * 2.0 * std::numbers::pi)) * 280.0f);
+                                RotateYaw(ndir, static_cast<float>(u01(ProjRng()) * 2.0 * std::numbers::pi)) * 280.0f, surge);
                         }
                         for (unsigned step = 0; step <= totalChains; ++step) {
                             for (std::size_t i = 0; i < count; ++i) {
@@ -1401,7 +1405,7 @@ namespace SkyrimPoE::Runtime
                                 if (FieldScene::Current() != scene) return;
                                 if (!scene->Eligible(next.get())) { next.reset(); continue; }
                                 const auto to = ActorAimCenter(next.get());
-                                SpawnArcBoltBetween(player, origins[i], to);
+                                SpawnArcBoltBetween(player, origins[i], to, surge);
                                 BladePillarRuntime::OnLightningBeam(origins[i], to);
                                 lengths[i] += VecLen(to - origins[i]);
                                 const double mult = 1.0 + (totalChains - step) * cast.arcRemainingChainMorePct / 100.0;

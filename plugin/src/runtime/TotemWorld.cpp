@@ -4,14 +4,14 @@
 #include "runtime/FormIds.h"
 
 #include <map>
+#include <set>
 
 namespace SkyrimPoE::Runtime::TotemWorld
 {
     namespace
     {
         std::atomic<RE::SpellItem*> power{};
-        std::atomic<RE::TESNPC*> base{};
-        constexpr RE::FormID kSpiderRace = 0x131F3;
+        std::array<std::atomic<RE::TESNPC*>, kBodies.size()> bases{};
         constexpr RE::FormID kAutomatonAbility = 0x90357;
         constexpr RE::FormID kPlayerFaction = 0xDB1;
 
@@ -23,6 +23,7 @@ namespace SkyrimPoE::Runtime::TotemWorld
             double checkAt{};
         };
         std::map<RE::FormID, Retirement> retiring;
+        std::set<RE::FormID> companions;
         std::mutex queueMutex;
         std::atomic<std::uint64_t> worldEpoch{};
         double activeTime{};
@@ -72,40 +73,58 @@ namespace SkyrimPoE::Runtime::TotemWorld
             spell->GetDelivery() == RE::MagicSystem::Delivery::kSelf && spell->effects.size() == 1 &&
             spell->effects[0] && spell->effects[0]->baseEffect == effect ? spell : nullptr;
 
-        auto* npc = data ? data->LookupForm<RE::TESNPC>(kBase, kPluginName) : nullptr;
-        base = Matches(npc, kBaseEditor) && npc->race && npc->race->GetFormID() == kSpiderRace &&
-            !npc->IsEssential() && !npc->IsProtected() && !npc->IsInvulnerable() && !npc->IsGhost() &&
-            npc->GetAggressionLevel() == RE::ACTOR_AGGRESSION::kUnaggressive &&
-            npc->GetAssistanceLevel() == RE::ACTOR_ASSISTANCE::kHelpsNobody &&
-            npc->actorData.speedMult == 0 && npc->actorData.healthOffset == 30000 &&
-            !npc->Respawns() && !npc->baseTemplateForm && !npc->deathItem && !npc->numContainerObjects &&
-            !npc->perkCount && !npc->defaultOutfit && (!npc->actorEffects || !npc->actorEffects->numSpells) &&
-            npc->factions.size() == 1 && npc->factions[0].faction &&
-            npc->factions[0].faction->GetFormID() == kPlayerFaction && npc->factions[0].rank >= 0 ? npc : nullptr;
+        for (std::size_t i = 0; i < kBodies.size(); ++i) {
+            const auto& body = kBodies[i];
+            // Enemies must see the turret and pass over a companion. Only the mage wears an outfit.
+            const bool companion = i != static_cast<std::size_t>(Shape::Turret);
+            auto* npc = data ? data->LookupForm<RE::TESNPC>(body.form, kPluginName) : nullptr;
+            bases[i] = Matches(npc, body.editor) && npc->race && npc->race->GetFormID() == body.race &&
+                !npc->IsEssential() && !npc->IsProtected() && !npc->IsInvulnerable() && npc->IsGhost() == companion &&
+                npc->GetAggressionLevel() == RE::ACTOR_AGGRESSION::kUnaggressive &&
+                npc->GetAssistanceLevel() == RE::ACTOR_ASSISTANCE::kHelpsNobody &&
+                npc->actorData.speedMult == (companion ? 100 : 0) && npc->actorData.healthOffset == 30000 &&
+                !npc->Respawns() && !npc->baseTemplateForm && !npc->deathItem && !npc->numContainerObjects &&
+                !npc->perkCount && (companion || !npc->defaultOutfit) && (!npc->actorEffects || !npc->actorEffects->numSpells) &&
+                npc->factions.size() == 1 && npc->factions[0].faction &&
+                npc->factions[0].faction->GetFormID() == kPlayerFaction && npc->factions[0].rank >= 0 ? npc : nullptr;
+        }
     }
 
     RE::SpellItem* Power() noexcept { return power.load(); }
-    RE::TESNPC* Base() noexcept { return base.load(); }
+    RE::TESNPC* Base(Shape shape) noexcept { return bases[static_cast<std::size_t>(shape)].load(); }
+
+    namespace
+    {
+        bool HasShape(const RE::Actor* actor, Shape shape) noexcept
+        {
+            const auto* npc = Base(shape);
+            return npc && actor && DynamicId(actor->GetFormID()) && actor->GetBaseObject() == npc;
+        }
+    }
+
+    bool IsCompanion(const RE::Actor* actor) noexcept
+    {
+        return HasShape(actor, Shape::StormMage) || HasShape(actor, Shape::Wolf);
+    }
 
     bool IsTotem(const RE::Actor* actor) noexcept
     {
-        const auto* npc = Base();
-        return npc && actor && DynamicId(actor->GetFormID()) && actor->GetBaseObject() == npc;
+        return HasShape(actor, Shape::Turret) || IsCompanion(actor);
     }
 
-    RE::NiPointer<RE::Actor> Rebind(RE::FormID id)
+    RE::NiPointer<RE::Actor> Rebind(RE::FormID id, Shape shape)
     {
-        if (!DynamicId(id) || !Base()) return {};
+        if (!DynamicId(id) || !Base(shape)) return {};
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-        if (!IsTotem(actor) || actor->IsDeleted() || actor->GetFormID() != id) return {};
+        if (!HasShape(actor, shape) || actor->IsDeleted() || actor->GetFormID() != id) return {};
         const auto bound = actor->GetHandle().get();
         if (bound.get() != actor) return {};
         return bound;
     }
 
-    RE::NiPointer<RE::Actor> Spawn(RE::PlayerCharacter* owner, RE::NiPoint3 position)
+    RE::NiPointer<RE::Actor> Spawn(RE::PlayerCharacter* owner, RE::NiPoint3 position, Shape shape)
     {
-        auto* npc = Base();
+        auto* npc = Base(shape);
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* cell = PlacementCell(owner, position);
         if (!data || !Power() || !npc || !cell || owner->IsDead() || owner->IsDisabled()) return {};
@@ -119,6 +138,7 @@ namespace SkyrimPoE::Runtime::TotemWorld
             const auto id = actor->GetFormID();
             std::scoped_lock lock(queueMutex);
             retiring.erase(id);
+            if (shape != Shape::Turret) companions.insert(id);
         }
         if (!Maintain(actor, position)) {
             Retire(actor);
@@ -170,6 +190,7 @@ namespace SkyrimPoE::Runtime::TotemWorld
     {
         if (!DynamicId(id)) return;
         std::scoped_lock lock(queueMutex);
+        companions.erase(id);
         if (retiring.try_emplace(id).second) nextCheck = activeTime;
     }
 
@@ -269,14 +290,14 @@ namespace SkyrimPoE::Runtime::TotemWorld
     std::size_t PendingCount()
     {
         std::scoped_lock lock(queueMutex);
-        return retiring.size();
+        return retiring.size() + companions.size();
     }
 
     std::vector<RE::FormID> Pending()
     {
         std::scoped_lock lock(queueMutex);
-        std::vector<RE::FormID> result;
-        result.reserve(retiring.size());
+        std::vector<RE::FormID> result(companions.begin(), companions.end());
+        result.reserve(result.size() + retiring.size());
         for (const auto& entry : retiring) result.push_back(entry.first);
         return result;
     }
@@ -292,5 +313,6 @@ namespace SkyrimPoE::Runtime::TotemWorld
         ++worldEpoch;
         activeTime = nextCheck = 0.0;
         retiring.clear();
+        companions.clear();
     }
 }

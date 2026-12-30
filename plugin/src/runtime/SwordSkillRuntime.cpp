@@ -27,6 +27,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCues.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
 
@@ -111,6 +112,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Point lastPosition{};
             bool checkFirst{ true }, firstKilled{};
             Core::NativeHitOrder order{};
+            Point opening{};     // 첫 타격을 맞은 적의 자리
+            unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
         };
 
         struct Storm
@@ -472,6 +475,23 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
         }
 
+        // 연타로 죽은 적. 칼자국과 다르게 보여야 다음 적으로 넘어간 까닭을 안다.
+        void ShowKill(const Point& at)
+        {
+            ModelEffects::Play(ModelEffects::kEvisFinish, at + Point{ 0, 0, 78 }, 1.0f, Core::kEvisFinishSec);
+            SoundEffects::Play(Core::SoundCue::EvisFinish, at);
+        }
+
+        void ShowOpening(const Chain& chain, const Player& player)
+        {
+            const auto from = player.GetPosition();
+            const auto scale = std::min(1.5f, 1.0f + 0.08f * static_cast<float>(chain.charges));
+            ModelEffects::Play(ModelEffects::kEvisOpen, from + Point{ 0, 0, ModelEffects::ChestHeight(player) }, scale,
+                Core::kEvisOpenSec, chain.opening - from);
+            SoundEffects::Play(Core::SoundCue::EvisOpen, from);
+            if (chain.firstKilled) ShowKill(chain.opening);
+        }
+
         bool Continue(Chain& chain, Player* player, double dt)
         {
             const auto& cast = chain.cast;
@@ -503,7 +523,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                         actor->GetPosition().GetDistance(player->GetPosition()) > 160) return false;
                 }
                 if (!Pursuing(cast)) return false;
-                if (point->GetDistance(from) > 1.0f) SkillMotion::Trail(from, 0.10);
+                const bool leapt = point->GetDistance(from) > 1.0f;
+                if (leapt) SkillMotion::Trail(from, 0.10);
                 // The strong attack that opened the chain may still have its second blade to land.
                 SkillMotion::Strike(seq.interval, direction, seq.strikes > 1);
                 chain.lastPosition = player->GetPosition();
@@ -512,7 +533,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (!Hit(cast, player, actor, scale, Delivery::Pursuit)) return false;
                 if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit, true);
                 seq.Strike();
-                if (actor->IsDead()) seq.Kill(rarity, unique);
+                const bool killed = actor->IsDead();
+                if (killed) seq.Kill(rarity, unique);
                 // Every cut leans another way, so that a flurry does not read as one repeated mark.
                 constexpr std::array kTilts{ 0.55f, -0.75f, 0.15f, -0.40f, 0.95f, -0.20f };
                 const float tilt = kTilts[seq.strikes % kTilts.size()];
@@ -521,6 +543,12 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     1.0f, Core::kEviscerateSec, direction,
                     { direction.y / flat * std::sin(tilt), -direction.x / flat * std::sin(tilt), std::cos(tilt) });
                 SoundEffects::Play(Core::SoundCue::Eviscerate, chain.lastPosition);
+                if (leapt) {
+                    const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
+                    ModelEffects::PlayAlong(ModelEffects::kBloodTrail, from + chest, chain.lastPosition + chest, 200.0f,
+                        Core::kBloodTrailSec, tilt);
+                }
+                if (killed) ShowKill(actor->GetPosition());
                 return seq.remaining != 0;
             }
             return false;
@@ -652,6 +680,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::scoped_lock lock(g_mutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         if (g_epoch.load() != generation) ClearLocked(generation);
+        // 이미 표식이 있는 적을 다시 흘려보내면 시간만 늘린다. 소리는 표식이 새로 생길 때만 낸다.
+        if (!g_parried.contains(id)) SoundEffects::Play(Core::SoundCue::ParryOpen, attacker->GetPosition());
         g_parried[id].Apply(g_time, blade);
     }
 
@@ -752,6 +782,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 !g_swings.Commit(*swing)) return parry;
             attack = data->attack;
             g_lastStrike = skill.gemInstanceId;
+            chain->charges = charges;
+            chain->opening = contact.center;
             g_chain = std::move(chain);
             g_flickering.store(true);
             if (contact.secondHand) g_contacts.push_back(contact);
@@ -971,6 +1003,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::shared_ptr<Chain> chain;
         std::shared_ptr<Storm> storm;
         std::vector<Contact> contacts;
+        std::vector<ID> parried;
         {
             std::scoped_lock lock(g_mutex);
             if (generation != CombatHooks::CombatGeneration()) return;
@@ -978,6 +1011,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (finishing) ClearSwingStateLocked();
             g_time += dt;
             std::erase_if(g_parried, [](const auto& entry) { return !entry.second.Active(g_time); });
+            parried.reserve(g_parried.size());
+            for (const auto& entry : g_parried) parried.push_back(entry.first);
             // Keep only this swing's delayed effects here. Other contacts and
             // persistent buffs must still advance if the queue ran out of time.
             std::erase_if(g_contacts, [&](const Contact& contact) {
@@ -988,18 +1023,24 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (g_chain && g_chain->order.Ready()) chain = g_chain;
             storm = g_storm;
         }
+        // 흘려보낸 적의 머리 위에 반격할 수 있다는 표식을 띄운다. 교전, 피 묻은 칼날, 검투사의 기량이 함께 쓴다.
+        for (const auto id : parried)
+            if (auto* actor = RE::TESForm::LookupByID<Actor>(id)) SkillCues::Mark(SkillCues::Sign::Parry, *actor);
         // Damage, death and graph events can synchronously re-enter this module.
         Actions::Tick(dt);
         for (const auto& contact : contacts) ResolveContact(contact, player);
         if (chain) {
+            bool opened{};
             {
                 std::scoped_lock lock(g_mutex);
                 if (g_chain != chain || !SameSwingLocked(generation, chain->cast.serial)) chain.reset();
                 else if (chain->checkFirst) {
                     if (chain->firstKilled) chain->sequence.Kill(chain->rarity, chain->unique);
                     chain->checkFirst = false;
+                    opened = true;
                 }
             }
+            if (opened) ShowOpening(*chain, *player);
             if (chain && !Continue(*chain, player, dt)) {
                 std::scoped_lock lock(g_mutex);
                 if (g_chain == chain) CancelChain();

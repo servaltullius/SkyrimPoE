@@ -7,14 +7,18 @@
 #include "runtime/ModelEffects.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/SaveLoad.h"
 #include "runtime/SoundEffects.h"
 
+#include <atomic>
+#include <cmath>
 #include <random>
 
 namespace SkyrimPoE::Runtime::BowMirageRuntime
 {
     namespace
     {
+        constexpr std::uint64_t kShape = 1ULL << 62;  // 신기루의 모습. 몸에 두르는 상태의 번호와 겹치지 않는다
         constexpr float kSight = 2400;  // 신기루가 적을 찾는 거리. 이 안에 적이 있을 때만 나타난다
 
         struct Mirage
@@ -22,7 +26,8 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             Core::MirageTrigger clock;
             FieldScene scene;
             std::uint64_t linked{};
-            RE::NiPoint3 origin;
+            RE::NiPoint3 origin, feet;
+            float yaw{};  // 겨누는 쪽
             Core::MirageStats data;
             Core::SkillSlot skill;
             Core::CrossbowMagazine magazine;
@@ -34,6 +39,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         const Core::Config* config{};
         std::mutex guard;
         Mirage mirage;
+        std::atomic<bool> g_testSprint{ false };
 
         double Roll()
         {
@@ -165,6 +171,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
                 aimed = true;
             }
             if (!aimed) return retry;
+            current.yaw = std::atan2(-source.direction[0], source.direction[1]);
             const auto launched = BowCombatRuntime::LaunchDerived(shot, flight, epoch);
             if (!launched) return retry;
             if (recharge > 0) (void)grenades.SpendVolley(launched, recharge);
@@ -186,6 +193,8 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         pack = source;
         config = options;
     }
+
+    void SetSprintForTest(bool sprinting) noexcept { g_testSprint.store(sprinting, std::memory_order_relaxed); }
 
     Core::MirageTrigger Status(std::uint64_t instance)
     {
@@ -230,7 +239,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             if (!index && !mirage.clock.source && mirage.clock.cooldown <= 0) return;
             current = mirage;
         }
-        const bool sprint = valid && state->IsSprinting();
+        const bool sprint = valid && (state->IsSprinting() || (g_testSprint.load(std::memory_order_relaxed) && SaveLoad::IsTestSessionOpen()));
         const auto key = index ? stats->slotStats[*index].gemInstanceId : 0;
         const auto equipped = index ? weapon->GetFormID() : 0;
         const bool edge = key && !current.clock.wasSprinting && sprint;
@@ -244,10 +253,12 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             current.hail = {};
             current.chargeTime = 0;
             current.linked = current.skill.gem.instanceId;
-            current.origin = player->GetPosition();
+            current.feet = player->GetPosition();
+            current.origin = current.feet;
             current.origin.z += player->GetHeight() * 0.9f;
-            ModelEffects::Play(ModelEffects::kCycloneWind, player->GetPosition(), 0.6f, static_cast<float>(current.data.duration));
-            SoundEffects::Play(Core::SoundCue::Tailwind, current.origin);
+            current.yaw = -player->GetAngleZ();
+            ModelEffects::Play(ModelEffects::kCycloneWind, current.feet, 0.6f, 0.7f);
+            SoundEffects::Play(Core::SoundCue::GhostDance, current.feet);
         }
         if (!spawned && current.clock.remaining > 0) {
             current.magazine.Advance(seconds);
@@ -258,6 +269,8 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             if (current.linked != current.skill.gem.instanceId) current.clock.remaining = 0;
             else current.clock.untilNext = Shoot(current, player, weapon, stats, epoch);
         }
+        if (current.clock.remaining > 0)
+            ModelEffects::Hold(ModelEffects::Owner::Status, kShape, ModelEffects::kMirageArcher, current.feet, player->GetScale(), current.yaw);
         std::scoped_lock lock(guard);
         if (epoch == BowCombatRuntime::Epoch()) mirage = std::move(current);
     }

@@ -40,6 +40,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/TotemRuntime.h"
+#include "runtime/TotemWorld.h"
 #include "runtime/UiBridge.h"
 
 #include <atomic>
@@ -845,6 +846,12 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             const auto aggressor = hit->aggressor.get();
+            if (TotemWorld::IsCompanion(aggressor.get())) {
+                // 소환수의 몸은 무는 시늉만 한다. 피해는 소환수 규칙이 따로 준다.
+                hit->totalDamage = 0.0f;
+                hit->stagger = 0.0f;
+                return;
+            }
             if (TotemRuntime::IsTotem(target)) {
                 if (hit->flags.any(RE::HitData::Flag::kPredictDamage)) return;
                 if (aggressor && !SkillExecution::IsAllyOfPlayer(player, aggressor.get()))

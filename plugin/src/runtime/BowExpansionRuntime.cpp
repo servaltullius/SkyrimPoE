@@ -17,6 +17,7 @@
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include <numbers>
@@ -225,8 +226,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             if (pulse.visual) {
                 if (gas) {
                     if (field.justStarted) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
-                } else if (!tornado && !field.burning)
-                    ModelEffects::Play(ModelEffects::kPoisonRing, field.at, radius / ModelEffects::kModelRadius, 1.05f);
+                }
                 if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::CycloneWhoosh, field.at);
             }
             if (pulse.lit && !gas) IgniteOil(field);
@@ -313,6 +313,9 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 shot.releaseRun = nova.field.scene.run;
             }
             const auto& values = nova.field.Values();
+            // 회오리가 화살을 삼켜 사방으로 내쏜다.
+            ModelEffects::Play(ModelEffects::kWindDance, nova.field.at + Point{ 0, 0, 50 }, 0.8f, Core::kWindDanceSec);
+            SoundEffects::Play(Core::SoundCue::Tailwind, nova.field.at);
             shot.tornadoCopy = true;
             shot.mirage = false;
             shot.criticalHit = source->criticalHit;
@@ -416,8 +419,9 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         skill->duration *= stats.skillDurationMultiplier * slot.supportDamage.durationMult;
         skill->radius *= slot.areaMult;
         skill->triggerCooldown /= recovery;
+        unsigned spent{};
         if (barrage) {
-            const unsigned spent = PassiveRuntime::ConsumeSwordFrenzy(stats, scene->generation);
+            spent = PassiveRuntime::ConsumeSwordFrenzy(stats, scene->generation);
             skill->repeats = std::min(32u, skill->repeats + spent * skill->perFrenzy);
         } else if (bypassCooldown && !PassiveRuntime::ConsumeRainFrenzy(stats, scene->generation)) {
             return "SkyrimPoE: 격분 충전이 부족합니다.";
@@ -436,11 +440,11 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             }
         }
         Refresh(refresh);
-        if (barrage) {
-            const auto yaw = player->GetAngleZ();
-            ModelEffects::PlayOnPlayer(ModelEffects::kBarrageReady, ModelEffects::ChestHeight(*player), player->GetScale(),
-                Core::kBarrageReadySec, { std::sin(yaw), std::cos(yaw), 0.0f });
-        }
+        // 연발 사격은 쓴 격분만큼 크게 펼쳐진다. 얼음촉 화살은 시위에 얼음이 맺힌다.
+        const auto yaw = player->GetAngleZ();
+        const auto more = 1.0f + 0.1f * static_cast<float>(std::min(spent, 6u));
+        ModelEffects::PlayOnPlayer(barrage ? ModelEffects::kBarrageReady : ModelEffects::kFrostNock, ModelEffects::ChestHeight(*player),
+            more * player->GetScale(), barrage ? Core::kBarrageReadySec : Core::kFrostNockSec, { std::sin(yaw), std::cos(yaw), 0.0f });
         SoundEffects::Play(barrage ? Core::SoundCue::BarrageReady : Core::SoundCue::CastCold, player->GetPosition());
         return {};
     }
@@ -661,8 +665,9 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         std::vector<RE::ActorHandle> refresh;
         std::vector<std::uint32_t> arrows;
         std::vector<Contact> contacts;
-        std::vector<std::pair<std::uint64_t, Contact>> clouds, twisters;
+        std::vector<std::pair<std::uint64_t, Contact>> clouds, twisters, pools;
         std::vector<std::pair<Id, RE::ActorHandle>> coated;
+        std::vector<RE::ActorHandle> oily;
         {
             std::scoped_lock lock(guard);
             if (epoch != BowCombatRuntime::Epoch()) return;
@@ -682,6 +687,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 d.hinderTime -= seconds;
                 d.slow = std::max(d.oiled ? old : 0.0, d.hinderTime > 0 ? 0.30 : 0.0);
                 if (old != d.slow) refresh.push_back(d.actor);
+                if (d.oiled) oily.push_back(d.actor);
                 if (d.oiled && !g.fire.empty()) coated.emplace_back(id, d.actor);
             }
             std::erase_if(g.debuffs, [](const auto& item) { return item.second.slow == 0 && item.second.exposure == 0; });
@@ -715,6 +721,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 if (field.age < 0) continue;
                 else if (field.Kind() == Effect::GasArrow) clouds.push_back({ field.serial, { field.at, field.Radius(), 0 } });
                 else if (field.Kind() == Effect::TornadoShot) twisters.push_back({ field.serial, { field.at, field.Radius(), 0 } });
+                else if (!field.burning) pools.push_back({ field.serial, { field.at, field.Radius(), 0 } });
             contacts.swap(g.fire);
             novas.swap(g.novas);
             if (std::ranges::none_of(g.fields, [](const auto& f) { return f.Kind() == Effect::TornadoShot; }))
@@ -727,6 +734,14 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         for (const auto& [serial, twister] : twisters)
             ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 59) | serial, ModelEffects::kTornado, twister.at,
                 twister.radius / ModelEffects::kModelRadius);
+        for (const auto& [serial, pool] : pools)
+            ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 58) | serial, ModelEffects::kOilPool, pool.at,
+                pool.radius / ModelEffects::kModelRadius);
+        // 기름이 묻은 적. 떼로 묻으면 앞의 몇에게만 그린다.
+        constexpr std::size_t kMostOily = 14;
+        for (std::size_t i = 0; i < std::min(oily.size(), kMostOily); ++i)
+            if (const auto actor = oily[i].get(); actor && !actor->IsDead() && actor->Is3DLoaded())
+                SkillCues::Cover(SkillCues::Coat::Oil, *actor);
         Refresh(refresh);
         if (epoch != BowCombatRuntime::Epoch()) return;
         if (!scene) {

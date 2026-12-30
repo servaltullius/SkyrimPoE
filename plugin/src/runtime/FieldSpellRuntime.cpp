@@ -14,6 +14,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillMotion.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/SwordActionRuntime.h"
 
@@ -46,7 +47,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         constexpr double kDotStep = 0.25;
         constexpr auto kVisual = ModelEffects::Owner::FieldSpell;
         // 지대의 연출 번호(visual * 32 + 조각)와 겹치지 않게, 몸에 두르는 연출은 윗자리로 나눈다.
-        constexpr std::uint64_t kOnBody = std::uint64_t{ 1 } << 62, kOnBodyVine = std::uint64_t{ 1 } << 61;
+        constexpr std::uint64_t kOnBody = std::uint64_t{ 1 } << 62, kOnBodyVine = std::uint64_t{ 1 } << 61, kOvergrowth = std::uint64_t{ 1 } << 57;
         constexpr std::uint64_t kOnSelf = std::uint64_t{ 1 } << 60;
 
         struct Infection : Core::Contagion
@@ -77,6 +78,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             Handle actor;
             double remaining{};
             Point at;
+            double total{};  // 터지는 데 필요한 피해 전부
         };
         struct Carrier { Handle body; Infection infection; };
         struct Transfer { Carrier source; Handle target; bool minion{}; };
@@ -98,6 +100,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             std::vector<Crystal> crystals;
             std::vector<Point> floor;  // 덩굴이 지나간 바닥. 100유닛마다 하나. 연출에만 쓴다
             bool fire{}, cold{}, lightning{};
+            bool overgrown{};  // 비에 젖어 더 자란 덩굴
+            double fed{};      // 살아있는 폭탄이 삼킨 피해의 비율
             unsigned requested{};
             bool done{};
         };
@@ -299,9 +303,11 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             const auto& rules = death.infection.rules;
             auto curse = death.curse;
             if (curse) curse->duration -= dt;
+            bool heard = false;
             for (const auto& target : scene.Collect(death.at, rules.radius)) {
                 if (!Current(scene, epoch)) return;
                 if (target->GetFormID() == death.dead) continue;
+                if (!std::exchange(heard, true)) SoundEffects::Play(Core::SoundCue::PoisonBurst, death.at);
                 Infect(scene, target.get(), rules, death.infection.hops + 1, death.infection.instance);
                 if (curse && curse->duration > 0) ElementalFieldRuntime::ApplyCurse(scene, target.get(), *curse);
                 if (death.chaosIgnite > 0)
@@ -330,7 +336,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             struct Tick { Handle actor; double damage; Id id; bool ended; std::uint64_t instance; };
             std::vector<Tick> dots;
             std::vector<std::pair<Handle, double>> decay;
-            std::vector<Handle> infected;
+            std::vector<Handle> infected, soaked;
             std::vector<Handle> restore;
             std::vector<Spread> spreads;
             std::vector<Transfer> transfers;
@@ -342,6 +348,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 for (auto& [id, s] : g_state.status) {
                     s.wither.Advance(dt);
                     s.wet = std::max(0.0, s.wet - dt);
+                    if (s.wet > 0) soaked.push_back(s.actor);
                     if (s.slow > 0 && (s.slowRemaining -= dt) <= 0) {
                         restore.push_back(s.actor);
                         s.slow = 0;
@@ -373,6 +380,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 const auto actor = infected[i].get();
                 if (!actor || !scene.Eligible(actor.get())) continue;
                 ModelEffects::Hold(kVisual, kOnBody | actor->GetFormID(), ModelEffects::kContagion, actor->GetPosition(), actor->GetScale());
+            }
+            for (std::size_t i = 0; i < std::min(soaked.size(), kSmoking); ++i) {
+                const auto actor = soaked[i].get();
+                if (actor && scene.Eligible(actor.get())) SkillCues::Cover(SkillCues::Coat::Water, *actor);
             }
             // keywordpopups.Decay: 자체 피해·저항 변화 없이 누적만 표시한다. 전염이 끝나면 Hold도 끝난다.
             for (const auto& [handle, fraction] : decay) {
@@ -689,7 +700,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (z.lightning && i % 3 == 1) hold(ModelEffects::kStormSpark, z.crystals[i].at + Point{ 0, 0, 92 }, 1.0f, 24 + i / 3);
                 }
                 break;
-            case Kind::LivingBomb: hold(ModelEffects::kRemnantFire, z.at + Point{ 0, 0, 60 }, 1.0f); break;
+            // 삼킨 피해만큼 부푼다.
+            case Kind::LivingBomb: hold(ModelEffects::kLivingBomb, z.at + Point{ 0, 0, 78 }, 0.7f + 0.6f * static_cast<float>(z.fed)); break;
             case Kind::Thunderstorm: hold(ModelEffects::kRainfall, z.at, scale); break;
             case Kind::Entangle:
                 for (std::size_t i = 0; i + 1 < z.floor.size() && i < 32; ++i) {
@@ -697,8 +709,13 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     const bool back = i % 2 != 0;
                     const auto& from = z.floor[back ? i + 1 : i];
                     const auto delta = z.floor[back ? i : i + 1] - from;
-                    if (const auto reach = Core::ReachTo(delta.x, delta.y, delta.z))
-                        hold(ModelEffects::kVine, from, static_cast<float>(reach->length / kVineStep), i, yawTo(delta), reach->up);
+                    const auto reach = Core::ReachTo(delta.x, delta.y, delta.z);
+                    if (!reach) continue;
+                    const auto length = static_cast<float>(reach->length / kVineStep);
+                    hold(ModelEffects::kVine, from, length, i, yawTo(delta), reach->up);
+                    // 비에 젖으면 뿌리 위로 굵은 줄기와 꽃이 솟는다.
+                    if (z.overgrown)
+                        ModelEffects::Hold(kVisual, kOvergrowth | (z.visual * 32 + i), ModelEffects::kVineOver, from, length, yawTo(delta), reach->up);
                 }
                 for (const auto& [id, vine] : z.vines) {
                     const auto actor = vine.actor.get();
@@ -875,7 +892,9 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     static_cast<float>(distance * std::sin(angle)), 0 });
                 // 불과 냉기는 한쪽 하늘에서 비스듬히 내리꽂힌다. 번개는 제 벼락을 쓴다.
                 if (index == 3) ProjectileRuntime::DrawSkyBolt(at, static_cast<float>(src->radiusSkyrim));
-                else ModelEffects::Play(index == 2 ? ModelEffects::kFrostStreak : ModelEffects::kFireStreak, at, 1.0f, Core::kFireStreakSec, z.direction);
+                // 화염 주입을 쓴 폭풍은 불덩이가 더 크다.
+                else ModelEffects::Play(index == 2 ? ModelEffects::kFrostStreak : ModelEffects::kFireStreak, at,
+                    index == 1 && z.fire ? 1.45f : 1.0f, Core::kFireStreakSec, z.direction);
                 if (index == 1) ProjectileRuntime::DrawLinger(Core::LingerKind::Fire, at, static_cast<float>(src->radiusSkyrim));
                 Blast(z, at, scene, src, src->radiusSkyrim, z.fire ? 1 + s.fireDamagePct / 100.0 : 1.0);
             };
@@ -950,6 +969,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 const auto actor = seed.actor.get();
                 if (!actor || !scene.Eligible(actor.get())) { z.done = true; return; }
                 z.at = actor->GetPosition();
+                z.fed = seed.total > 0 ? std::clamp(1.0 - seed.remaining / seed.total, 0.0, 1.0) : 0.0;
                 return;
             }
             z.done = true;
@@ -962,6 +982,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             const std::vector<Contact>& hits)
         {
             auto& s = z.rules;
+            if (s.kind == Kind::Entangle && wet && !std::exchange(z.overgrown, wet)) SoundEffects::Play(Core::SoundCue::VineBind, z.at);
+            z.overgrown = wet;
             const double rate = wet && s.kind == Kind::Entangle ? std::max(0.01, 1 + s.overgrownRatePct / 100.0) : 1.0;
             const auto active = z.clock.Advance(dt * rate, s.duration);
             switch (s.kind) {
@@ -994,14 +1016,19 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     std::scoped_lock lock(g_lock);
                     requests = std::exchange(z.requested, 0u);
                 }
+                const bool answers = requests > 0;
                 if (z.clock.elapsed >= z.clock.next) {
                     z.clock.next = z.clock.elapsed + s.period;
                     ++requests;
                 }
+                // 플레이어의 번개에 대답할 때는 보주가 번쩍인다.
+                if (answers) ModelEffects::Play(ModelEffects::kArcHit, z.at + Point{ 0, 0, kOrbHeight }, 1.4f, Core::kArcHitSec, z.direction);
                 while (requests-- > 0 && z.clock.fired < s.strikes) Orb(z, scene);
                 // 한도에 따른 교체는 만료가 아니다. 지속시간·발사 횟수를 다 썼을 때만 남긴다.
                 if (s.OrbExpired(z.clock.elapsed, z.clock.fired)) {
                     z.done = true;
+                    ModelEffects::Play(ModelEffects::kSnapLightning, z.at, 0.45f, 1.0f);
+                    SoundEffects::Play(Core::SoundCue::StormCharge, z.at);
                     if (Current(scene, z.token)) InfusionRuntime::LeaveRemnants(Infusion::Lightning, 1, z.at, scene.generation, true,
                         z.cast.gen1.additionalRemnantChancePct, z.cast.gen1.remnantPickupRangeIncPct);
                 }
@@ -1157,13 +1184,16 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             const auto threshold = Core::MapSystem::AilmentThreshold(level ? level : stats->exileLevel) * s.thresholdPct / 100.0;
             const auto damage = Core::ConvertOffenseHit(threshold, stats->exileLevel, *g_pack, *g_config);
             if (!(damage > 0)) return false;
-            seed = Seed{ target->GetFormID(), target->GetHandle(), damage, point };
+            seed = Seed{ target->GetFormID(), target->GetHandle(), damage, point, damage };
         }
         if (s.kind == Kind::Tempest) {
             if (!TempestPayment(*stats, *slot, player).active || !Current(*scene, epoch)) return false;
-            std::scoped_lock lock(g_lock);
-            if (epoch != g_epoch.load() || g_state.tempest.inside) return false;
-            g_state.tempest = { cast.spellInstanceId, feet, s, {}, cast.cooldownAppliedSec, 0, true, ++g_nextVisual };
+            {
+                std::scoped_lock lock(g_lock);
+                if (epoch != g_epoch.load() || g_state.tempest.inside) return false;
+                g_state.tempest = { cast.spellInstanceId, feet, s, {}, cast.cooldownAppliedSec, 0, true, ++g_nextVisual };
+            }
+            SoundEffects::Play(Core::SoundCue::ManaTempest, feet);
             return true;
         }
         auto z = std::make_shared<Zone>();
@@ -1219,8 +1249,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         const auto cue = s.kind == Kind::Orb || s.kind == Kind::Thunderstorm ? Core::SoundCue::CastLightning :
             s.kind == Kind::Comet || s.kind == Kind::Wall ? Core::SoundCue::CastCold :
             s.kind == Kind::LivingBomb || s.kind == Kind::Firestorm ? Core::SoundCue::CastFire :
-            s.kind == Kind::Tornado ? Core::SoundCue::CycloneWhoosh : Core::SoundCue::OfferingRaise;
+            s.kind == Kind::Tornado ? Core::SoundCue::CycloneWhoosh :
+            s.kind == Kind::Entangle ? Core::SoundCue::VineBind : Core::SoundCue::OfferingRaise;
         SoundEffects::Play(cue, z->at);
+        if (s.kind == Kind::Comet) SoundEffects::Play(Core::SoundCue::CometFall, z->at);
         return true;
     }
 
@@ -1346,6 +1378,12 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         std::scoped_lock lock(g_lock);
         return instance && g_state.scene.generation == CombatHooks::CombatGeneration() &&
             (g_state.lastPlacement == instance || (g_state.tempest.instance == instance && g_state.tempest.inside));
+    }
+
+    bool OvergrownForTest()
+    {
+        std::scoped_lock lock(g_lock);
+        return std::ranges::any_of(g_state.zones, [](const auto& zone) { return zone->overgrown && !zone->done; });
     }
 
     bool DamagedForTest(std::uint64_t instance)

@@ -238,6 +238,9 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // 앞에 여럿을 벌려 세운다. 갈래와 연쇄가 옮겨 갈 적이 있어야 보인다.
     static constexpr std::array kCrowd{ std::pair{ 430.0f, 0.0f }, std::pair{ 560.0f, -190.0f }, std::pair{ 560.0f, 190.0f },
         std::pair{ 720.0f, -60.0f }, std::pair{ 760.0f, 300.0f } };
+    // 자리에 떨어지거나 깔리는 주문을 볼 때 쓴다. 둘러싼 적은 스킬을 가리고 kCrowd는 너무 멀다.
+    static constexpr std::array kField{ std::pair{ 320.0f, 0.0f }, std::pair{ 430.0f, -150.0f }, std::pair{ 430.0f, 150.0f },
+        std::pair{ 560.0f, -40.0f }, std::pair{ 600.0f, 220.0f } };
     static constexpr std::array kRing{ std::pair{ 110.0f, 0.0f }, std::pair{ 50.0f, -120.0f }, std::pair{ 50.0f, 120.0f }, std::pair{ 230.0f, 60.0f } };
     // 앞의 셋은 곧 죽고, 회전이 닿는 뒤의 둘은 살아남아 터진 전령을 맞는다.
     static constexpr std::array kFallen{ std::pair{ 110.0f, 0.0f }, std::pair{ 50.0f, -120.0f }, std::pair{ 50.0f, 120.0f }, std::pair{ 140.0f, -95.0f }, std::pair{ 140.0f, 95.0f } };
@@ -587,6 +590,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto value : { RE::ActorValue::kHealth, RE::ActorValue::kMagicka, RE::ActorValue::kStamina })
             values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, value, 3000.0f);
         WearShowcaseAttributes(p);
+        DressShowcase(p);
         for (std::uint8_t slot = 0; slot < FullGemBuild().size(); ++slot) FillGemSlot(slot, FullGemBuild()[slot]);
         g_shownGems.clear();
         SaveLoad::UpdateState([](PersistentState& st) { st.activeAuraMask = kHeraldMask; });
@@ -614,6 +618,10 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     crowd(kCrowd, kCrowdLife, kShowcaseRight);
     readyHands();
+    // scenes=popular와 conditions는 준비만 남기고 새 스킬 장면으로 바로 간다.
+    const bool onlyPopular = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Popular || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Conditions;
+    const auto readySize = static_cast<std::ptrdiff_t>(list.size());
+    const auto readyScenes = g_showcase.scenes;
     if (hasDevGemBatch) {
         crowd(kCrowd, kCrowdLife, kShowcaseRight);
         cast("원소 약화 + 지속시간 연장 II", { "gem.ElementalWeakness", { "sup.ProlongedDuration2" } }, 2.3f);
@@ -1066,9 +1074,14 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });
     // ---- 토템. 젬이 아니라 택티션의 패시브가 주는 능력이다(결정 559). ----
+    if (onlyPopular) {
+        list.erase(list.begin() + readySize, list.end());
+        g_showcase.scenes = readyScenes;
+    }
     if (hasPopularGems) {
 #include "AutoTestPopularGems.inl"
     }
+    if (onlyPopular) return list;
 
     const auto learnTotems = [&](std::vector<std::uint32_t> nodes) {
         custom([nodes](RE::PlayerCharacter*) {

@@ -24,6 +24,7 @@
 #include "runtime/SpiritRuntime.h"
 #include "runtime/RetinueRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCues.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/SkillMotion.h"
 
@@ -78,7 +79,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         bool observedAllies{};
         double untilScan = 0.0;
 
-        // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다.
+        // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다. 충전을 쓰는 길은 모두 여기를 지난다.
         void QueueConsumptionRecovery(const Core::StatSnapshot& stats, const Core::PerCharge<unsigned>& consumed)
         {
             const auto& p = stats.passiveAilments;
@@ -86,6 +87,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             pendingInstantRecovery[0] += stats.poeMaxLife * p.lifePerEnduranceConsumedPct / 100.0 * consumed[Index(ChargeKind::Endurance)];
             if (!stats.bloodMagic)
                 pendingInstantRecovery[1] += stats.poeMaxMana * p.manaOnPowerConsumedPct / 100.0 * consumed[Index(ChargeKind::Power)];
+            if (consumed[Index(ChargeKind::Endurance)]) SkillCues::Spend(SkillCues::Spent::Endurance);
+            if (consumed[Index(ChargeKind::Frenzy)]) SkillCues::Spend(SkillCues::Spent::Frenzy);
+            if (consumed[Index(ChargeKind::Power)]) SkillCues::Spend(SkillCues::Spent::Power);
         }
 
         class AttackEvents final : public RE::BSTEventSink<SKSE::ActionEvent>
@@ -783,6 +787,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             if (!snapshot.passiveAilments.HasAbundance()) overflow = {};
             glory.Advance(snapshot, dt, rareWithinPresence);
             glory.Observe(obs.allies);
+            if (glory.TakeReady()) SkillCues::GloryReady();
             hasRecovery = recovery.Active() || overflow.Active();
             instant = std::exchange(pendingInstantRecovery, {});
         }
@@ -791,6 +796,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             if (player->IsDead() || CombatHooks::CombatGeneration() != rageGeneration) return;
         }
         if (rageChanged) engine.SetRage(rageCount);
+        SkillCues::WearRage(rageCount, snapshot.rageParameters.maximum);
         engine.SetCharges(chargeCounts);
         const bool watchAllies = p.choiceRules && p.allies.UsesObservations();
         if (watchAllies) {

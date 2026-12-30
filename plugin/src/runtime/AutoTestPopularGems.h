@@ -14,6 +14,12 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         Reserve, Load, Press, Power, Cast, Arrow, Bolt
     };
 
+    // 조건이 맞을 때 달라지는 모습을 보려고 장면 앞에 갖춰 두는 것
+    enum class Given : std::uint8_t
+    {
+        Nothing, Frenzy, FireInfusion, ColdInfusion, LightningInfusion, Burning, Shocked, BrokenArmour, Rain
+    };
+
     struct Step
     {
         Action action;
@@ -22,6 +28,7 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         float seconds{};
         std::array<std::string_view, 3> supports{};
         std::string_view held{};
+        Given given{};
 
         [[nodiscard]] constexpr bool Start() const noexcept { return action <= Action::Shield; }
         [[nodiscard]] constexpr bool Installs() const noexcept { return !gem.empty() && action != Action::Press; }
@@ -125,5 +132,39 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Reserve, 2, "gem.SkeletalStormMage", "해골 폭풍 마법사 · 둘째 소환", 2.5f },
         { Action::Press, 1, "gem.SkeletalStormMage", "남은 마법사에게 사체 벼락 명령", 2.8f },
         { Action::Power, 3, "gem.PainOffering", "고통의 공물 · 부활 뒤 한 기를 희생", 0.7f },
+    };
+
+    // 조건이 없을 때의 모습은 위의 표와 0.5의 장면에 있다. 여기서는 조건을 갖춘 모습만 이어서 보인다.
+    inline constexpr Step kConditionSteps[] = {
+        { Action::Spells },
+        { Action::Cast, 0, "gem.Fireball", "화염구 · 화염 주입 소모", 2.6f, {}, {}, Given::FireInfusion },
+        { Action::Cast, 0, "gem.Spark", "전기불꽃 · 냉기 주입 소모", 2.8f, {}, {}, Given::ColdInfusion },
+        { Action::Cast, 0, "gem.FrostDarts", "서리 화살침 · 냉기 주입 소모", 2.8f, {}, {}, Given::ColdInfusion },
+        { Action::Cast, 0, "gem.BallLightning", "구형 번개 · 화염 주입 소모", 5.0f, {}, {}, Given::FireInfusion },
+        { Action::Cast, 0, "gem.Arc", "연쇄 번개 · 번개 주입 소모", 2.2f, {}, {}, Given::LightningInfusion },
+        { Action::Cast, 0, "gem.IceNova", "얼음 폭발 · 냉기 주입 소모", 3.2f, {}, {}, Given::ColdInfusion },
+        { Action::Cast, 0, "gem.Snap", "돌발 · 불타는 적", 3.0f, {}, {}, Given::Burning },
+        { Action::Cast, 0, "gem.Snap", "돌발 · 감전된 적", 3.0f, {}, {}, Given::Shocked },
+        { Action::Spells },
+        { Action::Cast, 0, "gem.Comet", "혜성 · 화염 주입 소모", 2.6f, {}, {}, Given::FireInfusion },
+        { Action::Cast, 0, "gem.Firestorm", "화염 폭풍 · 화염 주입 소모", 3.4f, {}, {}, Given::FireInfusion },
+        { Action::Cast, 0, "gem.FrostWall", "서리 방벽 · 번개 주입 소모", 3.0f, {}, {}, Given::LightningInfusion },
+        { Action::Spells },
+        { Action::Cast, 4, "gem.Thunderstorm", "뇌우 · 비를 내린다", 0.6f },
+        { Action::Cast, 0, "gem.Entangle", "얽어매기 · 비에 젖어 더 자란 덩굴", 3.6f, {}, {}, Given::Rain },
+
+        { Action::Bow },
+        { Action::Load, kShot, "gem.IceShot" },
+        { Action::Power, 3, "gem.Barrage", "연발 사격 · 격분 충전 소모", 0.4f, {}, {}, Given::Frenzy },
+        { Action::Arrow, kShot, "gem.IceShot", "격분으로 늘어난 연발 사격 · 얼음 화살", 3.8f },
+        { Action::Arrow, kShot, "gem.RainOfArrows", "화살비 · 격분 충전 소모", 5.0f, {}, {}, Given::Frenzy },
+
+        { Action::SwordPair },
+        { Action::Power, 5, "gem.BloodiedBlade", "피 묻은 칼날 · 격분 충전 소모", 2.4f, {}, {}, Given::Frenzy },
+
+        { Action::Mace },
+        { Action::Power, 6, "gem.Sunder", "산산조각 · 방어구가 완전히 부서진 적", 2.6f, {}, {}, Given::BrokenArmour },
+        { Action::Far },
+        { Action::Power, 3, "gem.LeapSlam", "도약 강타 · 방어구가 완전히 부서진 적", 2.6f, {}, {}, Given::BrokenArmour },
     };
 }

@@ -23,7 +23,9 @@ namespace SkyrimPoE::Core
         BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter,
         Eviscerate, EngageRiposte, SandBurst, SandLoop, ShockAwe, RendDash, BloodBurst, SmokeScreen,
         Eclipse, WhirlingDaggers, LeapLaunch, LeapLand, Intimidate, BarrageReady, GasBurst, SnipeReady,
-        SnipeBurst, IceMarkBurst, FrostPulse, FrostBomb, CurseWeakness, CurseDespair, WindDance, GhostDance, Count
+        SnipeBurst, IceMarkBurst, FrostPulse, FrostBomb, CurseWeakness, CurseDespair, WindDance, GhostDance,
+        EvisOpen, EvisFinish, ChargeSpend, InfuseSpend, GloryReady, ParryOpen, ShadowStrike, EchoStrike, ArmourBreak,
+        VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -53,6 +55,10 @@ namespace SkyrimPoE::Core
         { "leap_launch", 0.15 }, { "leap_land", 0.10 }, { "intimidate", 0.30 }, { "barrage_ready", 0.15 }, { "gas_burst", 0.08 },
         { "snipe_ready", 0.15 }, { "snipe_burst", 0.08 }, { "ice_mark_burst", 0.08 }, { "frost_pulse", 0.08 }, { "frost_bomb", 0.08 },
         { "curse_weakness", 0.15 }, { "curse_despair", 0.15 }, { "wind_dance", 0.15 }, { "ghost_dance", 0.20 },
+        { "evis_open", 0.10 }, { "evis_finish", 0.12 }, { "charge_spend", 0.25 }, { "infuse_spend", 0.25 }, { "glory_ready", 0.50 },
+        { "parry_open", 0.15 }, { "shadow_strike", 0.12 }, { "echo_strike", 0.10 }, { "armour_break", 0.12 }, { "vine_bind", 0.15 },
+        { "infernal_cry", 0.30 }, { "comet_fall", 0.15 }, { "collect_mana", 0.10 }, { "mana_tempest", 0.30 }, { "avatar_rise", 0.30 },
+        { "blade_burst", 0.10 },
     } };
 
     // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.

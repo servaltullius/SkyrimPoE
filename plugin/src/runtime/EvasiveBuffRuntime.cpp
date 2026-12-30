@@ -15,11 +15,13 @@
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <numbers>
 #include <utility>
 
 namespace SkyrimPoE::Runtime
@@ -41,6 +43,7 @@ namespace SkyrimPoE::Runtime
             Core::EvasiveMagicHits magic;
         };
 
+        constexpr unsigned kMostShown = 4;  // 한꺼번에 그리는 단계
         std::mutex g_mutex;
         LiveBuffs g_live;
         // 주 갱신 전용. 단계가 바뀔 때만 스탯 엔진을 깨운다.
@@ -148,7 +151,7 @@ namespace SkyrimPoE::Runtime
         };
 
         Actions actions;
-        unsigned stages{};
+        unsigned stages{}, spirits{};
         double regen{};
         {
             std::scoped_lock lock(g_mutex);
@@ -165,6 +168,7 @@ namespace SkyrimPoE::Runtime
                 const auto window = std::min(dt, g_live.ghost.RegenRemaining());
                 regen = g_live.ghost.Advance(*ghost, dt, recovery(*ghost));
                 if (wind && regen > 0.0) regen *= g_live.wind.MeanEvasionMultiplier(*wind, window);
+                spirits = g_live.ghost.Stages();
             }
             if (wind) {
                 (void)g_live.wind.Advance(*wind, dt, recovery(*wind));
@@ -186,6 +190,13 @@ namespace SkyrimPoE::Runtime
             const double points = AilmentRuntime::PlayerEvasion(snap) / snap.windEvasionMultiplier * regen;
             pool.Recover(points * pool.Snapshot().max / snap.poeMaxEnergyShield);
         }
+        // 바람은 단계마다 한 겹씩 쌓이고, 혼은 남은 수만큼 몸을 돈다.
+        for (unsigned i = 0; i < std::min(stages, kMostShown); ++i)
+            SkillCues::Wear(SkillCues::Body::Wind, ModelEffects::kWindStage, 24.0f + 30.0f * static_cast<float>(i),
+                1.0f - 0.09f * static_cast<float>(i), 2.1f * static_cast<float>(i), i);
+        for (unsigned i = 0; i < std::min(spirits, kMostShown); ++i)
+            SkillCues::Wear(SkillCues::Body::Ghost, ModelEffects::kGhostStage, 74.0f, 1.0f,
+                2.0f * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(std::min(spirits, kMostShown)), i);
         if (actions.shroud) {
             ModelEffects::PlayOnPlayer(ModelEffects::kGhostDance, 0.0f, player.GetScale(), Core::kGhostDanceSec);
             SoundEffects::Play(Core::SoundCue::GhostDance, player.GetPosition());

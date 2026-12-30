@@ -652,7 +652,7 @@
             constexpr std::uint8_t kCycloneSlot = 7;
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Tree) return BuildTreeActions();
-            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) return BuildGemSceneActions();
+            if (g_cfg.UsesGemScenes()) return BuildGemSceneActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc) return BuildCocActions();
             ShowcaseScript script;
             auto& list = script.list;
@@ -1117,12 +1117,12 @@
                 ModelEffects::Play(ModelEffects::kHailstorm, ShowcaseSpot(p, 360.0f, 120.0f), 1.0f, 2.4f, forward);
             });
 
-            constexpr std::array kAuraNames{ "은빛", "푸른빛", "냉기", "화염", "번개", "초록", "역병", "금빛", "원소" };
+            constexpr std::array kAuraNames{ "은빛", "푸른빛", "냉기", "화염", "번개", "초록", "역병", "금빛", "원소", "핏빛" };
             static_assert(kAuraNames.size() == static_cast<std::size_t>(Core::AuraTint::Count));
             for (std::size_t i = 0; i < kAuraNames.size(); ++i) {
                 scene(std::format("정신력 젬을 켤 때: {}", kAuraNames[i]), 1.5f, [=](RE::PlayerCharacter* p) {
                     ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[i], 0.0f, p->GetScale(), Core::kAuraOnSec);
-                    SoundEffects::Play(static_cast<SoundCue>(static_cast<std::size_t>(SoundCue::AuraSilver) + i), chest(p));
+                    SoundEffects::Play(Core::AuraCue(static_cast<Core::AuraTint>(i)), chest(p));
                 });
             }
             scene("메타 발동", 1.2f, [=](RE::PlayerCharacter* p) {
@@ -1531,7 +1531,7 @@
                 // 개발판 시험은 화살 하나가 둘을 꿰뚫도록 한 줄로 세운다.
                 // 장비 장면은 은신과 조준을 보고 젬 장면은 적을 벌려 세우므로, 필요한 적만 그때그때 세운다.
                 const auto spots = g_cfg.dev10 ? std::vector{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
-                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems ||
+                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.UsesGemScenes() ||
                         g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc ? std::vector<std::pair<float, float>>{} :
                     std::vector{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
                 for (const auto& [forward, side] : spots) {

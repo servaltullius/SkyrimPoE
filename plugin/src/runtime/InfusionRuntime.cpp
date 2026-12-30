@@ -8,6 +8,7 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include <random>
@@ -189,7 +190,10 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
             Sync(*frame);
             used = g_state.infusions.Consume(wanted, g_state.clock, rules, Roll);
         }
-        if (used) PassiveRuntime::RecordInfusionConsumed(*frame->stats, generation);
+        if (used) {
+            PassiveRuntime::RecordInfusionConsumed(*frame->stats, generation);
+            SkillCues::Spend(static_cast<SkillCues::Spent>(static_cast<std::size_t>(SkillCues::Spent::Fire) + Core::Index(*used)));
+        }
         return used;
     }
 

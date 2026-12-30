@@ -154,6 +154,7 @@ namespace SkyrimPoE::Runtime
         // AutoTest 전용(P4b-4 전령 시험): 대상에 동결·감전을 바로 건다.
         static void ForceFreezeForTest(RE::FormID targetId, double durationSec);
         static void ForceShockForTest(RE::FormID targetId, double durationSec);
+        static void ForceIgniteForTest(RE::FormID targetId, double damagePerSecPoe, double durationSec);
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;

@@ -744,7 +744,9 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             const RE::NiPoint3 forward{std::sin(yaw), std::cos(yaw), 0.0f};
             auto muzzle = player->GetPosition() + forward * 50.0f;
             muzzle.z += player->GetHeight() * 0.8f;
-            ModelEffects::Play(rain.hailShot ? ModelEffects::kHailVolley : ModelEffects::kArrowVolley, muzzle, 1.0f, 0.55f, forward);
+            // 격분을 쓴 화살비는 더 크게 쏘아 올린다.
+            const float volley = rain.doubledFrenzy ? 1.8f : rain.frenzy ? 1.45f : 1.0f;
+            ModelEffects::Play(rain.hailShot ? ModelEffects::kHailVolley : ModelEffects::kArrowVolley, muzzle, volley, 0.55f, forward);
             SoundEffects::Play(rain.hailShot ? Core::SoundCue::VolleyHail : Core::SoundCue::VolleyArrows, muzzle);
             if (rain.hailShot) CameraShake::Play(Core::ShakeKind::CrossbowShot, muzzle);
             std::scoped_lock lock(g_mutex);

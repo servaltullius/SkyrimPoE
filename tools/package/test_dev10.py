@@ -109,10 +109,10 @@ def test_dev_esp_uses_exact_names_and_models():
     for name, editor in (("전쟁 깃발", b"WarBanner"), ("저격수의 징표", b"SnipersMark"), ("영혼 공물", b"SoulOffering"),
                          ("파편 탄환", b"FragmentationRounds")):
         assert expanded.count(b"SPOE_Gem_" + editor) == expanded.count(("스킬 젬: " + name).encode()) == 1
-    # The prior 25 gems plus 64 gems, one global, one power, one actor and one new group.
+    # The prior 25 gems plus 64 gems, one global, one power, three actors and one new group.
     assert len(dev10.DEV_FORMS) == 89
-    assert int.from_bytes(expanded[34:38], "little") == 429
-    assert int.from_bytes(expanded[38:42], "little") == 0x9A4
+    assert int.from_bytes(expanded[34:38], "little") == 431
+    assert int.from_bytes(expanded[38:42], "little") == 0x9A6
     # Three blue gems from the original preview, four from the first batch and 18 here.
     assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 25
     with pytest.raises(ValueError):
@@ -154,11 +154,12 @@ def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, mon
     assert sorted((r.local_id, r.signature, r.editor_id, r.full_name) for r in forms.records if 0x951 <= r.local_id < 0xA00) == [
         (0x951, "SPEL", "SPOE_TotemPlacement", "토템 설치"), (0x952, "NPC_", "SPOE_TotemTurret", "토템 포대"),
         *((int(form["formId"], 16), "MISC", form["editorId"], ("보조 젬: " if key.startswith("sup.") else "스킬 젬: ") + name)
-          for key, form, name in dev10.DEV_FORMS if int(form["formId"], 16) >= 0x953)]
+          for key, form, name in dev10.DEV_FORMS if int(form["formId"], 16) >= 0x953),
+        (0x9A4, "NPC_", "SPOE_StormMage", "해골 폭풍 마법사"), (0x9A5, "NPC_", "SPOE_PounceWolf", "급습 늑대")]
     for path in (dev10.ledger.DEFAULT_ESP, dev10.ledger.DEFAULT_GEN0_ESP):
-        assert not any(0x951 <= r.local_id <= 0x9A3 for r in dev10.ledger.read_esp(path).records)
+        assert not any(0x951 <= r.local_id <= 0x9A5 for r in dev10.ledger.read_esp(path).records)
     for path in (dev10.ledger.DEFAULT_LEDGER, dev10.ledger.DEFAULT_GEN0_LEDGER):
-        assert not any(0x951 <= int(row["formId"], 16) <= 0x9A3 for row in dev10.ledger.read_json(path)["entries"])
+        assert not any(0x951 <= int(row["formId"], 16) <= 0x9A5 for row in dev10.ledger.read_json(path)["entries"])
 
     def fields(editor, signature, local):
         pos = raw.index(editor + b"\0") - 30
@@ -190,6 +191,18 @@ def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, mon
     assert len(actor[b"DNAM"]) == 52 and struct.unpack_from("<H", actor[b"DNAM"], 36) == (30150,)
     assert actor[b"AIDT"] == bytes([0, 4, 50]) + bytes(17)  # no aggression, assistance or aggro radius
     assert struct.unpack("<I", actor[b"CNAM"]) == (0x90359,)
+
+    # The summoned bodies share the turret's faction and temper. Enemies pass over a ghost.
+    link = lambda record, key: struct.unpack("<I", record[key])[0]
+    for editor, local, race, skin, outfit in ((b"SPOE_StormMage", 0x9A4, 0x0B7998, 0x0B799A, 0x103B08),
+                                              (b"SPOE_PounceWolf", 0x9A5, 0x01320A, 0x04E886, None)):
+        body = fields(editor, b"NPC_", local)
+        assert (link(body, b"RNAM"), link(body, b"WNAM")) == (race, skin)
+        assert (link(body, b"DOFT") if outfit else body.get(b"DOFT")) == outfit
+        assert body[b"SNAM"] == actor[b"SNAM"] and body[b"AIDT"] == actor[b"AIDT"]
+        flags, *_, speed, _, template, _, _ = struct.unpack("<Ihh6Hhh", body[b"ACBS"])
+        assert (flags, speed, template) == (0x20010040, 100, 0)
+        assert not {b"SPLO", b"PKID", b"CNTO", b"TPLT", b"INAM", b"PRKR"} & set(body)
 
 
 def test_totem_rejects_a_different_power_effect_or_master():
@@ -244,8 +257,8 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
     rows = dev10.sound_records(sound_source)
     built = dev10.add_sounds(base, rows)
-    # One group and two records follow the 429 earlier ones.
-    assert int.from_bytes(built[34:38], "little") == 432
+    # One group and two records follow the 431 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 434
     assert int.from_bytes(built[38:42], "little") == 0xA02
     path = tmp_path / dev10.ESP
     path.write_bytes(built)

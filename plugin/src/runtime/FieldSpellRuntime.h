@@ -24,6 +24,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
     bool HasWalls();
     [[nodiscard]] bool PlacedForTest(std::uint64_t instance);
     [[nodiscard]] bool DamagedForTest(std::uint64_t instance);
+    // 비에 젖어 더 자란 얽어매기가 지금 있는가
+    [[nodiscard]] bool OvergrownForTest();
     void ProjectilePath(std::uint64_t shot, const RE::NiPoint3& from, const RE::NiPoint3& to, double damage);
     void Defence(RE::FormID id, Core::MonsterHitResistance& resistance, std::uint64_t generation, RE::Actor* actor);
     void ObservedHit(RE::Actor* actor, double skyrimDamage, std::uint64_t generation);

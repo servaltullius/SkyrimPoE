@@ -26,6 +26,7 @@
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include "core/BowGemStats.h"
@@ -1321,6 +1322,7 @@ namespace SkyrimPoE::Runtime
                     const double amount = (hitBreak + threshold * eventBreakPct / 100.0) *
                         std::max(0.0, 1.0 + increase / 100.0) * rarityFactor;
                     fullBreak = Core::ActiveEnemyArmourBreaks().Accumulate(targetId, generation, threshold, amount, p);
+                    if (fullBreak) SkillCues::Shatter(*target);
                     if (fullBreak && p.maimOnFullyBreakingArmour) {
                         g_ailments.ApplyMaim(targetId, g_ailmentTimeSec, moving);
                         maimedByArmourBreak = true;
@@ -1931,6 +1933,12 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lk(g_mutex);
         g_ailments.ProliferateIgniteAndShock(targetId, 0.0, 0.0, 0.2, durationSec, false, g_ailmentTimeSec, false, false);
+    }
+
+    void AilmentRuntime::ForceIgniteForTest(RE::FormID targetId, double damagePerSecPoe, double durationSec)
+    {
+        std::scoped_lock lk(g_mutex);
+        g_ailments.ProliferateIgniteAndShock(targetId, damagePerSecPoe, durationSec, 0.0, 0.0, false, g_ailmentTimeSec, false, false);
     }
 
     void AilmentRuntime::SetPassiveRollTargetForTest(RE::FormID targetId) noexcept

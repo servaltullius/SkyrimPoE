@@ -309,8 +309,13 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             }
             if (shocked.empty()) return;
             const float spreadRadius = static_cast<float>(bolt.shockRadiusSkyrim * radiusMult);
+            // 감전이 옮겨 가는 적에게 줄기를 잇는다. 떼로 옮으면 가까운 몇에게만 그린다.
+            unsigned drawn{};
             for (const auto& target : NearestUnvisited(player, origin, spreadRadius, shocked)) {
-                if (AilmentRuntime::ApplySpreadShock(target.get(), strongest) && testing) ++g_counts.stormcallerShocksSpread;
+                if (!AilmentRuntime::ApplySpreadShock(target.get(), strongest)) continue;
+                if (testing) ++g_counts.stormcallerShocksSpread;
+                if (drawn++ < 5)
+                    ProjectileRuntime::DrawArcBolt(origin + RE::NiPoint3{ 0.0f, 0.0f, 40.0f }, ProjectileGeometry::ActorAimCenter(target.get()));
             }
         }
     }

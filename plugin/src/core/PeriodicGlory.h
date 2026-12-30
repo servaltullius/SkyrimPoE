@@ -146,6 +146,9 @@ namespace SkyrimPoE::Core
         // use that snapshot to replace the current inventory or its Glory balances.
         void EndEffect(std::uint64_t gemInstanceId) { activeSkills_.erase(gemInstanceId); }
 
+        // 지난번 뒤로 어떤 스킬이 한 번 더 쓸 수 있을 만큼 찼는가. 알리면 지운다.
+        [[nodiscard]] bool TakeReady() noexcept { return std::exchange(ready_, false); }
+
         [[nodiscard]] double Current(std::uint64_t id) const noexcept
         {
             const auto it = std::ranges::find(entries_, id, &Entry::id);
@@ -220,10 +223,12 @@ namespace SkyrimPoE::Core
             });
         }
 
-        static void Credit(Entry& entry, double amount) noexcept
+        void Credit(Entry& entry, double amount) noexcept
         {
             // A valid generation event keeps a full balance from decaying.
+            const double uses = std::floor(entry.current / entry.cost);
             entry.current = std::min(entry.capacity, entry.current + amount);
+            ready_ |= std::floor(entry.current / entry.cost) > uses;
             entry.sinceGain = 0.0;
         }
 
@@ -237,6 +242,7 @@ namespace SkyrimPoE::Core
         struct Use { double remaining, spent; };
         std::deque<Use> uses_;
         double rageRemaining_{};
+        bool ready_{};
         std::array<Entry, kSkillSlotCount> entries_{};
         std::unordered_map<std::uint64_t, ActiveSkill> activeSkills_;
     };

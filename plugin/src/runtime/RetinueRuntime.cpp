@@ -3,6 +3,7 @@
 #include "runtime/DaggerSkillRuntime.h"
 
 #include "core/AllyPassives.h"
+#include "core/BuffShow.h"
 #include "core/Config.h"
 #include "core/DamageConversion.h"
 #include "core/GemForms.h"
@@ -15,6 +16,7 @@
 #include "core/SkillSystem.h"
 #include "core/StatEngine.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/CompanionActors.h"
 #include "runtime/CrushRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FieldScene.h"
@@ -28,6 +30,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/RallyRuntime.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/SwordActionRuntime.h"
 #include "runtime/WarcryRuntime.h"
@@ -62,6 +65,11 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
         constexpr float kSearch = 100 * kScale;
         constexpr float kDash = 40 * kScale;  // Skyrim short, ground-checked lunge, not a persistent race change.
         const Point kChest{ 0, 0, 55 };
+        // The arm or the jaws start this long before the blow. The wind-up never slows the attack rate.
+        constexpr double kCastWindup = 0.25;
+        constexpr double kBiteWindup = 0.55;
+        constexpr double kWolfLeapSec = 0.32;
+        constexpr double kSacrificedBonesSec = 1.4;
         const Core::DataPack* g_pack{};
         const Core::Config* g_config{};
         Core::StatEngine* g_engine{};
@@ -98,6 +106,9 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             std::shared_ptr<const Stats> commandStats;
             R::Skill commandSkill;
             std::uint8_t commandSlot{};
+            double strike{};      // when the blow already under way lands
+            double land{};        // when the wolf comes down from its leap
+            double bonesUntil{};  // remains that no skill can use any more
             bool fallen{}, corpse{};
             bool confirmedHit{};
             unsigned postIndex{};
@@ -410,8 +421,8 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             } else if (body.kind == Kind::Swarm) {
                 if (!computed.dealNoChaos) (void)AilmentRuntime::ApplySwarmPoison(target, poe, s.scene.generation);
                 static const Core::PassiveStatTotals neutral{};
-                (void)Core::ActiveEnemyArmourBreaks().Accumulate(id, s.scene.generation,
-                    Core::EnemyArmourBreakThreshold(level), skill.armourBreak, neutral);
+                if (Core::ActiveEnemyArmourBreaks().Accumulate(id, s.scene.generation,
+                        Core::EnemyArmourBreakThreshold(level), skill.armourBreak, neutral)) SkillCues::Shatter(*target);
             }
             return dealt > 0;
         }
@@ -438,7 +449,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             const auto& skill = src.skill;
             const auto count = std::max<unsigned>(skill.chains, stats.slotStats[src.slot].chainCount);
             std::vector<RE::FormID> hit;
-            Point at = body.at + Point{ 0, 0, 100 };
+            Point at = CompanionActors::Hand(body.id).value_or(body.at + Point{ 0, 0, 100 });
             for (unsigned i = 0; target && i <= count && Current(s); ++i) {
                 const auto end = ProjectileGeometry::ActorAimCenter(target);
                 const auto feet = target->GetPosition();
@@ -475,8 +486,14 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
 
         void Show(const Body& b, double now)
         {
+            if (b.fallen && !b.corpse && now >= b.bonesUntil) return;
             auto at = b.at;
             const auto* model = ModelEffects::kSkeletalStormMage;
+            if (b.kind == Kind::Mage || b.kind == Kind::Wolf) {
+                const auto shape = b.kind == Kind::Mage ? CompanionActors::Shape::StormMage : CompanionActors::Shape::Wolf;
+                if (CompanionActors::Hold(b.id, { shape, at, b.facing, b.fallen })) return;
+            }
+            // The carved models only stand in where a real body could not be placed.
             if (b.fallen) model = ModelEffects::kStormScar;
             else if (b.kind == Kind::Wolf) model = ModelEffects::kPounceWolf;
             else if (b.kind == Kind::Spike) model = ModelEffects::kPainOfferingSpike;
@@ -571,6 +588,14 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                         b.commandAt, static_cast<float>(b.commandSkill.stormRadius) / ModelEffects::kModelRadius);
                 return;
             }
+            if (b.land > 0) {
+                if (s.now < b.land) return;
+                b.land = 0;
+                ModelEffects::Play(ModelEffects::kSlamAfter, b.at, static_cast<float>(skill.leapRadius) / 100, .45f);
+                SoundEffects::Play(Cue::LeapLand, b.at);
+                Area(s, stats, b, b.at, skill.leapRadius, R::CompanionHit::Leap);
+                return;
+            }
             if (b.at.GetDistance(player) > kSearch || !Visible(player + kChest, b.at + kChest))
                 b.at = player;
             if (b.kind == Kind::Mage) SeparateMage(s, b, player);
@@ -579,6 +604,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             const double step = skill.speed * dt * banner.Movement(magnitude);
             auto* enemy = Nearest(s, nearby, b.at, b.kind == Kind::Mage ? skill.reach : kSearch);
             if (!enemy) {
+                b.strike = 0;
                 // Keep a checked post when the player turns. Do not walk
                 // back through another mage while standing guard.
                 if (b.kind == Kind::Mage && b.at.GetDistance(player) < 200) return;
@@ -592,6 +618,8 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             const auto target = enemy->GetPosition();
             const auto distance = b.at.GetDistance(target);
             const auto* spike = Offering(s, b.at);
+            // 고통의 공물이 북돋우는 소환수
+            if (spike) ModelEffects::Hold(Owner::Retinue, b.id | (ID{ 1 } << 60), ModelEffects::kRageAura, b.at, 0.9f);
             const auto& support = stats.slotStats[source.slot].supportDamage;
             const auto speed = std::max(.1, 1 + ((spike ? spike->speedInc : 0) + support.linkedSpeedIncPct +
                 (b.kind == Kind::Mage ? 0 : support.attackSpeedIncPct + banner.attackSpeedIncPct * magnitude)) / 100);
@@ -601,17 +629,27 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             if (b.kind == Kind::Wolf && s.now >= b.leapReady && distance > reach && s.now >= b.next) {
                 b.leapReady = s.now + skill.leapCooldown;
                 b.next = s.now + period + skill.leapDelay;
+                b.strike = 0;
                 if (Step(b, target, distance)) {
-                    ModelEffects::Play(ModelEffects::kSlamAfter, b.at, static_cast<float>(skill.leapRadius) / 100, .45f);
-                    Area(s, stats, b, b.at, skill.leapRadius, R::CompanionHit::Leap);
+                    b.land = s.now + kWolfLeapSec;
+                    CompanionActors::Leap(b.id, kWolfLeapSec);
                 }
                 return;
             }
             if (distance > reach) {
+                b.strike = 0;
                 Step(b, target, step);
                 return;
             }
-            if (s.now < b.next) return;
+            const auto windup = std::min(b.kind == Kind::Mage ? kCastWindup : b.kind == Kind::Wolf ? kBiteWindup : 0.0, period * .5);
+            if (!(b.strike > 0)) {
+                if (s.now < b.next - windup) return;
+                b.strike = std::max(b.next, s.now + windup);
+                if (b.kind == Kind::Mage) CompanionActors::Cast(b.id, b.strike - s.now);
+                else if (b.kind == Kind::Wolf) CompanionActors::Bite(b.id);
+            }
+            if (s.now < b.strike) return;
+            b.strike = 0;
             b.next = s.now + period;
             if (b.kind == Kind::Mage) Chain(s, stats, b, enemy, nearby);
             else {
@@ -637,7 +675,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                     ModelEffects::Play(ModelEffects::kMetaFlash, b.at + kChest, 1, .5f);
                 } else if (b.kind == Kind::Mage && !Alive(s, b)) {
                     b.fallen = b.corpse = true;
-                    b.commandDue = 0;
+                    b.commandDue = b.strike = 0;
                     b.commandStats.reset();
                     s.revivals.Lost(skill.reviveSec, b.gem);
                     ModelEffects::Play(ModelEffects::kBoltImpact, b.at, .6f, .45f);
@@ -666,7 +704,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                     unsigned count = static_cast<unsigned>(std::ranges::count(s.bodies, wolves->gem, &Body::gem));
                     for (unsigned i = 0; i < wolves->count && count < src->skill.limit; ++i, ++count)
                         Spawn(s, *src, wolves->at);
-                    ModelEffects::Play(ModelEffects::kMarkBurst, wolves->at + kChest, 1, .45f);
+                    ModelEffects::Play(ModelEffects::kWolfRise, wolves->at, 1.5f, Core::kWolfRiseSec);
                     SoundEffects::Play(Cue::MarkActivate, wolves->at);
                 }
             }
@@ -773,8 +811,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             const auto valid = src && !src->mark && mark.expires > s.now && target && s.scene.Eligible(target.get());
             if (valid) {
                 const auto at = target->GetPosition();
-                ModelEffects::Hold(Owner::Retinue, ID{ 1 } << 63, ModelEffects::kMarkSigil,
-                    at + Point{ 0, 0, ModelEffects::ChestHeight(*target) + 62 }, target->GetScale());
+                SkillCues::Mark(SkillCues::Sign::Prey, *target, 1.3f);
                 // Count the victim's enemies, not its allies. Include player-owned
                 // bodies within presence and Skyrim allies under the same rule.
                 const auto radius = Presence(stats);
@@ -785,6 +822,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                     for (const auto& handle : lists->highActorHandles) {
                         const auto a = handle.get();
                         if (a && !a->IsPlayerRef() && !a->IsDead() && a->Is3DLoaded() && !a->IsDeleted() &&
+                            !TotemWorld::IsCompanion(a.get()) &&  // already counted as one of the bodies above
                             FieldScene::World(a.get()) == s.scene.world && a->GetPosition().GetDistance(at) <= radius &&
                             SkillExecution::IsAllyOfPlayer(Player::GetSingleton(), a.get())) ++count;
                     }
@@ -926,7 +964,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             return {};
         }
 
-        void Landing(Session& s, const Stats& live)
+        void Landing(Session& s)
         {
             if (!s.jump) return;
             const auto action = *s.jump;
@@ -938,7 +976,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                 const auto t = static_cast<float>((s.now - action.start) / (action.land - action.start));
                 auto at = from + (action.to - from) * t;
                 at.z += 4 * t * (1 - t) * 85;
-                ModelEffects::Hold(Owner::Retinue, ID{ 1 } << 61, ModelEffects::kPounceWolf, at, 1.25f,
+                ModelEffects::Hold(Owner::Retinue, ID{ 1 } << 61, ModelEffects::kPounceSpirit, at, 1.25f,
                     -std::atan2(action.facing.x, action.facing.y));
                 s.jump = action;
                 return;
@@ -1002,7 +1040,10 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                 body.facing = forward;
                 body.next += own.leapDelay + own.attack.seconds;
                 body.leapReady += own.leapCooldown;
-                Area(s, live, body, center, own.leapRadius, R::CompanionHit::Leap);
+                body.strike = 0;
+                // Act deals the leap's damage where and when the wolf comes down.
+                body.land = s.now + kWolfLeapSec;
+                CompanionActors::Leap(body.id, kWolfLeapSec);
             }
         }
 
@@ -1032,7 +1073,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             double nearest = kSearch;
             for (const auto& handle : lists->highActorHandles) {
                 const auto a = handle.get();
-                if (!a || !a->IsDead() || a->IsDeleted() || a->IsDisabled() || !a->Is3DLoaded() ||
+                if (!a || !a->IsDead() || a->IsDeleted() || a->IsDisabled() || !a->Is3DLoaded() || TotemWorld::IsTotem(a.get()) ||
                     FieldScene::World(a.get()) != s.scene.world || !a->HasKeywordString("ActorTypeUndead") ||
                     std::ranges::find(s.usedCorpses, handle) != s.usedCorpses.end()) continue;
                 const auto* race = a->GetRace();
@@ -1228,7 +1269,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
         dt = std::exchange(s->sinceThink, 0.0);
         Sync(*s, stats);
         s->now += dt;
-        Landing(*s, stats);
+        Landing(*s);
         Aftershocks(*s);
         if (!Current(*s)) return;
         const auto player = Player::GetSingleton()->GetPosition();
@@ -1329,6 +1370,8 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             }
             selected->fallen = true;
             selected->corpse = false;
+            selected->strike = 0;
+            selected->bonesUntil = s->now + kSacrificedBonesSec;
             s->revivals.Lost(s->sources.at(selected->gem).skill.reviveSec, selected->gem);
             std::erase_if(s->bodies, [](const auto& b) { return b.kind == Kind::Spike; });
             Spawn(*s, src, at);
@@ -1341,7 +1384,8 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
         if (snapshot.get() != &stats) return "SkyrimPoE: 마법사의 설정이 바뀌었습니다.";
         auto* caster = Mage(*s, src.gem);
         if (!caster) return "SkyrimPoE: 마법사가 명령을 수행할 수 없습니다.";
-        if (auto* corpse = FallenMage(*s, caster->at)) {
+        auto* corpse = FallenMage(*s, caster->at);
+        if (corpse) {
             caster->commandAt = corpse->at;
             corpse->corpse = false;
         } else {
@@ -1356,6 +1400,11 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
         caster->commandSlot = src.slot;
         caster->commandDue = s->now + src.skill.storm.seconds / (1 + (spike ? spike->speedInc : 0) / 100);
         caster->next = caster->commandDue + src.skill.attack.seconds;
+        caster->strike = 0;
+        caster->facing = caster->commandAt - caster->at;
+        // The bolt grinds the bones it falls on to dust.
+        if (corpse) corpse->bonesUntil = caster->commandDue;
+        CompanionActors::Cast(caster->id, caster->commandDue - s->now);
         SoundEffects::Play(Cue::StormCharge, caster->commandAt);
         return {};
     }

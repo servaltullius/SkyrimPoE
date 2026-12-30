@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/SoundCues.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -58,6 +60,17 @@ namespace SkyrimPoE::Core
     inline constexpr float kFireCrySec = 1.3f;
     inline constexpr float kFireStreakSec = 0.45f;
     inline constexpr float kBreakerHitSec = 0.9f;
+    inline constexpr float kEvisOpenSec = 0.7f;
+    inline constexpr float kEvisFinishSec = 1.3f;
+    inline constexpr float kBloodTrailSec = 0.6f;
+    inline constexpr float kSpendSec = 0.7f;
+    inline constexpr float kGloryReadySec = 1.5f;
+    inline constexpr float kShadowSlashSec = 0.75f;
+    inline constexpr float kEchoSlashSec = 0.9f;
+    inline constexpr float kAvatarRiseSec = 1.5f;
+    inline constexpr float kWhisperLinkSec = 0.5f;
+    inline constexpr float kFrostNockSec = 0.8f;
+    inline constexpr float kWolfRiseSec = 1.0f;
 
     // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
     // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.
@@ -96,18 +109,34 @@ namespace SkyrimPoE::Core
     [[nodiscard]] inline float MarkBurstScale(float hungAbove) noexcept { return std::clamp(hungAbove / kMarkFall, 0.6f, 2.4f); }
 
     // 켤 때의 색과 소리. 순서는 SoundCue의 Aura*, 런타임의 모델 목록과 같다.
-    enum class AuraTint : std::uint8_t { Silver, Blue, Cold, Fire, Lightning, Green, Plague, Gold, Elemental, Count };
+    enum class AuraTint : std::uint8_t { Silver, Blue, Cold, Fire, Lightning, Green, Plague, Gold, Elemental, Blood, Count };
+
+    // 핏빛은 제 켜는 소리가 없다. 피가 터지는 소리를 함께 쓴다.
+    [[nodiscard]] constexpr SoundCue AuraCue(AuraTint tint) noexcept
+    {
+        return tint == AuraTint::Blood ? SoundCue::BloodBurst
+            : static_cast<SoundCue>(static_cast<std::size_t>(SoundCue::AuraSilver) + static_cast<std::size_t>(tint));
+    }
 
     [[nodiscard]] constexpr std::optional<AuraTint> AuraTintOf(std::string_view gemId) noexcept
     {
-        constexpr std::array<std::pair<std::string_view, AuraTint>, 13> kTints{ {
+        constexpr std::array kTints = std::to_array<std::pair<std::string_view, AuraTint>>({
             { "gem.IronWard", AuraTint::Silver }, { "gem.ChargeRegulation", AuraTint::Silver },
             { "gem.Archmage", AuraTint::Blue }, { "gem.CastOnCriticalStrike", AuraTint::Blue },
             { "gem.ArcticArmour", AuraTint::Cold }, { "gem.HeraldOfIce", AuraTint::Cold },
             { "gem.HeraldOfAsh", AuraTint::Fire }, { "gem.HeraldOfThunder", AuraTint::Lightning },
             { "gem.CombatFrenzy", AuraTint::Green }, { "gem.HeraldOfPlague", AuraTint::Plague },
             { "gem.TimeOfNeed", AuraTint::Gold }, { "gem.WarBanner", AuraTint::Gold }, { "gem.CastOnElementalAilment", AuraTint::Elemental },
-        } };
+            { "gem.WindDancer", AuraTint::Green }, { "gem.ProjectedMirage", AuraTint::Green },
+            { "gem.GhostDance", AuraTint::Blue }, { "gem.ManaRemnants", AuraTint::Blue }, { "gem.Convalescence", AuraTint::Blue },
+            { "gem.SiphonElements", AuraTint::Elemental }, { "gem.ElementalConflux", AuraTint::Elemental },
+            { "gem.RavenousSwarm", AuraTint::Plague }, { "gem.Blasphemy", AuraTint::Plague }, { "gem.WitheringPresence", AuraTint::Plague },
+            { "gem.ScavengedPlating", AuraTint::Silver }, { "gem.OverwhelmingPresence", AuraTint::Gold },
+            { "gem.DefianceBanner", AuraTint::Gold }, { "gem.DreadBanner", AuraTint::Plague },
+            { "gem.MagmaBarrier", AuraTint::Fire }, { "gem.SkeletalStormMage", AuraTint::Lightning },
+            { "gem.HeraldOfBlood", AuraTint::Blood }, { "gem.Berserk", AuraTint::Blood }, { "gem.EternalRage", AuraTint::Blood },
+            { "gem.GrimBargain", AuraTint::Blood },
+        });
         for (const auto& [id, tint] : kTints) {
             if (id == gemId) return tint;
         }

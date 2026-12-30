@@ -67,6 +67,7 @@
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/TotemWorld.h"
@@ -10821,7 +10822,7 @@ namespace SkyrimPoE::Runtime
                     }
                     LogInfo(std::format("dev10: 1.0-dev buildId={}, slot={}.", pack->buildId, g_newGame.outSlot));
                 }
-                if (g_cfg.showcase && g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) {
+                if (g_cfg.showcase && g_cfg.UsesGemScenes()) {
                     const auto files = ObserveSaveFiles(fs::path{ g_newGame.outSlot });
                     if (!files || files->essBefore || files->cosaveBefore) {
                         fail("젬 장면은 저장과 불러오기를 확인하므로 비어 있는 시험 슬롯(.ess와 .skse 모두 없음)이 필요합니다.");

@@ -81,6 +81,22 @@
   {"id": "curse_weakness", "range": 3000, "pitchPct": 3},
   {"id": "curse_despair", "range": 3000, "pitchPct": 3},
   {"id": "wind_dance", "range": 3000, "slider": "effects", "pitchPct": 4},
-  {"id": "ghost_dance", "range": 2000, "pitchPct": 3}
+  {"id": "ghost_dance", "range": 2000, "pitchPct": 3},
+  {"id": "evis_open", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "evis_finish", "range": 6000, "slider": "effects", "pitchPct": 4},
+  {"id": "charge_spend", "range": 2000, "pitchPct": 5},
+  {"id": "infuse_spend", "range": 2000, "pitchPct": 4},
+  {"id": "glory_ready", "range": 2000, "slider": "effects"},
+  {"id": "parry_open", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "shadow_strike", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "echo_strike", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "armour_break", "range": 6000, "slider": "effects", "pitchPct": 4},
+  {"id": "vine_bind", "range": 3000, "pitchPct": 4},
+  {"id": "infernal_cry", "range": 6000, "pitchPct": 2},
+  {"id": "comet_fall", "range": 6000, "pitchPct": 2},
+  {"id": "collect_mana", "range": 1800, "pitchPct": 5},
+  {"id": "mana_tempest", "range": 6000, "pitchPct": 2},
+  {"id": "avatar_rise", "range": 6000, "pitchPct": 2},
+  {"id": "blade_burst", "range": 3000, "slider": "effects", "pitchPct": 4}
  ]
 }

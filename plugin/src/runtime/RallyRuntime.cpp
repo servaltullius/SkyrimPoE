@@ -17,6 +17,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/WarcryRuntime.h"
 
@@ -348,9 +349,12 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             }
         }
         CrushRuntime::OnWarcry(skill.cry.radius);
-        ModelEffects::Play(skill.Ancestral() ? ModelEffects::kFireCry : ModelEffects::kIntimidate, at,
-            static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius, skill.Ancestral() ? Core::kFireCrySec : Core::kIntimidateSec);
-        SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::Intimidate, at);
+        const auto wide = static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius;
+        if (skill.Ancestral()) {
+            ModelEffects::PlayOnPlayer(ModelEffects::kAvatarRise, 0.0f, Player::GetSingleton()->GetScale(), Core::kAvatarRiseSec);
+            ModelEffects::Play(ModelEffects::kShockRing, at, wide, Core::kShockRingSec);
+        } else ModelEffects::Play(ModelEffects::kIntimidate, at, wide, Core::kIntimidateSec);
+        SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::AvatarRise : Core::SoundCue::Intimidate, at);
         return {};
     }
 
@@ -415,6 +419,7 @@ namespace SkyrimPoE::Runtime::RallyRuntime
         const auto at = player->GetPosition();
         const auto* state = player->AsActorState();
         const bool grounded = state && !state->IsSwimming() && !player->IsOnMount() && !player->IsInMidair();
+        if (AncestralActive(scene->generation)) SkillCues::Wear(SkillCues::Body::Avatar, ModelEffects::kAvatarFlame);
         std::vector<Pulse> batch;
         std::vector<Meteor> meteors;
         Serial end{};

@@ -48,6 +48,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
         "SkyrimPoE\\vfx\\aura_silver.nif", "SkyrimPoE\\vfx\\aura_blue.nif", "SkyrimPoE\\vfx\\aura_cold.nif",
         "SkyrimPoE\\vfx\\aura_fire.nif", "SkyrimPoE\\vfx\\aura_lightning.nif", "SkyrimPoE\\vfx\\aura_green.nif",
         "SkyrimPoE\\vfx\\aura_plague.nif", "SkyrimPoE\\vfx\\aura_gold.nif", "SkyrimPoE\\vfx\\aura_elemental.nif",
+        "SkyrimPoE\\vfx\\aura_blood.nif",
     };
     inline constexpr const char* kMetaFlash = "SkyrimPoE\\vfx\\meta_flash.nif";        // 저절로 나가는 주문. 가슴
     inline constexpr const char* kIronShards = "SkyrimPoE\\vfx\\iron_shards.nif";      // 몸을 도는 강철 파편. 반복. 발밑
@@ -85,6 +86,8 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kRavenousSwarm = "SkyrimPoE\\vfx\\ravenous_swarm.nif";  // 무리 중심. 지면 +55
     inline constexpr const char* kSkeletalStormMage = "SkyrimPoE\\vfx\\skeletal_storm_mage.nif";
     inline constexpr const char* kPounceWolf = "SkyrimPoE\\vfx\\pounce_wolf.nif";
+    inline constexpr const char* kPounceSpirit = "SkyrimPoE\\vfx\\pounce_spirit.nif";  // 급습하는 플레이어를 앞서 뛰는 늑대의 혼. 반복. 발밑, +Y가 앞
+    inline constexpr const char* kWolfRise = "SkyrimPoE\\vfx\\wolf_rise.nif";  // 늑대가 나타나는 자리. 발밑
     inline constexpr const char* kPainOfferingSpike = "SkyrimPoE\\vfx\\pain_offering_spike.nif";
     inline constexpr const char* kOfferingSpike = "SkyrimPoE\\vfx\\offering_spike.nif";  // 서 있는 말뚝. 반복. 발밑
     inline constexpr const char* kOfferingBreak = "SkyrimPoE\\vfx\\offering_break.nif";  // 말뚝이 부서질 때. 발밑
@@ -167,6 +170,46 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kSnipeDraw = "SkyrimPoE\\vfx\\snipe_draw.nif";  // 저격을 당기는 동안 도는 바람. 반복. 가슴
     inline constexpr const char* kBreakerHit = "SkyrimPoE\\vfx\\breaker_hit.nif";  // 방어구 파괴자가 때린 몸. 가슴, +Y가 때린 쪽
 
+    // 조건이 맞을 때만 나는 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
+    inline constexpr const char* kEvisOpen = "SkyrimPoE\\vfx\\evis_open.nif";  // 내장 적출의 첫 타격. 가슴, +Y가 적
+    inline constexpr const char* kEvisFinish = "SkyrimPoE\\vfx\\evis_finish.nif";  // 내장 적출의 연타로 죽은 적. 가슴
+    inline constexpr const char* kBloodTrail = "SkyrimPoE\\vfx\\blood_trail.nif";  // 연타 사이에 적에게서 적으로 옮겨 간 자취. +Y로 200
+    inline constexpr const char* kSpend[] = {  // 충전과 주입을 써 버린 순간. 플레이어의 가슴. SkillCues::Spent 순서
+        "SkyrimPoE\\vfx\\spend_frenzy.nif", "SkyrimPoE\\vfx\\spend_endurance.nif", "SkyrimPoE\\vfx\\spend_power.nif",
+        "SkyrimPoE\\vfx\\spend_fire.nif", "SkyrimPoE\\vfx\\spend_cold.nif", "SkyrimPoE\\vfx\\spend_lightning.nif",
+    };
+    inline constexpr const char* kGloryReady = "SkyrimPoE\\vfx\\glory_ready.nif";  // 영광이 가득 찼을 때. 발밑
+    inline constexpr const char* kSignParry = "SkyrimPoE\\vfx\\sign_parry.nif";  // 머리 위 표식. 반복. 흘려보낸 적, 반격할 수 있다
+    inline constexpr const char* kSignCull = "SkyrimPoE\\vfx\\sign_cull.nif";  // 처형할 수 있는 적
+    inline constexpr const char* kSignSense = "SkyrimPoE\\vfx\\sign_sense.nif";  // 숨은 플레이어를 알아채는 적
+    inline constexpr const char* kSignGrasp = "SkyrimPoE\\vfx\\sign_grasp.nif";  // 어둠의 장악에 걸린 적
+    inline constexpr const char* kSignPrey = "SkyrimPoE\\vfx\\sign_prey.nif";  // 급습의 표적
+    inline constexpr const char* kShadowSlash = "SkyrimPoE\\vfx\\shadow_slash.nif";  // 숨었다가 벤 단검. 허리, +Y가 앞. 반경에 맞춘다
+    inline constexpr const char* kEchoSlash = "SkyrimPoE\\vfx\\echo_slash.nif";  // 메아리치는 타격. 허리, +Y가 앞. 반경에 맞춘다
+    inline constexpr const char* kArcSurge[] = {  // 번개 주입을 쓴 연쇄 번개. +Y로 200
+        "SkyrimPoE\\vfx\\arc_surge_a.nif", "SkyrimPoE\\vfx\\arc_surge_b.nif",
+    };
+    inline constexpr const char* kRemnantMana = "SkyrimPoE\\vfx\\remnant_mana.nif";  // 마나 잔류물. 반복
+    inline constexpr const char* kRemnantNight = "SkyrimPoE\\vfx\\remnant_night.nif";  // 밤의 칼날이 남긴 잔류물. 반복
+    inline constexpr const char* kScrapPlates = "SkyrimPoE\\vfx\\scrap_plates.nif";  // 주운 판금이 몸을 돈다. 반복. 발밑
+    inline constexpr const char* kRageAura = "SkyrimPoE\\vfx\\rage_aura.nif";  // 격노가 쌓인 몸, 고통의 공물이 키우는 소환수. 반복. 발밑
+    inline constexpr const char* kAvatarFlame = "SkyrimPoE\\vfx\\avatar_flame.nif";  // 선대의 화신이 깃든 몸. 반복. 발밑
+    inline constexpr const char* kAvatarRise = "SkyrimPoE\\vfx\\avatar_rise.nif";  // 화신이 깃드는 순간. 발밑
+    inline constexpr const char* kEmberCoat = "SkyrimPoE\\vfx\\ember_coat.nif";  // 지옥불이 묻은 몸. 반복. 발밑
+    inline constexpr const char* kDrenched = "SkyrimPoE\\vfx\\drenched.nif";  // 젖은 적. 반복. 발밑
+    inline constexpr const char* kVineOver = "SkyrimPoE\\vfx\\vine_over.nif";  // 젖은 땅에서 더 자란 덩굴 한 토막. 반복. +Y로 100
+    inline constexpr const char* kWindStage = "SkyrimPoE\\vfx\\wind_stage.nif";  // 바람의 무희 한 단계. 반복. 고리의 한가운데
+    inline constexpr const char* kGhostStage = "SkyrimPoE\\vfx\\ghost_stage.nif";  // 혼의 춤에 모인 혼 하나. 반복. 도는 원의 한가운데
+    inline constexpr const char* kLivingBomb = "SkyrimPoE\\vfx\\living_bomb.nif";  // 몸에 붙은 살아있는 폭탄. 반복. 가슴
+    inline constexpr const char* kMirageArcher = "SkyrimPoE\\vfx\\mirage_archer.nif";  // 신기루 궁수. 반복. 발밑, +Y가 겨누는 쪽
+    inline constexpr const char* kOilPool = "SkyrimPoE\\vfx\\oil_pool.nif";  // 기름 웅덩이. 반복. 바닥. 반경에 맞춘다
+    inline constexpr const char* kOilCoat = "SkyrimPoE\\vfx\\oil_coat.nif";  // 기름이 묻은 적. 반복. 발밑
+    inline constexpr const char* kWhisperLink = "SkyrimPoE\\vfx\\whisper_link.nif";  // 저주받은 자의 속삭임에 묶인 두 몸. +Y로 200
+    inline constexpr const char* kStanceRing = "SkyrimPoE\\vfx\\stance_ring.nif";  // 강철 준비 태세. 반복. 발밑
+    inline constexpr const char* kStanceRingBlood = "SkyrimPoE\\vfx\\stance_ring_blood.nif";  // 피를 본 뒤의 준비 태세
+    inline constexpr const char* kVortexBlade = "SkyrimPoE\\vfx\\vortex_blade.nif";  // 칼날 소용돌이에서 뽑아낸 칼날 하나. 반복. 칼의 한가운데, +Y가 나아가는 쪽
+    inline constexpr const char* kFrostNock = "SkyrimPoE\\vfx\\frost_nock.nif";  // 얼음촉을 메기는 순간. 가슴, +Y가 앞
+
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
@@ -182,7 +225,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Rally, Snipe, Retinue, ManaRemnant };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Rally, Snipe, Retinue, ManaRemnant, Sign, Status };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.

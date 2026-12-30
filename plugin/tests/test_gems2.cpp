@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -518,6 +519,12 @@ POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
     std::istringstream gems("only=showcase\nscenes=gems\nout_save=showcase_probe\nquit=true\n");
     const auto parsed = ParseMarker(gems);
     POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
+    POE_CHECK(parsed->UsesGemScenes());
+    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions } }) {
+        std::istringstream part(std::format("only=showcase\nscenes={}\nout_save=showcase_probe\nquit=true\n", name));
+        const auto only = ParseMarker(part);
+        POE_CHECK(only && only->showcaseScenes == scenes && only->UsesGemScenes());
+    }
     std::istringstream coc("only=showcase\nscenes=coc\nout_save=showcase_probe\nquit=true\n");
     const auto measured = ParseMarker(coc);
     POE_CHECK(measured && measured->showcaseScenes == ShowcaseScenes::Coc);

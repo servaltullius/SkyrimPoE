@@ -147,6 +147,9 @@ bool WearShowcaseBody(RE::PlayerCharacter* p, std::string_view baseId, std::opti
     return WearShowcaseGear(p, Core::EquipSlot::Body, kItemsHeavyCuirassIds, baseId, value);
 }
 
+// 시험 세이브의 플레이어는 몸통에 입은 것이 없다. 장비가 주제가 아닌 시연에서는 요구 능력치가 없는 갑옷을 입혀 둔다.
+void DressShowcase(RE::PlayerCharacter* p) { (void)WearShowcaseBody(p, "base.Rusted_Cuirass"); }
+
 // 시험 대상 장비의 능력치 요구를 다른 칸의 힘·민첩·지능 접미로 채운다. 명중률은 민첩이 높으면 상한에 닿으므로 뺄 수 있다.
 void WearShowcaseAttributes(RE::PlayerCharacter* p, bool dexterity = true)
 {

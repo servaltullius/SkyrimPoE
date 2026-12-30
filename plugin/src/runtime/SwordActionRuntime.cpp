@@ -27,6 +27,7 @@
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCues.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
 
@@ -614,13 +615,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             // The original conversion, random element and crit roll are fixed.
             // Re-evaluate even the same victim: the previous hit may have taken
             // them below the opening threshold or applied an ailment.
+            bool shown = false;
             for (unsigned i = 0; i < event.count && Valid(plan); ++i) {
                 const auto index = event.ancestralPrimary
                     ? Sword::AncestralEchoes::TargetIndex(i, primary, candidates.size())
                     : (i + 1) % candidates.size();
                 auto* target = candidates[index].get();
                 if (!plan.scene.Eligible(target)) continue;
-                const auto center = target->GetPosition() + kChest;
                 const auto life = PassiveRuntime::TargetLife(target, basis.conditions.NeedsOpening(basis.critical.openingPct));
                 auto damage = basis.beforeTarget;
                 Core::DamagePacket ailments;
@@ -661,7 +662,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     AilmentRuntime::HitKind::Attack, source.igniteChancePct, stats.starforgeShock, 0, 0, 0,
                     false, 0, mods, pen, true, life, generation, source.stats);
                 RallyRuntime::OnMeleeHit(target, source.warcry, true);
-                ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, center, 0.9f, 0.2f, event.direction);
+                // 메아리마다 다른 기울기로, 맞은 적까지 닿게 벤다. 소리는 한 묶음에 하나다.
+                const auto reach = to - from;
+                const float flat = std::max(1.0f, std::hypot(reach.x, reach.y));
+                const float tilt = i % 2 ? -0.45f : 0.35f;
+                ModelEffects::Play(ModelEffects::kEchoSlash, from + Point{ 0, 0, 66 }, std::clamp(flat / 100.0f, 0.9f, 1.8f),
+                    Core::kEchoSlashSec, reach,
+                    { reach.y / flat * std::sin(tilt), -reach.x / flat * std::sin(tilt), std::cos(tilt) });
+                if (!std::exchange(shown, true)) SoundEffects::Play(Core::SoundCue::EchoStrike, to);
                 QueueBladeEffects(target, amount * Core::PhysicalDamageFraction(damage), true);
             }
         }
@@ -698,13 +706,21 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 const bool cull = Cullable(actor, rarity, unique);
                 const auto id = actor->GetFormID();
                 if (!Hit(plan, actor, Part::Main, data.attack).hit) continue;
-                if (cull && !actor->IsDead()) SkillExecution::LoseLinkedLife(actor, Health(actor));
+                if (cull) {
+                    if (!actor->IsDead()) SkillExecution::LoseLinkedLife(actor, Health(actor));
+                    ModelEffects::Play(ModelEffects::kEvisFinish, actor->GetPosition() + kChest, 1.1f, Core::kEvisFinishSec);
+                    SoundEffects::Play(Core::SoundCue::EvisFinish, actor->GetPosition());
+                }
                 if (!actor->IsDead()) {
                     auto it = g_state.blades.find(id);
                     if (it != g_state.blades.end() && it->second.actor == actor->GetHandle()) {
                         const double stored = it->second.stack.Release(data.windMorePct);
                         g_state.blades.erase(it);
                         ActivateBlades(actor, stored);
+                        if (stored > 0) {
+                            ModelEffects::Play(ModelEffects::kWindDance, actor->GetPosition(), 0.6f, Core::kWindDanceSec);
+                            SoundEffects::Play(Core::SoundCue::BladeBurst, actor->GetPosition());
+                        }
                     }
                 }
                 if (actor->IsDead() || Health(actor) <= 0) {
@@ -716,6 +732,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     const auto loss = Sword::DashLoss::From(data, consumed, actor->GetActorValueMax(RE::ActorValue::kHealth));
                     if (loss.amount > 0) g_state.losses.push_back({ actor->GetHandle(), loss, plan.snapshot,
                         Sword::DashCharges(data, rarity, unique) });
+                    // 쌓인 출혈을 삼켰다
+                    if (consumed > 0) {
+                        ModelEffects::Play(ModelEffects::kHeraldBlood, actor->GetPosition(), 0.55f, Core::kHeraldBloodSec);
+                        SoundEffects::Play(Core::SoundCue::BloodBurst, actor->GetPosition());
+                    }
                 }
             }
         }
@@ -1181,8 +1202,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             buff.plan = plan;
             buff.effect.Activate(data, charges);
             if (kind == Action::Winds) g_state.stance.reset();
-            ModelEffects::Play(ModelEffects::kTailwind, at, 1.1f, 0.6f, direction);
-            SoundEffects::Play(Core::SoundCue::Tailwind, at);
+            if (kind == Action::Winds) {
+                ModelEffects::Play(ModelEffects::kTailwind, at, 1.1f, Core::kTailwindSec, direction);
+                SoundEffects::Play(Core::SoundCue::Tailwind, at);
+            } else {
+                ModelEffects::PlayOnPlayer(ModelEffects::kEchoSlash, 66.0f, 0.9f, Core::kEchoSlashSec, direction);
+                SoundEffects::Play(Core::SoundCue::EchoStrike, at);
+            }
             return {};
         }
         if (!(stats.grantedAttackBase.TotalAverage() > 0))
@@ -1269,10 +1295,10 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (s.stanceSwing != g_nextSwing.load() || !Valid(*s.stance) ||
                 (s.stanceGrace <= 0 && !player->IsBlocking())) s.stance.reset();
             else if (player->IsBlocking()) {
-                const auto model = s.sand ? ModelEffects::kCycloneWind : ModelEffects::kCycloneSteel.lowEnding;
-                ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0x5354414E, model, player->GetPosition(), 0.72f);
-                if (s.blood) ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0x424C4F44,
-                    ModelEffects::kOfferingAura, player->GetPosition(), 0.64f);
+                using SkillCues::Body;
+                if (s.sand) SkillCues::Wear(Body::Stance, ModelEffects::kSandDisc, 0.0f, 0.7f);
+                else if (!s.blood) SkillCues::Wear(Body::Stance, ModelEffects::kStanceRing);
+                if (s.blood) SkillCues::Wear(Body::StanceBlood, ModelEffects::kStanceRingBlood);
             }
         }
         if (s.shock.effect.stacks) {
@@ -1360,8 +1386,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 for (const auto& actor : scene->Collect(player->GetPosition(), range)) {
                     if (Cullable(actor.get(), Rarity(actor.get()), SkillExecution::IsBossOrDragon(actor.get())) &&
                         Visible(player->GetPosition() + kChest, ProjectileGeometry::ActorAimCenter(actor.get())))
-                        ModelEffects::Play(ModelEffects::kMarkSigil, actor->GetPosition() + Point{ 0, 0, actor->GetHeight() },
-                            0.55f, 0.28f);
+                        SkillCues::Mark(SkillCues::Sign::Cull, *actor);
                 }
                 break;
             }

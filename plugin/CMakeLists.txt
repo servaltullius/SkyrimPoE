@@ -212,6 +212,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/SaveLoad.cpp
         src/runtime/TotemRuntime.cpp
         src/runtime/TotemWorld.cpp
+        src/runtime/CompanionActors.cpp
         src/runtime/MigrationRuntime.cpp
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
@@ -253,6 +254,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/CameraShake.cpp
         src/runtime/HeadTracking.cpp
         src/runtime/SoundEffects.cpp
+        src/runtime/SkillCues.cpp
         src/runtime/BreachRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneClip.cpp

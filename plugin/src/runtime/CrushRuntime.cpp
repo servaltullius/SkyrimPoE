@@ -22,6 +22,7 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/ProjectileRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/RallyRuntime.h"
 #include "runtime/SpiritRuntime.h"
@@ -145,6 +146,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             Point sprayAt{}, sprayFacing{};
             double nextPulse{}, raiseBy{};
             bool blocking{};
+            bool lavaFull{};  // 마그마가 다 찬 순간을 한 번만 알린다
         };
         std::atomic<std::shared_ptr<Session>> g_session;
 
@@ -420,7 +422,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     Core::PhysicalDamageFraction(damage), &damage, pen, &stats, react, &dealt,
                     SkillExecution::Origin::SecondaryAttack, std::nullopt, &physical) ||
                 generation != CombatHooks::CombatGeneration() || g_session.load().get() != &s) return false;
-            if (data.kind == Kind::Sunder) breaks.TrySunder(id, generation, 100, 0, c.duration);
+            const bool sundered = data.kind == Kind::Sunder && breaks.TrySunder(id, generation, 100, 0, c.duration);
+            if (payoff || sundered) SkillCues::Shatter(*target);
             if (!shield) RallyRuntime::OnMeleeHit(target, c.bonus, data.kind == Kind::ArmourBreaker);
             Core::SkillAilmentModifiers mods;
             mods.hand = hand;
@@ -519,9 +522,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 const auto facing = Facing(player);
                 const float side = i ? 34.0f : -34.0f;
                 const auto from = origin + Point{ facing.y * side, -facing.x * side, 0 };
-                const auto& trail = c.ancestor.avatarFire ? ModelEffects::kCycloneFire : ModelEffects::kCycloneSteel;
-                ModelEffects::Play(trail.lowEnding, Clear(player, origin + kChest, from + kChest) ? from : origin,
-                    static_cast<float>(c.contact.reach * kScale / ModelEffects::kModelRadius), 0.35f, facing);
+                const auto spirit = (Clear(player, origin + kChest, from + kChest) ? from : origin) + Point{ 0, 0, 66 };
+                ModelEffects::Play(ModelEffects::kEchoSlash, spirit,
+                    static_cast<float>(c.contact.reach * kScale / ModelEffects::kModelRadius), Core::kEchoSlashSec, facing);
+                if (!i) SoundEffects::Play(Cue::EchoStrike, origin);
                 constexpr auto factor = Crush::Ancestral::kEchoDamage;
                 (void)Hit(s, c, actor, impact, hand, factor);
                 for (const auto& handle : touched)
@@ -600,7 +604,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         {
             const auto& c = *hammer.source;
             const auto& data = c.data;
+            // 함성이 박힌 망치를 부쉈다. 쇳조각과 땅이 함께 터지고 불길이 나선으로 번진다.
+            BreakGround(hammer.at, c.Radius());
             Flame(hammer.at, c.Radius());
+            SoundEffects::Play(Cue::ArmourBreak, hammer.at);
             SoundEffects::Play(Cue::CastFire, hammer.at);
             Crush::Wave wave;
             for (unsigned i = 0; i < data.count; ++i) {
@@ -798,6 +805,12 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 static_cast<float>(radius / ModelEffects::kModelRadius), Core::kLeapLandSec);
             else BreakGround(center, radius);
             SoundEffects::Play(fiery ? Cue::CastFire : leap ? Cue::LeapLand : Cue::IronNovaStrong, center);
+            // 선대의 힘이 실린 강타. 혼이 같은 자리를 함께 내리친다.
+            if (c.ancestor.boosted) {
+                ModelEffects::Play(ModelEffects::kEchoSlash, center + Point{ 0, 0, 50 },
+                    static_cast<float>(radius / ModelEffects::kModelRadius), Core::kEchoSlashSec, Facing(Player::GetSingleton()));
+                SoundEffects::Play(Cue::EchoStrike, center);
+            }
             bool notified = false;
             Area(s, c, center, radius, [&](Actor* actor) {
                 if (Strike(s, c, actor, center, Effect::Attack, 1) && !notified) {
@@ -960,7 +973,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 return;
             }
             s.lava.Advance(m->Gem(), m->hands.shield, dt, m->data.shield.Interval(m->speed));
-            if (s.lava.fraction >= 1) {
+            const bool full = s.lava.fraction >= 1;
+            if (full && !std::exchange(s.lavaFull, full)) SoundEffects::Play(Cue::RemnantFire, Player::GetSingleton()->GetPosition());
+            s.lavaFull = full;
+            if (full) {
                 const auto at = Player::GetSingleton()->GetPosition() + kChest + Facing(Player::GetSingleton()) * 32;
                 ModelEffects::Hold(Owner::Crush, 0, ModelEffects::kRemnantFire, at, 0.35f);
             }
@@ -1217,6 +1233,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 if (s->hammer.Finish(s->now, true, false) != Crush::HammerEnd::Recall)
                     return "SkyrimPoE: 회수할 망치가 없습니다.";
                 ModelEffects::Drop(Owner::Crush, s->lodged.visual);
+                ModelEffects::Play(ModelEffects::kSnapFire, s->lodged.at, 0.7f, 0.45f);
+                SoundEffects::Play(Cue::CollectFire, s->lodged.at);
                 s->lodged = {};
             }
             s->flying = c->Gem();

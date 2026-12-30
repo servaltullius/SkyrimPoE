@@ -24,6 +24,7 @@
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/CameraShake.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/CompanionActors.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/DeathListener.h"
@@ -66,6 +67,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCues.h"
 #include "runtime/HitReaction.h"
 #include "runtime/TotemWorld.h"
 #include "runtime/TotemRuntime.h"
@@ -299,8 +301,10 @@ namespace
             Turrets::BindForms(data);
             check(RE::SpellItem::FORMTYPE, Turrets::kPowerEditor, Turrets::kPower);
             if (!Turrets::Power()) observations.back().typeMatches = false;
-            check(RE::TESNPC::FORMTYPE, Turrets::kBaseEditor, Turrets::kBase);
-            if (!Turrets::Base()) observations.back().typeMatches = false;
+            for (std::size_t body = 0; body < Turrets::kBodies.size(); ++body) {
+                check(RE::TESNPC::FORMTYPE, Turrets::kBodies[body].editor, Turrets::kBodies[body].form);
+                if (!Turrets::Base(static_cast<Turrets::Shape>(body))) observations.back().typeMatches = false;
+            }
             for (std::size_t cue = 0; cue < Core::kSoundCueCount; ++cue)
                 check(RE::BGSSoundDescriptorForm::FORMTYPE, Core::kSoundCueRules[cue].id, kSoundCueBase + static_cast<RE::FormID>(cue));
         }
@@ -557,6 +561,8 @@ namespace
             Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
             Runtime::SkillMotion::Reset();
+            Runtime::CompanionActors::Reset();
+            Runtime::SkillCues::Reset();
             Runtime::SoundEffects::Reset();
         });
 
@@ -618,6 +624,7 @@ namespace
                 Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
                 Runtime::SkillMotion::Reset();
+                Runtime::SkillCues::Reset();
             }
             if (!paused) Runtime::SkillMotion::Update(dt);
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
@@ -625,6 +632,8 @@ namespace
             // Previously reserved damage and bow costs have priority over a new placement.
             if (!Runtime::MapDeviceRuntime::IsUninstallCleanupArmed())
                 Runtime::TotemRuntime::Tick(RE::PlayerCharacter::GetSingleton(), g_statEngine, dt, paused);
+            Runtime::CompanionActors::Update(dt, paused);
+            Runtime::SkillCues::Update(dt, paused);
             Runtime::SoundEffects::Update(dt, paused);
             Runtime::ModelEffects::Update();
             Runtime::GridProvider::Tick();

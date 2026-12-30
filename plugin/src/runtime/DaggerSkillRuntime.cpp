@@ -26,6 +26,7 @@
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SpiritRuntime.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
@@ -677,6 +678,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             packet.byType[static_cast<std::size_t>(Type::Chaos)] = { chaos, chaos };
             const auto radius = 1.5f * kMetre;
             Fx::Play(burst.poisoned ? Fx::kPlagueSplash : Fx::kMarkBurst, burst.point, radius / Fx::kModelRadius, 0.4f);
+            SoundEffects::Play(burst.poisoned ? Core::SoundCue::PoisonBurst : Core::SoundCue::ShadowStrike, burst.point);
             for (const auto& actor : SkillExecution::CollectHostileTargets(player, burst.point, radius)) {
                 auto* target = actor.get();
                 if (!Current(scene, player) || !Enemy(scene, player, target) ||
@@ -752,8 +754,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 const bool active = mark.until > scene.now && Equipped(mark.cast);
                 if (active && dead == losses.end() && Alive(target.get()) && Place(target.get()) == scene.place &&
                     !(ailment && ailment->Immobilised())) {
-                    Hold(0x100000000ULL + id, Fx::kMarkSigil,
-                        target->GetPosition() + Point{ 0, 0, target->GetHeight() + 20 }, 0.7f);
+                    SkillCues::Mark(SkillCues::Sign::Grasp, *target);
                     ++it;
                     continue;
                 }
@@ -773,10 +774,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     Clear(player, G::ActorAimCenter(player), drop.point + Point{ 0, 0, 48 })) {
                     Credit(scene, drop.twice ? 6 : 3);
                     PassiveRuntime::Record(Core::PassiveCondition::CollectedRemnant, scene.generation);
-                    SoundEffects::Play(Core::SoundCue::CollectCold, drop.point);
+                    SoundEffects::Play(Core::SoundCue::CollectMana, drop.point);
                     return true;
                 }
-                Hold(drop.serial, Fx::kRemnantCold, drop.point + Point{ 0, 0, 26 }, 0.8f);
+                Hold(drop.serial, Fx::kRemnantNight, drop.point + Point{ 0, 0, 26 }, 0.8f);
                 return false;
             });
         }
@@ -810,8 +811,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             for (const auto& [shade, at] : clones) {
                 if (!shade.Alive()) continue;
                 alive = true;
-                Hold(shade.serial, Fx::kIronShards, at, 0.7f);
-                Hold(0x200000000ULL + shade.serial, Fx::kMarkSigil, at + Point{ 0, 0, 114 }, 0.7f);
+                Hold(shade.serial, Fx::kSmokeCloak, at, 1.1f);
+                Hold(0x200000000ULL + shade.serial, Fx::kSignGrasp, at + Point{ 0, 0, 118 }, 0.6f);
             }
             const bool hidden = scene.hidden.load();
             if (hidden) Hold(0x300000000ULL, Fx::kSmokeCloak, player->GetPosition(), player->GetScale());
@@ -857,9 +858,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     alert, blind, sprint, true);
                 if (!(cone.progress > 0) || !Clear(player, center, G::ActorAimCenter(player))) continue;
                 detections.emplace(id, cone);
-                const auto approaching = static_cast<float>(cone.progress);
-                Hold(0x500000000ULL + id, Fx::kMarkSigil, center + (G::ActorAimCenter(player) - center) * approaching +
-                    Point{ 0, 0, 70 }, 0.35f + approaching);
+                // 들키기에 가까울수록 눈이 커진다.
+                SkillCues::Mark(SkillCues::Sign::Sense, *target, 0.7f + 0.9f * static_cast<float>(cone.progress));
                 if (detected) scene.hidden.store(false);
             }
             scene.detection.swap(detections);
@@ -909,7 +909,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             const auto sweep = [&](Point from, bool echo) {
                 if (!Valid(scene, player, cast)) return;
                 const auto modifier = echo ? D::StrikeStep::kEchoDamage : 1.0;
-                Fx::Play(Fx::kCycloneSteel.lowEnding, from, reach / Fx::kModelRadius, 0.35f, aim);
+                const Point waist{ 0, 0, 66 };
+                if (cast.ambush.hidden && !echo) Fx::Play(Fx::kShadowSlash, from + waist, reach / Fx::kModelRadius, Core::kShadowSlashSec, aim);
+                else if (echo) Fx::Play(Fx::kEchoSlash, from + waist, reach / Fx::kModelRadius, Core::kEchoSlashSec, aim);
+                else Fx::Play(Fx::kCycloneSteel.lowEnding, from, reach / Fx::kModelRadius, 0.35f, aim);
                 for (const auto& actor : SkillExecution::CollectHostileTargets(player, from, reach)) {
                     auto* target = actor.get();
                     if (!Enemy(scene, player, target)) continue;
@@ -922,7 +925,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     if (stage.both) (void)Hit(scene, player, cast, target, kind, Hand::Off, factor * modifier);
                 }
             };
-            SoundEffects::Play(Core::SoundCue::CycloneWhoosh, at);
+            SoundEffects::Play(cast.ambush.hidden ? Core::SoundCue::ShadowStrike : Core::SoundCue::CycloneWhoosh, at);
+            if (stage.spirits) SoundEffects::Play(Core::SoundCue::EchoStrike, at);
             sweep(at, false);
             // Echo the whole step, not each enemy or hand hit by the step.
             for (unsigned i = 0; i < stage.spirits && Valid(scene, player, cast); ++i) {
@@ -1008,6 +1012,11 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 const double progress = whirl ? std::min(1.0, action.time / cast.period) : 1.0;
                 const auto due = std::min(action.count, static_cast<unsigned>(std::ceil(progress * action.count)));
                 if (action.next == 0) {
+                    // 어둠이나 은신을 쓴 던지기는 칼이 늘거나 세진다. 몸에서 어둠이 터져 나온다.
+                    if (cast.spectral || cast.ambush.hidden || cast.ambush.expended > 0) {
+                        Fx::PlayOnPlayer(Fx::kShadowSlash, 66.0f, 1.0f, Core::kShadowSlashSec, action.aim);
+                        SoundEffects::Play(Core::SoundCue::ShadowStrike, player->GetPosition());
+                    }
                     if (!whirl) Fx::Play(Fx::kFragmentShot, G::ActorAimCenter(player), 1.0f, 0.3f, action.aim);
                     SoundEffects::Play(whirl ? Core::SoundCue::WhirlingDaggers : Core::SoundCue::FragmentShot, player->GetPosition());
                 }
@@ -1213,7 +1222,13 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             const auto radius = cast.Radius(cast.data.secondaryRadius);
             const auto size = cast.Radius(cast.data.radius);
             const auto end = cloud.angle + std::min(dt, 1.0) * cast.data.bladeDegreesPerSec;
-            Hold(0x400000000ULL, Fx::kIronShards, here, radius / Fx::kModelRadius);
+            // 뽑아낸 칼날을 하나씩 제자리에 그린다. 내구도가 다한 칼날은 사라져 남은 수가 보인다.
+            for (unsigned i = 0; i < cast.data.maxBlades; ++i) {
+                if (!(cloud.orbit.blades[i].durability > 0)) continue;
+                const auto angle = static_cast<float>((cloud.angle + 360.0 * i / cast.data.maxBlades) * kRad);
+                Hold(0x410000000ULL + i, Fx::kVortexBlade, here + Point{ std::sin(angle) * radius, std::cos(angle) * radius, 62 },
+                    1.0f, -angle - std::numbers::pi_v<float> / 2);
+            }
             if (cloud.channel) {
                 Hold(0x400000001ULL, Fx::kCycloneSteel.lowTurning, here, radius / Fx::kModelRadius);
                 SoundEffects::Hold(Core::SoundCue::CycloneLoop, here);

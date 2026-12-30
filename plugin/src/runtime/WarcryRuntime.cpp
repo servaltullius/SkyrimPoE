@@ -15,6 +15,7 @@
 #include "runtime/ModelEffects.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
 
 #include <cmath>
@@ -84,6 +85,37 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             bool previous = std::exchange(g_sharingLifeLoss, true);
             ~SharingLifeLoss() { g_sharingLifeLoss = previous; }
         };
+
+        // 저주받은 자의 속삭임에 묶인 적을 잇는 실. 이따금 보이고, 피해를 나눌 때는 바로 보인다. 주 갱신에서만 쓴다.
+        constexpr std::size_t kMostLinksShown = 10;
+        constexpr double kLinkEverySec = 1.2;
+        double g_linkWait{};
+
+        RE::NiPoint3 Chest(const RE::Actor& actor)
+        {
+            return actor.GetPosition() + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(actor) };
+        }
+
+        void ShowLink(const RE::NiPoint3& from, const RE::NiPoint3& to)
+        {
+            ModelEffects::PlayAlong(ModelEffects::kWhisperLink, from, to, 200.0f, Core::kWhisperLinkSec, 0.0f);
+        }
+
+        void ShowState(const std::vector<RE::ActorHandle>& marked, const std::vector<RE::ActorHandle>& linked, bool infernal, double dt)
+        {
+            if (infernal) SkillCues::Wear(SkillCues::Body::Infernal, ModelEffects::kEmberCoat);
+            for (const auto& handle : marked)
+                if (const auto actor = handle.get(); actor && !actor->IsDead()) SkillCues::Cover(SkillCues::Coat::Ember, *actor);
+            if ((g_linkWait -= dt) > 0) return;
+            g_linkWait = kLinkEverySec;
+            RE::NiPointer<RE::Actor> last;
+            for (std::size_t i = 0; i < std::min(linked.size(), kMostLinksShown + 1); ++i) {
+                auto actor = linked[i].get();
+                if (!actor || actor->IsDead()) continue;
+                if (last) ShowLink(Chest(*last), Chest(*actor));
+                last = std::move(actor);
+            }
+        }
 
         void Settle(Member& member)
         {
@@ -256,9 +288,18 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
         }
         CrushRuntime::OnWarcry(skill->radius);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
-        ModelEffects::Play(skill->infernal ? ModelEffects::kFireCry : ModelEffects::kOfferingAura, at,
-            static_cast<float>(skill->radius) / ModelEffects::kModelRadius, skill->infernal ? Core::kFireCrySec : 0.8f);
-        SoundEffects::Play(skill->infernal ? Core::SoundCue::BannerPlant : Core::SoundCue::OfferingRaise, at);
+        if (skill->infernal) {
+            ModelEffects::Play(ModelEffects::kFireCry, at, static_cast<float>(skill->radius) / ModelEffects::kModelRadius, Core::kFireCrySec);
+            SoundEffects::Play(Core::SoundCue::InfernalCry, at);
+        } else {
+            // 저주의 실이 플레이어에게서 들은 적마다 뻗는다.
+            const auto& player = *RE::PlayerCharacter::GetSingleton();
+            const auto mouth = at + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(player) };
+            ModelEffects::PlayOnPlayer(ModelEffects::kDespairHit, ModelEffects::ChestHeight(player), player.GetScale(), Core::kCurseHitSec);
+            for (std::size_t i = 0; i < std::min(targets.size(), kMostLinksShown); ++i)
+                if (const auto target = targets[i].actor.get()) ShowLink(mouth, Chest(*target));
+            SoundEffects::Play(Core::SoundCue::CurseDespair, at);
+        }
         return {};
     }
 
@@ -334,6 +375,8 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
         const auto scene = FieldScene::Current();
         std::vector<Burst> bursts;
         std::vector<Loss> losses;
+        std::vector<RE::ActorHandle> marked, linked;
+        bool infernal{};
         {
             std::scoped_lock lock(g_lock);
             if (epoch != g_epoch.load()) return;
@@ -352,6 +395,9 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
                 return entry.second.dead || entry.second.remaining <= 0;
             });
             if (g_state.linked.size() < 2) g_linkGeneration.store(kNoLink);
+            for (const auto& [id, mark] : g_state.marked) marked.push_back(mark.actor);
+            for (const auto& [id, member] : g_state.linked) linked.push_back(member.actor);
+            infernal = g_state.infernal.remaining > 0;
             losses.swap(g_state.pending);
             for (auto& burst : g_state.bursts) {
                 burst.delay -= dt;
@@ -359,6 +405,8 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             }
             std::erase_if(g_state.bursts, [](const auto& burst) { return burst.delay <= 0; });
         }
+        if (!losses.empty()) g_linkWait = 0;
+        ShowState(marked, linked, infernal, dt);
         for (const auto& loss : losses) {
             if (epoch != g_epoch.load() || scene != FieldScene::Current()) return;
             const auto actor = loss.actor.get();
