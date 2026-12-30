@@ -4407,7 +4407,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Gemstones\\Garnet.nif"
       },
       {
         "field_path": "Value",
@@ -4429,7 +4429,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\Clam\\PearlSmall.nif"
       },
       {
         "field_path": "Value",
@@ -4451,7 +4451,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Gemstones\\FalmerEyeGemstone01.nif"
       },
       {
         "field_path": "Value",
@@ -4473,7 +4473,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Gemstones\\Amethyst.nif"
       },
       {
         "field_path": "Value",
@@ -7334,7 +7334,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\SpiderEgg01.nif"
       },
       {
         "field_path": "Value",
@@ -7356,7 +7356,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\SlaughterfishScale.nif"
       },
       {
         "field_path": "Value",
@@ -7378,7 +7378,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Coin01.nif"
       },
       {
         "field_path": "Value",
@@ -7400,7 +7400,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\SprigganTaproot.nif"
       },
       {
         "field_path": "Value",
@@ -7422,7 +7422,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\HagClaw.nif"
       },
       {
         "field_path": "Value",
@@ -7444,7 +7444,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\BriarHeart.nif"
       },
       {
         "field_path": "Value",
@@ -7466,7 +7466,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "DLC02\\Clutter\\Heartstone\\Heartstone.nif"
       },
       {
         "field_path": "Value",
@@ -7488,7 +7488,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\SoulGem\\SoulGemPiece01.nif"
+        "value": "Clutter\\Ingredients\\IceWraithTeeth.nif"
       },
       {
         "field_path": "Value",
@@ -7510,7 +7510,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Quest\\TortureTool.nif"
       },
       {
         "field_path": "Value",
@@ -7532,7 +7532,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Armor\\Circlets\\Circlet6_GO.nif"
       },
       {
         "field_path": "Value",
@@ -7554,7 +7554,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Dwemer\\DwarvenScrapLarge2.nif"
       },
       {
         "field_path": "Value",
@@ -7576,7 +7576,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "DLC01\\Actors\\VampireDog\\DeathHoundCollar.nif"
       },
       {
         "field_path": "Value",
@@ -7598,7 +7598,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "DLC01\\Armor\\Circlets\\CircletCrystal_GO.nif"
       },
       {
         "field_path": "Value",
@@ -7620,7 +7620,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Ruins\\RuinsLinenWrap01.nif"
       },
       {
         "field_path": "Value",
@@ -7642,7 +7642,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "DLC01\\Clothes\\BlindMothPriest\\BlindMothPriestBlindfoldGND.nif"
       },
       {
         "field_path": "Value",
@@ -7664,7 +7664,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Dragon\\DragonScales.nif"
       },
       {
         "field_path": "Value",
@@ -7686,7 +7686,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Armor\\Circlets\\Circlet3_GO.nif"
       },
       {
         "field_path": "Value",
@@ -7708,7 +7708,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Dwemer\\ArmScrap.nif"
       },
       {
         "field_path": "Value",
@@ -7752,7 +7752,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "DLC02\\Clutter\\DLC02NetchLeather.nif"
       },
       {
         "field_path": "Value",
@@ -7774,7 +7774,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Ingredients\\SkeeverTail01.nif"
       },
       {
         "field_path": "Value",
@@ -7796,7 +7796,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "_BYOH\\Clutter\\House Crafting\\IronFittings01.nif"
       },
       {
         "field_path": "Value",
@@ -7818,7 +7818,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Clutter\\Common\\LeatherStrips01.nif"
+        "value": "Clutter\\Common\\LeatherHide.nif"
       },
       {
         "field_path": "Value",

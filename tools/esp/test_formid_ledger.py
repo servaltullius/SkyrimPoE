@@ -810,6 +810,22 @@ class TestGenerationOneLedger(unittest.TestCase):
         self.assert_reports(self.check_with(records=records), "records.json에 Name이 없음(ESP에는 FULL이 있음): "
                                                                  "SPOE_Gem_ShockNova")
 
+    def test_rejects_records_json_model_that_differs_from_esp(self) -> None:
+        records = self.current_records()
+        belt = next(row for row in records if row["editorid"] == "SPOE_BeltG1_Linen")
+        next(op for op in belt["ops"] if op["field_path"] == "Model.File")["value"] = r"Clutter\Common\LeatherStrips01.nif"
+        problems = self.check_with(records=records)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("records.json 모형과 ESP MODL 다름: SPOE_BeltG1_Linen", problems[0])
+
+    def test_each_belt_and_charm_has_its_own_model(self) -> None:
+        """장비 탭은 장비를 3D로 보이므로 종류가 다르면 모형도 달라야 구분된다(결정 582)."""
+        gear = [record for record in formid_ledger.read_esp(formid_ledger.DEFAULT_ESP).records
+                if (record.editor_id or "").startswith(("SPOE_BeltG1_", "SPOE_Charm_")) and "(구판)" not in record.full_name]
+        self.assertEqual(len(gear), 27)
+        shared = {model: count for model, count in Counter(record.model.lower() for record in gear).items() if count > 1}
+        self.assertEqual(shared, {})
+
     def test_rejects_records_json_generation_global_that_differs_from_esp(self) -> None:
         for record_type, value, expected in (("Global", "1", "GLOB 타입이 ESP와 다름"),
                                              ("GlobalShort", "0", "GLOB 값이 ESP와 다름")):

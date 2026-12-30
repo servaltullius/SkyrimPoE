@@ -179,6 +179,7 @@ class EspRecord:
     flags: int
     editor_id: str | None
     full_name: str | None
+    model: str | None
     global_type: str | None
     global_value: float | None
 
@@ -254,7 +255,7 @@ def read_esp(path: Path) -> Esp:
                 raise ValueError(f"압축 레코드 {form_id:08X}는 지원하지 않음")
             fields = {}
             for field, value in subrecords(data[pos + 24:record_end]):
-                if field not in (b"EDID", b"FULL") and (
+                if field not in (b"EDID", b"FULL", b"MODL") and (
                     signature != b"GLOB" or field not in (b"FNAM", b"FLTV")
                 ):
                     continue
@@ -269,6 +270,7 @@ def read_esp(path: Path) -> Esp:
                 raise ValueError(f"GLOB FLTV 크기 이상: {form_id:08X}")
             editor_id = fields.get(b"EDID")
             full_name = fields.get(b"FULL")
+            model = fields.get(b"MODL")
             records.append(EspRecord(
                 form_id=form_id,
                 local_id=form_id & 0x00FFFFFF,
@@ -276,6 +278,7 @@ def read_esp(path: Path) -> Esp:
                 flags=flags,
                 editor_id=editor_id.rstrip(b"\x00").decode("utf-8") if editor_id is not None else None,
                 full_name=full_name.rstrip(b"\x00").decode("utf-8") if full_name is not None else None,
+                model=model.rstrip(b"\x00").decode("utf-8") if model is not None else None,
                 global_type=global_type.decode("ascii") if global_type is not None else None,
                 global_value=struct.unpack("<f", global_value)[0] if global_value is not None else None,
             ))
@@ -586,7 +589,7 @@ def check_records_json(
 
 
 def check_record_spec(record: dict[str, Any], record_type: str, esp_record: EspRecord, problems: list[str]) -> None:
-    """records.json으로 ESP를 다시 만들면 같은 이름·세대 값이 나오는지 본다."""
+    """records.json으로 ESP를 다시 만들면 같은 이름·모형·세대 값이 나오는지 본다."""
     editor_id = esp_record.editor_id
     ops = [op for op in record.get("ops") or [] if isinstance(op, dict)]
     names = [op.get("value") for op in ops if op.get("field_path") == "Name"]
@@ -594,6 +597,9 @@ def check_record_spec(record: dict[str, Any], record_type: str, esp_record: EspR
         problems.append(f"records.json에 Name이 없음(ESP에는 FULL이 있음): {editor_id}")
     elif names and names[-1] != esp_record.full_name:
         problems.append(f"records.json 이름과 ESP FULL 다름: {editor_id} {names[-1]!r} / ESP {esp_record.full_name!r}")
+    models = [op.get("value") for op in ops if op.get("field_path") == "Model.File"]
+    if (models[-1] if models else None) != esp_record.model:
+        problems.append(f"records.json 모형과 ESP MODL 다름: {editor_id} {models[-1] if models else None!r} / ESP {esp_record.model!r}")
     if esp_record.signature != "GLOB":
         return
     global_type = GLOBAL_RECORD_TYPES.get(record_type)
