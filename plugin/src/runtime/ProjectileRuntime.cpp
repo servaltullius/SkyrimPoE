@@ -2383,9 +2383,9 @@ namespace SkyrimPoE::Runtime
     std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
         RE::FormID replacing, bool skipLoose)
     {
-        constexpr std::string_view kNear = "SkyrimPoE: 너무 가까운 자리에는 토템을 설치할 수 없습니다.";
-        constexpr std::string_view kBlocked = "SkyrimPoE: 토템을 설치할 자리가 막혀 있습니다. 빈 땅을 겨누세요.";
-        constexpr std::string_view kUneven = "SkyrimPoE: 토템은 평평한 땅에만 설치할 수 있습니다.";
+        constexpr std::string_view kNear = POE_MOD_TITLE ": 너무 가까운 자리에는 토템을 설치할 수 없습니다.";
+        constexpr std::string_view kBlocked = POE_MOD_TITLE ": 토템을 설치할 자리가 막혀 있습니다. 빈 땅을 겨누세요.";
+        constexpr std::string_view kUneven = POE_MOD_TITLE ": 토템은 평평한 땅에만 설치할 수 있습니다.";
         const auto refuse = [](std::string_view why, const char* check, const AimRayHit& ray) {
             SKSE::log::info("TotemGround: {} 검사에서 막힘(층 {}, 물건 {:08X}, 기울기 {:.2f}).", check, static_cast<int>(ray.layer), ray.base, ray.normalZ);
             return why;

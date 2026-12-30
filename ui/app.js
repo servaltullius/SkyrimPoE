@@ -3476,7 +3476,7 @@
       node.querySelector(".tab-key").textContent = labels[tab] || "";
     }
     settingsWhere.textContent = data.settingsMenuInstalled
-      ? "SKSE Menu Framework 메뉴(처음 키 F1)의 Skyrim PoE에서 바꿉니다"
+      ? "SKSE Menu Framework 메뉴(처음 키 F1)의 Dragonborn in Exile에서 바꿉니다"
       : "SkyrimPoE.ini에서 바꿉니다. SKSE Menu Framework를 설치하면 게임 안에서 바꿀 수 있습니다";
   }
 

@@ -179,6 +179,7 @@ html, body {
   display: flex;
   align-items: stretch;
   justify-content: space-between;
+  gap: 18px;
   height: 58px;
   flex: none;
   padding: 0 18px 0 24px;
@@ -203,17 +204,19 @@ html, body {
   display: flex;
   align-items: stretch;
   gap: 28px;
-  min-width: 0;
+  flex: 0 1000 auto;
 }
 
+/* 자리가 모자라면 제목이 먼저 두 줄로 접히고(IN 앞) 그다음 경험치 막대가 줄어든다. 탭과 단추는 줄지 않는다(결정 574). */
 .panel-title {
+  flex: 0 1000 auto;
   margin: 0;
   align-self: center;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.35;
   letter-spacing: 0.34em;
   color: #d9b878;
-  white-space: nowrap;
 }
 
 .panel-tabs {
@@ -287,7 +290,8 @@ html, body {
   display: flex;
   align-items: center;
   gap: 18px;
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .panel-meta {
@@ -295,14 +299,16 @@ html, body {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
 }
 
-.pm-line { display: flex; align-items: center; gap: 8px; }
+.pm-line { display: flex; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; white-space: nowrap; }
 .pm-class { font-size: 13px; color: #e8dfcd; }
 .pm-level { font-size: 12px; color: #b8955a; font-variant-numeric: tabular-nums; }
 .pm-sub { font-size: 10px; color: #6f675b; font-variant-numeric: tabular-nums; }
 .pm-xp-label { color: #6f675b; }
-.pm-xp-track { width: 96px; height: 4px; background: #24212a; }
+.pm-xp-track { width: 96px; min-width: 0; height: 4px; background: #24212a; }
 .pm-xp-fill { display: block; height: 100%; background: #b8955a; }
 .pm-points.has-points { color: #e2c58a; }
 
@@ -319,6 +325,7 @@ html, body {
   cursor: pointer;
   font-family: inherit;
   font-size: 12px;
+  flex: none;
 }
 
 .btn-close:hover { color: #f1e3c4; border-color: rgba(184, 149, 90, 0.5); }

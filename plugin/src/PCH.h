@@ -24,4 +24,6 @@
 #include <unordered_set>
 #include <vector>
 
+#include "runtime/ModTitle.h"
+
 using namespace std::literals;

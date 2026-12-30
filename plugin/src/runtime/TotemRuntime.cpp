@@ -311,10 +311,10 @@ namespace SkyrimPoE::Runtime::TotemRuntime
         constexpr std::string_view RefusalText(TotemRefusal why) noexcept
         {
             switch (why) {
-            case TotemRefusal::Mana: return "SkyrimPoE: 매지카가 부족합니다.";
-            case TotemRefusal::Charges: return "SkyrimPoE: 토템을 설치할 충전이 부족합니다.";
-            case TotemRefusal::Spirit: return "SkyrimPoE: 토템을 설치할 정신력이 부족합니다.";
-            default: return "SkyrimPoE: 지금은 토템을 설치할 수 없습니다.";
+            case TotemRefusal::Mana: return POE_MOD_TITLE ": 매지카가 부족합니다.";
+            case TotemRefusal::Charges: return POE_MOD_TITLE ": 토템을 설치할 충전이 부족합니다.";
+            case TotemRefusal::Spirit: return POE_MOD_TITLE ": 토템을 설치할 정신력이 부족합니다.";
+            default: return POE_MOD_TITLE ": 지금은 토템을 설치할 수 없습니다.";
             }
         }
 
@@ -333,10 +333,10 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 (weapon ? weapon->GetFormID() : TotemWorld::Power()->GetFormID());
             Point ground{};
             if (!cell) return;
-            if (!req.source) return Refuse("SkyrimPoE: 주문 토템은 손에 든 단발 공격 주문을 연결해야 합니다.");
+            if (!req.source) return Refuse(POE_MOD_TITLE ": 주문 토템은 손에 든 단발 공격 주문을 연결해야 합니다.");
             if (!ProjectileRuntime::FindTotemGround(
                     aim.origin, aim.direction, static_cast<float>(p.PlacementRange() * kUnitsPerMetre), ground))
-                return Refuse(std::format("SkyrimPoE: {:.0f}m 안의 평평한 땅을 겨누세요.", p.PlacementRange()));
+                return Refuse(std::format(POE_MOD_TITLE ": {:.0f}m 안의 평평한 땅을 겨누세요.", p.PlacementRange()));
             req.validGround = true;
             req.position = Pos(ground);
             Resources(req, player, stats, generation);
@@ -377,7 +377,7 @@ namespace SkyrimPoE::Runtime::TotemRuntime
             const auto point = World(req.position);
             if (!valid()) {
                 cancel();
-                Refuse("SkyrimPoE: 다른 토템과 너무 가깝거나 설치하는 사이 조건이 바뀌었습니다.");
+                Refuse(POE_MOD_TITLE ": 다른 토템과 너무 가깝거나 설치하는 사이 조건이 바뀌었습니다.");
                 return;
             }
             if (const auto why = ProjectileRuntime::TotemGroundProblem(player, point, replacing); !why.empty()) {

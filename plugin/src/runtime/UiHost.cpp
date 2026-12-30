@@ -30,7 +30,7 @@ namespace SkyrimPoE::Runtime::UiHost
         constexpr std::uint32_t kMinHostPatch = 0;
         constexpr auto kMinHostText = "1.10.0";
         constexpr auto kModId = "SkyrimPoE";
-        constexpr auto kDisplayName = "Skyrim PoE";
+        constexpr auto kDisplayName = POE_MOD_TITLE;
         constexpr std::array kViewNames = { "panel", "hud", "tooltip" };
 
 #ifdef POE_TOOLTIP_TEST_HOOKS

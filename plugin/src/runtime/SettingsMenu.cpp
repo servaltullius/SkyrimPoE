@@ -434,7 +434,7 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             return;
         }
         const bool korean = FrameworkEnablesKorean();
-        SKSEMenuFramework::SetSection("Skyrim PoE");
+        SKSEMenuFramework::SetSection(POE_MOD_TITLE);
         SKSEMenuFramework::AddSectionItem(korean ? "단축키" : "Hotkeys", RenderKeys);
         SKSEMenuFramework::AddSectionItem(korean ? "화면 표시" : "Display", RenderDisplay);
         SKSEMenuFramework::AddSectionItem(korean ? "전투" : "Combat", RenderCombat);

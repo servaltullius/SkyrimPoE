@@ -256,7 +256,7 @@ namespace SkyrimPoE::Runtime
                 // 요구치 미달 차단
                 if (g_config->enforceGemRequirements && !slotStat.requirementMet) {
                     if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
-                    MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 스킬 젬 요구치를 충족하지 못했습니다.");
+                    MaybeQueueCooldownNotice(generation, slotIdx, POE_MOD_TITLE ": 스킬 젬 요구치를 충족하지 못했습니다.");
                     return false;
                 }
 
@@ -266,20 +266,20 @@ namespace SkyrimPoE::Runtime
                 if (power == Core::PowerKind::IronWard) {
                     if (!BuffRuntime::CanReleaseIronWard(slotIdx)) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
-                        MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 철의 수호에 방출할 피해가 없습니다.");
+                        MaybeQueueCooldownNotice(generation, slotIdx, POE_MOD_TITLE ": 철의 수호에 방출할 피해가 없습니다.");
                         return false;
                     }
                 } else if (power == Core::PowerKind::Guard) {
                     const auto gs = g_skillSystem->GuardSnapshot();
                     if (gs.active) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
-                        MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 용암 방패가 이미 활성 중입니다.");
+                        MaybeQueueCooldownNotice(generation, slotIdx, POE_MOD_TITLE ": 용암 방패가 이미 활성 중입니다.");
                         return false;
                     }
                     if (gs.cooldownRemainingSec > 0.0) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx,
-                            std::format("SkyrimPoE: 용암 방패 재사용 대기 ({:.1f}초)", gs.cooldownRemainingSec));
+                            std::format(POE_MOD_TITLE ": 용암 방패 재사용 대기 ({:.1f}초)", gs.cooldownRemainingSec));
                         return false;
                     }
                 } else {
@@ -287,7 +287,7 @@ namespace SkyrimPoE::Runtime
                     if (remCd > 0.0) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx,
-                            std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", remCd));
+                            std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", remCd));
                         return false;
                     }
                     if (auto why = SkillBuffRuntime::WhyNotReady(power, slotIdx, *snap); !why.empty()) {
@@ -305,12 +305,12 @@ namespace SkyrimPoE::Runtime
                         ReadDualCastMagickaMultiplier(dualCast && !isPower));
                     if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kMagicka;
-                        MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
+                        MaybeQueueCooldownNotice(generation, slotIdx, POE_MOD_TITLE ": 생명력이 부족합니다.");
                         return false;
                     }
                     if (!costs.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kMagicka;
-                        MaybeQueueCooldownNotice(generation, slotIdx, "SkyrimPoE: 매지카가 부족합니다.");
+                        MaybeQueueCooldownNotice(generation, slotIdx, POE_MOD_TITLE ": 매지카가 부족합니다.");
                         return false;
                     }
                 }
@@ -816,14 +816,14 @@ namespace SkyrimPoE::Runtime
 
         // 확인한 뒤 실행까지 사이에 자원이 줄었을 수 있어 여기서 다시 본다.
         if (const double left = g_skillSystem->RemainingCooldown(stats.gemInstanceId); left > 0.0)
-            return refuse(std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", left));
+            return refuse(std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", left));
         Core::SkillResourceCost cost;
         if (Core::PowerCostsMana(kind)) {
             cost = Core::ComputeSkillResourceCost(stats, *snap, CombatHooks::GetBaseSkyrimMaxMagicka(player),
                 av->GetPermanentActorValue(RE::ActorValue::kHealth));
             if (!cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player)))
-                return refuse("SkyrimPoE: 생명력이 부족합니다.");
-            if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) return refuse("SkyrimPoE: 매지카가 부족합니다.");
+                return refuse(POE_MOD_TITLE ": 생명력이 부족합니다.");
+            if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) return refuse(POE_MOD_TITLE ": 매지카가 부족합니다.");
         }
         if (const auto why = SkillBuffRuntime::Use(kind, slotIndex, *snap, aimOrigin, aimDir); !why.empty()) return refuse(why);
         if (cost.health > 0.0) {
@@ -917,14 +917,14 @@ namespace SkyrimPoE::Runtime
                             }
                         }
                         if (keepCasting && g_config->enforceGemRequirements && !slotStat.requirementMet) {
-                            MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 스킬 젬 요구치를 충족하지 못했습니다.");
+                            MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 스킬 젬 요구치를 충족하지 못했습니다.");
                             keepCasting = false;
                         }
                         if (keepCasting) {
                             const double remCd = g_skillSystem->RemainingCooldown(slotStat.gemInstanceId);
                             if (remCd > 0.0) {
                                 MaybeQueueCooldownNotice(queueGen, slotIdx,
-                                    std::format("SkyrimPoE: 스킬 재사용 대기 ({:.1f}초)", remCd));
+                                    std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", remCd));
                                 keepCasting = false;
                             }
                         }
@@ -935,10 +935,10 @@ namespace SkyrimPoE::Runtime
                                 const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
                                     ReadDualCastMagickaMultiplier(dualCast));
                                 if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
-                                    MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 생명력이 부족합니다.");
+                                    MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 생명력이 부족합니다.");
                                     keepCasting = false;
                                 } else if (!costs.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
-                                    MaybeQueueCooldownNotice(queueGen, slotIdx, "SkyrimPoE: 매지카가 부족합니다.");
+                                    MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 매지카가 부족합니다.");
                                     keepCasting = false;
                                 }
                             }

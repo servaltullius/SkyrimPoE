@@ -529,7 +529,7 @@ namespace SkyrimPoE::Runtime
                                         st.atlas.firstTributeGiven = true;
                                     }
                                 });
-                                RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 4차 전직의 공물을 획득했습니다!");
+                                RE::SendHUDMessage::ShowHUDMessage("[" POE_MOD_TITLE "] 4차 전직의 공물을 획득했습니다!");
                             }
                         };
                         if (gen1Maps && mapKill.isBoss) {
@@ -553,7 +553,7 @@ namespace SkyrimPoE::Runtime
 
                     if (exileRes.levelsGained > 0) {
                         if (!UiBridge::CanDrawHud()) {
-                            const auto msg = std::format("[SkyrimPoE] 유배자 레벨 {} 달성!", exileRes.newLevel);
+                            const auto msg = std::format("[" POE_MOD_TITLE "] 유배자 레벨 {} 달성!", exileRes.newLevel);
                             RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
                         }
                         SKSE::log::info("DeathListener: Exile leveled up to {} (+{} lvl, +{} XP, M_eff={}, mult={:.2f}).",
@@ -561,13 +561,13 @@ namespace SkyrimPoE::Runtime
                             reward.effectiveMonsterLevel, reward.xpMultiplier);
                     }
                     if (gemRes.gemLevelsGained > 0) {
-                        const auto msg = std::format("[SkyrimPoE] 장착 젬 {}개 레벨 상승!", gemRes.gemLevelsGained);
+                        const auto msg = std::format("[" POE_MOD_TITLE "] 장착 젬 {}개 레벨 상승!", gemRes.gemLevelsGained);
                         RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
                         SKSE::log::info("DeathListener: {} equipped gem level-up(s) (+{} gem XP).",
                             gemRes.gemLevelsGained, reward.gemXpGained);
                     }
                     if (unlockedTier > 0) {
-                        const auto msg = std::format("[SkyrimPoE] {}차 보스 이정표 달성! 전직 포인트 +2, 패시브 +2, 최대 정신력 +{}!", unlockedTier, spiritGained);
+                        const auto msg = std::format("[" POE_MOD_TITLE "] {}차 보스 이정표 달성! 전직 포인트 +2, 패시브 +2, 최대 정신력 +{}!", unlockedTier, spiritGained);
                         RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
                         SKSE::log::info("DeathListener: Ascendancy milestone tier {} unlocked (dragons={}, bosses={}).",
                             unlockedTier, dragonCountAfter, bossCountAfter);

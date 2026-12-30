@@ -5,7 +5,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "SkyrimPoE 대리 주문 효과"
+        "value": "Dragonborn in Exile 대리 주문 효과"
       },
       {
         "field_path": "Archetype",
@@ -79,7 +79,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "SkyrimPoE 대리 파워 효과"
+        "value": "Dragonborn in Exile 대리 파워 효과"
       },
       {
         "field_path": "Archetype",

@@ -3190,7 +3190,7 @@ namespace SkyrimPoE::Runtime
                     }
                     if (!saved) {
                         // 배치 화면만 열었으면 저장과 함께 닫히므로 게임 화면에도 알린다.
-                        RE::SendHUDMessage::ShowHUDMessage(("[SkyrimPoE] " + message).c_str());
+                        RE::SendHUDMessage::ShowHUDMessage(("[" POE_MOD_TITLE "] " + message).c_str());
                     }
                     PushToastToJs(saved, message);
                     PushPanelStateToJs();
@@ -4283,15 +4283,15 @@ namespace SkyrimPoE::Runtime
             const auto status = UiHost::Status();
             std::string text;
             if (status == UiHost::AcquireStatus::TooOld) {
-                text = std::format("[SkyrimPoE] Magelight UI {} 판은 지원하지 않습니다. {} 이상으로 올린 뒤 게임을 다시 시작해 주세요.",
+                text = std::format("[" POE_MOD_TITLE "] Magelight UI {} 판은 지원하지 않습니다. {} 이상으로 올린 뒤 게임을 다시 시작해 주세요.",
                     UiHost::HostVersion(), UiHost::MinHostVersionText());
             } else if (status == UiHost::AcquireStatus::Absent) {
-                text = std::format("[SkyrimPoE] Magelight UI {} 이상이 필요합니다. 설치한 뒤 게임을 다시 시작해 주세요.",
+                text = std::format("[" POE_MOD_TITLE "] Magelight UI {} 이상이 필요합니다. 설치한 뒤 게임을 다시 시작해 주세요.",
                     UiHost::MinHostVersionText());
             } else if (UiHost::RenderDead()) {
-                text = "[SkyrimPoE] Magelight UI가 그리기 오류로 이번 세션의 화면을 껐습니다. 게임을 다시 시작해 주세요(Magelight.log 참고).";
+                text = "[" POE_MOD_TITLE "] Magelight UI가 그리기 오류로 이번 세션의 화면을 껐습니다. 게임을 다시 시작해 주세요(Magelight.log 참고).";
             } else {
-                text = "[SkyrimPoE] Magelight UI에 화면을 등록하지 못했습니다. SKSE 로그(SkyrimPoE.log, Magelight.log)를 확인해 주세요.";
+                text = "[" POE_MOD_TITLE "] Magelight UI에 화면을 등록하지 못했습니다. SKSE 로그(SkyrimPoE.log, Magelight.log)를 확인해 주세요.";
             }
             RE::SendHUDMessage::ShowHUDMessage(text.c_str());
         }
@@ -4313,7 +4313,7 @@ namespace SkyrimPoE::Runtime
             }
             if (UiHost::ViewUsable(UiHost::View::Panel) && UiHost::PageLoadFailed(UiHost::View::Panel)) {
                 RE::SendHUDMessage::ShowHUDMessage(
-                    "[SkyrimPoE] 패널 화면 파일을 불러오지 못했습니다. 모드 설치(Data/Magelight/SkyrimPoE)와 Magelight.log를 확인해 주세요.");
+                    "[" POE_MOD_TITLE "] 패널 화면 파일을 불러오지 못했습니다. 모드 설치(Data/Magelight/SkyrimPoE)와 Magelight.log를 확인해 주세요.");
                 return;
             }
             if (!UiHost::ViewUsable(UiHost::View::Panel) || !g_panelDomReady.load(std::memory_order_acquire)) {
@@ -4323,7 +4323,7 @@ namespace SkyrimPoE::Runtime
                     UiHost::Show(UiHost::View::Panel, true);
                     g_panelViewShown = true;
                 }
-                RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] UI 화면을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.");
+                RE::SendHUDMessage::ShowHUDMessage("[" POE_MOD_TITLE "] UI 화면을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.");
                 return;
             }
 
@@ -4351,7 +4351,7 @@ namespace SkyrimPoE::Runtime
                 UiHost::Show(UiHost::View::Panel, false);
                 g_panelViewShown = false;
                 if (request == UiHost::UiModeRequest::Busy) {
-                    RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 다른 모드의 화면이 열려 있어 패널을 열 수 없습니다.");
+                    RE::SendHUDMessage::ShowHUDMessage("[" POE_MOD_TITLE "] 다른 모드의 화면이 열려 있어 패널을 열 수 없습니다.");
                 }
                 return;
             }
@@ -4500,7 +4500,7 @@ namespace SkyrimPoE::Runtime
         if (g_hostUiModeRefused.exchange(false, std::memory_order_acq_rel) && g_panelOpen.load(std::memory_order_acquire) &&
             !UiHost::UiModeEntryPending() && !UiHost::ViewHoldsUiMode()) {
             ClosePanelOnMainThread();
-            RE::SendHUDMessage::ShowHUDMessage("[SkyrimPoE] 패널을 열지 못했습니다. 잠시 후 다시 눌러 주세요.");
+            RE::SendHUDMessage::ShowHUDMessage("[" POE_MOD_TITLE "] 패널을 열지 못했습니다. 잠시 후 다시 눌러 주세요.");
         }
         if (g_hostUiModeExited.exchange(false, std::memory_order_acq_rel) && g_panelOpen.load(std::memory_order_acquire) &&
             !UiHost::UiModeEntryPending() && !UiHost::ViewHoldsUiMode()) {

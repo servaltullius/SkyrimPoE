@@ -732,8 +732,8 @@ namespace SkyrimPoE::Runtime
             }
             if (!complete) {
                 const auto* notice = replay ?
-                    "SkyrimPoE 보존 기록을 모두 저장하지 못했습니다. 이전 세이브를 보관하세요." :
-                    "SkyrimPoE 모드 기록을 모두 저장하지 못했습니다. 이전 세이브를 보관하세요.";
+                    POE_MOD_TITLE " 보존 기록을 모두 저장하지 못했습니다. 이전 세이브를 보관하세요." :
+                    POE_MOD_TITLE " 모드 기록을 모두 저장하지 못했습니다. 이전 세이브를 보관하세요.";
                 SKSE::log::error("SaveLoad: co-save write incomplete (replay={}).", replay);
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
                     tasks->AddTask([notice] { RE::SendHUDMessage::ShowHUDMessage(notice); });
@@ -2015,7 +2015,7 @@ namespace SkyrimPoE::Runtime
         }
         if (!notice.empty()) {
             if (!playable) {
-                notice = "SkyrimPoE 보존 모드. " + notice + " 호환되는 모드 판으로 돌아가거나 이 저장 전의 세이브를 쓰세요.";
+                notice = POE_MOD_TITLE " 보존 모드. " + notice + " 호환되는 모드 판으로 돌아가거나 이 저장 전의 세이브를 쓰세요.";
             }
             RE::SendHUDMessage::ShowHUDMessage(notice.c_str());
         }

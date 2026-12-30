@@ -199,9 +199,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             const auto gem = GemIn(slot, stats);
             const auto skill = gem ? Core::ReadBannerSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality) : std::nullopt;
-            if (!skill) return "SkyrimPoE: 깃발의 값을 읽지 못했습니다.";
+            if (!skill) return POE_MOD_TITLE ": 깃발의 값을 읽지 못했습니다.";
             const auto generation = CombatHooks::CombatGeneration();
-            if (!PassiveRuntime::SpendGlory(stats, gem->instance, generation)) return "SkyrimPoE: 깃발의 영광이 부족합니다.";
+            if (!PassiveRuntime::SpendGlory(stats, gem->instance, generation)) return POE_MOD_TITLE ": 깃발의 영광이 부족합니다.";
             const auto at = BannerSpot(player);
             const double radius = skill->radiusPoe * Core::kPoe2ToSkyrimDistanceScale * stats.slotStats[slot].areaMult;
             const auto& a = stats.passiveAilments.allies;
@@ -241,9 +241,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             const auto gem = GemIn(slot, stats);
             const auto skill = gem ? Core::ReadMarkSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality) : std::nullopt;
-            if (!skill) return "SkyrimPoE: 징표의 값을 읽지 못했습니다.";
+            if (!skill) return POE_MOD_TITLE ": 징표의 값을 읽지 못했습니다.";
             const auto target = ProjectileRuntime::FindAimed(ProjectileRuntime::AimedAt::Enemy, aimOrigin, aimDir);
-            if (!target) return "SkyrimPoE: 징표를 걸 적이 조준선에 없습니다.";
+            if (!target) return POE_MOD_TITLE ": 징표를 걸 적이 조준선에 없습니다.";
             const auto limit = 1u + static_cast<unsigned>(std::clamp(stats.passiveAilments.additionalMarks, 0.0, 10.0));
             {
                 std::scoped_lock lock(g_mutex);
@@ -270,9 +270,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             const auto gem = GemIn(slot, stats);
             const auto skill = gem ? Core::ReadOfferingSkill(*g_pack, gem->level, stats.requiredAttributeSkillLevels, gem->quality) : std::nullopt;
-            if (!skill) return "SkyrimPoE: 공물의 값을 읽지 못했습니다.";
+            if (!skill) return POE_MOD_TITLE ": 공물의 값을 읽지 못했습니다.";
             const auto minion = ProjectileRuntime::FindAimed(ProjectileRuntime::AimedAt::OwnMinion, aimOrigin, aimDir);
-            if (!minion || TotemRuntime::IsTotem(minion.get())) return "SkyrimPoE: 공물로 바칠 소환수가 조준선에 없습니다.";
+            if (!minion || TotemRuntime::IsTotem(minion.get())) return POE_MOD_TITLE ": 공물로 바칠 소환수가 조준선에 없습니다.";
             const auto at = minion->GetPosition();
             const float size = minion->GetScale();
             Offering before;
@@ -541,9 +541,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
     {
         if (kind != Core::PowerKind::Banner) return {};
         const auto& skill = stats.slotStats[slot];
-        if (!skill.auraActive) return "SkyrimPoE: 먼저 스킬 칸에서 깃발을 켜세요.";
+        if (!skill.auraActive) return POE_MOD_TITLE ": 먼저 스킬 칸에서 깃발을 켜세요.";
         const double glory = PassiveRuntime::GloryForSkill(skill.gemInstanceId);
-        return glory < skill.gloryCost ? std::format("SkyrimPoE: 깃발의 영광이 부족합니다 ({:.0f}/{:.0f}).", std::floor(glory), skill.gloryCost)
+        return glory < skill.gloryCost ? std::format(POE_MOD_TITLE ": 깃발의 영광이 부족합니다 ({:.0f}/{:.0f}).", std::floor(glory), skill.gloryCost)
                                        : std::string{};
     }
 
@@ -551,12 +551,12 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!g_pack || !player || !player->Is3DLoaded() || Blocked()) return "SkyrimPoE: 지금은 쓸 수 없습니다.";
+        if (!g_pack || !player || !player->Is3DLoaded() || Blocked()) return POE_MOD_TITLE ": 지금은 쓸 수 없습니다.";
         switch (kind) {
         case Core::PowerKind::Banner: return PlantBanner(slot, stats, player);
         case Core::PowerKind::Mark: return ApplyMark(slot, stats, aimOrigin, aimDir);
         case Core::PowerKind::Offering: return RaiseOffering(slot, stats, aimOrigin, aimDir);
-        default: return "SkyrimPoE: 이 젬의 실행기가 연결되지 않았습니다.";
+        default: return POE_MOD_TITLE ": 이 젬의 실행기가 연결되지 않았습니다.";
         }
     }
 
