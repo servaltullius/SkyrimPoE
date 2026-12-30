@@ -51,10 +51,10 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 
 | 파일 | 만든 쪽 | 재료 |
 |---|---|---|
-| `eviscerate_1~4.wav`, `rend_dash_1~3.wav`, `whirling_daggers_1~3.wav`, `blood_burst_1~4.wav`, `engage_riposte_1~2.wav`, `sand_loop_1.wav`, `leap_launch_1~3.wav`, `leap_land_1~3.wav`, `barrage_ready_1~2.wav`, `snipe_ready_1~2.wav`, `ice_mark_burst_1~3.wav`, `frost_pulse_1~3.wav`, `frost_bomb_1~3.wav` | GPT-6.3 Astra | sfx-skill의 합성과 CC0 녹음 |
+| `eviscerate_1~4.wav`, `rend_dash_1~3.wav`, `whirling_daggers_1~3.wav`, `blood_burst_1~4.wav`, `engage_riposte_1~2.wav`, `sand_loop_1.wav`, `leap_launch_1~3.wav`, `leap_land_1~3.wav`, `barrage_ready_1~2.wav`, `snipe_ready_1~2.wav`, `ice_mark_burst_1~3.wav`, `frost_pulse_1~3.wav`, `frost_bomb_1~3.wav` | GPT-6.3 Astra. 18개는 다른 Astra가 듣고 다시 만듦 | sfx-skill의 합성과 CC0 녹음 |
 | `sand_burst_1~2.wav`, `shock_awe_1~2.wav`, `smoke_screen_1~2.wav`, `eclipse_1~2.wav`, `intimidate_1~2.wav`, `gas_burst_1~3.wav`, `snipe_burst_1~3.wav`, `curse_weakness_1~2.wav`, `curse_despair_1~2.wav`, `wind_dance_1~3.wav`, `ghost_dance_1~2.wav` | Claude Opus. 17개는 GPT-6.3 Astra가 듣고 다시 섞음 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
 
-생성음을 섞은 25개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`가 크기를 맞춰 넣는다. 다시 섞은 17개의 재료와 순서는 `astra_v3/mix.json`에 있다. 파일은 −11 LUFS가 기준이다. 정점이 센 것은 −12나 −13으로 낮췄다. 다시 섞은 것은 자주 나는 정도에 맞춰 −12~−15로 했고, 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20이다. 반복하는 `sand_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
+생성음을 섞은 25개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 35개는 `astra_v3`과 `astra_v4`에 있다. 파일은 −11 LUFS가 기준이다. 정점이 센 것은 −12나 −13으로 낮췄다. 듣고 다시 만든 것은 자주 나는 정도에 맞춰 −11~−15.5로 했고, 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20이다. 반복하는 `sand_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
 
 ## 녹음 출처
 
@@ -66,6 +66,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [30934](https://freesound.org/s/30934/) | mud of jungle footsteps by paul.wav | aust\_paul |
 | [33943](https://freesound.org/s/33943/) | flamewind.wav | scarbelly25 |
 | [38244](https://freesound.org/s/38244/) | thunder1.wav | nednednerb |
+| [46654](https://freesound.org/s/46654/) | carbine debris.wav | cognito perceptu |
 | [54961](https://freesound.org/s/54961/) | Breath Human Sci.wav | cidchili |
 | [60002](https://freesound.org/s/60002/) | Swoosh 15 Windy | qubodup |
 | [60004](https://freesound.org/s/60004/) | Fast Sword Swing Sound | qubodup |
@@ -117,8 +118,6 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [178178](https://freesound.org/s/178178/) | Wine glass clink deeper.wav | lmr9 |
 | [181580](https://freesound.org/s/181580/) | MatchStrike07.wav | kingsrow |
 | [182359](https://freesound.org/s/182359/) | MrM\_Gas\_Steam\_Escape.wav | mrmccormack |
-| [182694](https://freesound.org/s/182694/) | Knife Blades.mp3 | kingsrow |
-| [183451](https://freesound.org/s/183451/) | Wood Crack 4 | corkscr3w |
 | [186747](https://freesound.org/s/186747/) | Splash-eau-goudron2.wav | rombart |
 | [186748](https://freesound.org/s/186748/) | Splash-eau-goudron1.wav | rombart |
 | [187338](https://freesound.org/s/187338/) | Duct Tape Ripped Off.wav | baidonovan |
@@ -137,11 +136,11 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [242721](https://freesound.org/s/242721/) | burning air | sergeeo |
 | [244926](https://freesound.org/s/244926/) | fire-whoosh.wav | hnhnh |
 | [245199](https://freesound.org/s/245199/) | duct tape unroll 6 | AlaskaRobotics |
-| [248258](https://freesound.org/s/248258/) | floorboards creaking | stondi |
 | [249706](https://freesound.org/s/249706/) | 3 Egg Shaker Rolls | brunoboselli |
 | [249809](https://freesound.org/s/249809/) | Waving Torch.wav | spookymodem |
 | [249922](https://freesound.org/s/249922/) | walking fast on stones | hintringer |
 | [255617](https://freesound.org/s/255617/) | Wine Glass Hit E4 | spectral9 |
+| [256953](https://freesound.org/s/256953/) | chisels-on-wood.aiff | Simsym23 |
 | [259553](https://freesound.org/s/259553/) | small metal object fall  | nicktermer |
 | [262634](https://freesound.org/s/262634/) | Ice Crack 2 | j\_p\_higgins |
 | [267713](https://freesound.org/s/267713/) | Velcro | WeeJee\_vdH |
@@ -155,6 +154,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [319532](https://freesound.org/s/319532/) | metal-knife-scrape-02.wav | Vehicle |
 | [321143](https://freesound.org/s/321143/) | Concrete and Glass breaking in dumpster | rodincoil |
 | [326802](https://freesound.org/s/326802/) | Sword\_Clash (52).wav | JohnBuhr |
+| [327817](https://freesound.org/s/327817/) | wood on wood taps.flac | arseniiv |
 | [328611](https://freesound.org/s/328611/) | Glass breaking  | leandrocordeiro |
 | [329744](https://freesound.org/s/329744/) | Ice break | humanoide7000 |
 | [330963](https://freesound.org/s/330963/) | Bird Flap B 04.wav | Adam\_N |
@@ -168,7 +168,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [336982](https://freesound.org/s/336982/) | Blade-12.wav | shnur\_ |
 | [336983](https://freesound.org/s/336983/) | Blade-11.wav | shnur\_ |
 | [340293](https://freesound.org/s/340293/) | guitar-twang-muted-a.wav | JoostDev |
-| [340510](https://freesound.org/s/340510/) | Steel\_Disk\_Scraping\_Concrete\_Fast\_2.wav | mickyman5000 |
+| [340493](https://freesound.org/s/340493/) | Steel\_On\_Steel\_Impacts\_Many.wav | mickyman5000 |
 | [340534](https://freesound.org/s/340534/) | Metallic\_Chain\_Dropping\_Onto\_Wood.wav | mickyman5000 |
 | [344403](https://freesound.org/s/344403/) | Knife Swish 1.wav | jawbutch |
 | [344408](https://freesound.org/s/344408/) | Knife Swish 2.wav | jawbutch |
@@ -209,7 +209,6 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [390172](https://freesound.org/s/390172/) | A4 Paper Scrunch 170427\_1466.wav | megashroom |
 | [390330](https://freesound.org/s/390330/) | Glass Taps 170428\_1484.wav | megashroom |
 | [391767](https://freesound.org/s/391767/) | METAL SFX & FOLEY, Fast light metal scrapes on sand paper.wav | Alexbuk |
-| [391882](https://freesound.org/s/391882/) | Running with leather bag filled with rocks | Ephisus |
 | [394178](https://freesound.org/s/394178/) | Longbow Release 1.wav | saturdaysoundguy |
 | [394185](https://freesound.org/s/394185/) | Arrow  Loose.wav | saturdaysoundguy |
 | [394754](https://freesound.org/s/394754/) | Fireplace.wav | jovanovich |
@@ -225,8 +224,6 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [395368](https://freesound.org/s/395368/) | Swish 5 | ihitokage |
 | [397952](https://freesound.org/s/397952/) | Thunder Clap And Rumble | Kinoton |
 | [398448](https://freesound.org/s/398448/) | Match Ignite (No Strike) | brachern |
-| [398893](https://freesound.org/s/398893/) | jelly beans 02.wav | Anthousai |
-| [398894](https://freesound.org/s/398894/) | sweetarts 02.wav | Anthousai |
 | [400653](https://freesound.org/s/400653/) | Wood panel small snap crack prise | LampEight |
 | [401346](https://freesound.org/s/401346/) | SFX\_Steps\_Gravel\_Run.wav | GiocoSound |
 | [402181](https://freesound.org/s/402181/) | Live Swoosh\_09.wav | s-cheremisinov |
@@ -248,7 +245,6 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [406071](https://freesound.org/s/406071/) | water - ice - cooler - dropping a chunk of ice into cooler 03.wav | Anthousai |
 | [406073](https://freesound.org/s/406073/) | water - ice - cooler - dropping a chunk of ice into cooler 01.wav | Anthousai |
 | [406076](https://freesound.org/s/406076/) | water - ice - cooler - dropping a chunk of ice into cooler 06.wav | Anthousai |
-| [406285](https://freesound.org/s/406285/) | hit - wooden spoon - dropped onto counter 04.wav | Anthousai |
 | [410369](https://freesound.org/s/410369/) | Eerie Wind | BenjaminNelan |
 | [412430](https://freesound.org/s/412430/) | Small Knife Slide | 1histori |
 | [413854](https://freesound.org/s/413854/) | Ambience - Freezing Rain falling on snow-covered leaves | jaegrover |
