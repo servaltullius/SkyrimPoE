@@ -2720,6 +2720,28 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    void ProjectileRuntime::DrawBowHit(const Core::BowArrowHit& hit, const RE::NiPoint3& at, const RE::NiPoint3& direction, bool onBody)
+    {
+        if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0 || !hit.shot || !hit.shot->gemStats) return;
+        using enum Core::BowGemEffect;
+        const auto effect = hit.shot->gemStats->effect;
+        const char* streak = effect == LightningBeams || effect == StormcallerBolt ? ModelEffects::kArrowStreakLightning :
+            effect == IceShards || effect == Snipe ? ModelEffects::kArrowStreakCold :
+            effect == PoisonBurst ? ModelEffects::kArrowStreakPoison : nullptr;
+        if (!streak) return;
+        constexpr double kShortest = 60.0, kLongest = 520.0;  // 코앞에서 맞으면 자취가 몸에 묻히고, 길면 화면을 가로지른다
+        const auto way = NormalizeVec(direction) * static_cast<float>(std::min(hit.flight.travel.Leg(), kLongest));
+        const auto reach = Core::ReachTo(way.x, way.y, way.z);
+        if (reach && reach->length >= kShortest) {
+            const auto facing = RE::NiPoint3{ static_cast<float>(reach->x), static_cast<float>(reach->y), 0.0f };
+            ModelEffects::Play(streak, at - way, static_cast<float>(reach->length) / ModelEffects::kModelRadius,
+                Core::kArrowStreakSec, facing, reach->up);
+        }
+        if (!onBody) return;
+        if (effect == LightningBeams) DrawArcHit(at, 0.7f);
+        else if (effect == IceShards) ModelEffects::Play(ModelEffects::kIcePuff, at, 1.0f, Core::kIcePuffSec, direction);
+    }
+
     void ProjectileRuntime::DrawPlagueStream(const RE::NiPoint3& corpse, const RE::Actor& target)
     {
         if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;

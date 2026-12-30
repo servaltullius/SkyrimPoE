@@ -382,6 +382,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         const auto& stats = *shot.gemStats;
         if (directTarget && shot.prepared && shot.prepared->ice)
             BowExpansionRuntime::IceHit(shot, directTarget, scaledSkyrimDamage, hit.criticalHit);
+        ProjectileRuntime::DrawBowHit(hit, point, direction, directTarget != nullptr);
         switch (stats.effect) {
         case Core::BowGemEffect::OilGrenade:
         case Core::BowGemEffect::GasArrow:

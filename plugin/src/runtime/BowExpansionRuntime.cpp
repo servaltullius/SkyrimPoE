@@ -228,6 +228,8 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                     if (field.justStarted) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
                 }
                 if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::CycloneWhoosh, field.at);
+                if (field.justStarted && kind == Effect::OilGrenade)
+                    ModelEffects::Play(ModelEffects::kOilSplash, field.at, radius / ModelEffects::kModelRadius, Core::kOilSplashSec);
             }
             if (pulse.lit && !gas) IgniteOil(field);
             if (pulse.lit && gas) {

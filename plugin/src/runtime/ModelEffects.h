@@ -209,6 +209,11 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kStanceRingBlood = "SkyrimPoE\\vfx\\stance_ring_blood.nif";  // 피를 본 뒤의 준비 태세
     inline constexpr const char* kVortexBlade = "SkyrimPoE\\vfx\\vortex_blade.nif";  // 칼날 소용돌이에서 뽑아낸 칼날 하나. 반복. 칼의 한가운데, +Y가 나아가는 쪽
     inline constexpr const char* kFrostNock = "SkyrimPoE\\vfx\\frost_nock.nif";  // 얼음촉을 메기는 순간. 가슴, +Y가 앞
+    inline constexpr const char* kArrowStreakLightning = "SkyrimPoE\\vfx\\arrow_streak_lightning.nif";  // 방금 지나간 화살의 자취. +Y로 100, 끝이 맞은 자리
+    inline constexpr const char* kArrowStreakCold = "SkyrimPoE\\vfx\\arrow_streak_cold.nif";
+    inline constexpr const char* kArrowStreakPoison = "SkyrimPoE\\vfx\\arrow_streak_poison.nif";
+    inline constexpr const char* kIcePuff = "SkyrimPoE\\vfx\\ice_puff.nif";  // 얼음 화살이 맞은 자리
+    inline constexpr const char* kOilSplash = "SkyrimPoE\\vfx\\oil_splash.nif";  // 기름 유탄이 깨진 자리. 바닥. 반경에 맞춘다
 
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.

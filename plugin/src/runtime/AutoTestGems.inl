@@ -591,6 +591,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, value, 3000.0f);
         WearShowcaseAttributes(p);
         DressShowcase(p);
+        // 설치된 타격 연출 모드가 치명타마다 화면에 제 붉은 섬광을 얹는다. 우리 연출이 보이게 치명타가 필요한 장면에서만 켠다.
+        CombatHooks::SetTestCritOverride(0);
         for (std::uint8_t slot = 0; slot < FullGemBuild().size(); ++slot) FillGemSlot(slot, FullGemBuild()[slot]);
         g_shownGems.clear();
         SaveLoad::UpdateState([](PersistentState& st) { st.activeAuraMask = kHeraldMask; });
@@ -792,7 +794,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     wait(1.2f);
     custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(1); });
     shoot("저격수의 징표 + 번개 화살 치명타", { "gem.LightningArrow", { "sup.LightningPenetration", "sup.PinpointCritical" } }, 1.8f, 2.6f);
-    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(-1); });
+    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(0); });
     if (auto* data = RE::TESDataHandler::GetSingleton()) {
         const auto* crossbow = data->LookupForm<RE::TESObjectWEAP>(0x801, "Dawnguard.esm");
         const auto* bolt = data->LookupForm<RE::TESAmmo>(0xBB3, "Dawnguard.esm");
@@ -1069,7 +1071,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
     cast("영혼 공물 + 화염구", { "gem.Fireball", {} }, 2.4f);
     measure(true);
-    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(-1); });
+    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(0); });
     custom([](RE::PlayerCharacter* p) {
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });

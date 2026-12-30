@@ -17,7 +17,7 @@ custom([beforeDemos](RE::PlayerCharacter*) {
 const auto resetDemo = [&](bool restore) {
     custom([restore, beforeDemos](RE::PlayerCharacter* p) {
         g_showcase.facing.reset();
-        CombatHooks::SetTestCritOverride(-1);
+        CombatHooks::SetTestCritOverride(0);
         TakeOffShowcaseGear(p, Core::EquipSlot::OffHand);
         if (std::exchange(beforeDemos->robe, false)) DressShowcase(p);
         SaveLoad::UpdateState([&](PersistentState& state) {
@@ -311,7 +311,7 @@ const auto demoPower = [&](PopularShowcase::Step step) {
         step.gem == "gem.ArmourBreaker" || step.gem == "gem.BloodiedBlade") struck(name);
     custom([](RE::PlayerCharacter*) {
         g_showcase.facing.reset();
-        CombatHooks::SetTestCritOverride(-1);
+        CombatHooks::SetTestCritOverride(0);
     });
 };
 

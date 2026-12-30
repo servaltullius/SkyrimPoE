@@ -77,6 +77,8 @@ namespace SkyrimPoE::Runtime
         static void EndStormCharge(std::uint64_t id);
         // at에서 독이 터지고 그 아래 바닥으로 radius(스카이림 단위)까지 퍼진다. 주 갱신 스레드에서만 부른다.
         static void DrawPoisonBurst(const RE::NiPoint3& at, float radius);
+        // 원소와 독 화살이 at에 맞는 순간. 날아온 길의 자취와, 몸에 맞았으면(onBody) 그 자리의 섬광이나 서리를 그린다. 주 갱신 스레드에서만 부른다.
+        static void DrawBowHit(const Core::BowArrowHit& hit, const RE::NiPoint3& at, const RE::NiPoint3& direction, bool onBody);
         // at에서 반경 radius(스카이림 단위)로 터진 뒤에 남는 것을 그린다. 폭발 연출은 부르는 쪽이 따로 그린다.
         // 같은 자리의 앞선 여운이 아직 뚜렷하면 그리지 않는다. 주 갱신 스레드에서만 부른다.
         static void DrawLinger(Core::LingerKind kind, const RE::NiPoint3& at, float radius);

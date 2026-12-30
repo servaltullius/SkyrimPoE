@@ -71,6 +71,9 @@ namespace SkyrimPoE::Core
     inline constexpr float kWhisperLinkSec = 0.5f;
     inline constexpr float kFrostNockSec = 0.8f;
     inline constexpr float kWolfRiseSec = 1.0f;
+    inline constexpr float kArrowStreakSec = 0.35f;
+    inline constexpr float kIcePuffSec = 0.9f;
+    inline constexpr float kOilSplashSec = 0.9f;
 
     // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
     // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.

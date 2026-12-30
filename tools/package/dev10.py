@@ -537,7 +537,8 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "vine_over.nif", "wind_stage.nif", "ghost_stage.nif", "living_bomb.nif", "mirage_archer.nif", "oil_pool.nif", "oil_coat.nif",
               "whisper_link.nif", "stance_ring.nif", "stance_ring_blood.nif", "vortex_blade.nif", "aura_blood.nif", "frost_nock.nif", "spend_frenzy.nif", "spend_endurance.nif", "spend_power.nif", "spend_fire.nif",
               "spend_cold.nif", "spend_lightning.nif", "sign_parry.nif", "sign_cull.nif", "sign_sense.nif", "sign_grasp.nif", "sign_prey.nif",
-              "arc_surge_a.nif", "arc_surge_b.nif")
+              "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif",
+              "ice_puff.nif", "oil_splash.nif")
 
 
 def install_rain_assets(package):
