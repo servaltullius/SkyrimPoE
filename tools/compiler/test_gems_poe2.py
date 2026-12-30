@@ -151,6 +151,10 @@ def test_decision_408_preserves_the_existing_gem_records(catalog):
         gem.pop("effectKo", None)
         for effect in gem["effects"]:
             effect.pop("description", None)
+    # 결정 581이 원작 한국어판의 이름으로 고쳤다.
+    for content_id, key in (("gem.Cyclone", "nameKo"), ("gem.CastOnCriticalStrike", "helpKo")):
+        assert "회오리바람" in unchanged[content_id][key]
+        unchanged[content_id][key] = unchanged[content_id][key].replace("회오리바람", "사이클론")
     payload = json.dumps(unchanged, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     # 결정 408 직전 팩의 43종. 의미 지문과 달리 레벨별 수치와 폼·표시 필드를 함께 고정한다.
     assert hashlib.sha256(payload).hexdigest() == "90a08447d3a45d95d0ed9d5ff5a6f3d275d1909bf286ebc2a66f62bbe3c307f9"

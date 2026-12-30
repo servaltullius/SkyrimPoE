@@ -119,6 +119,8 @@ class TestFormIdLedger(unittest.TestCase):
         self.bundle = [row for row in formid_ledger.read_json(formid_ledger.DEFAULT_GEM_BUNDLE)
                        if row["contentId"] in frozen_gem_ids]
         self.assertEqual(len(self.bundle), 43)
+        # 결정 581이 고친 이름은 얼린 ESP에 없다.
+        next(row for row in self.bundle if row["contentId"] == "gem.Cyclone")["nameKo"] = "사이클론"
         self.bundle_path = self.temp_path / "gem-bundle.json"
         write_json(self.bundle_path, self.bundle)
 
