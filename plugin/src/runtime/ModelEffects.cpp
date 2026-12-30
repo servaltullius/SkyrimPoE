@@ -78,29 +78,40 @@ namespace SkyrimPoE::Runtime::ModelEffects
             return facing;
         }
 
-        RE::BSTempEffectParticle* Spawn(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward = {},
-            const Core::FloorNormal& up = {})
+        RE::BSTempEffectParticle* Spawn(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiMatrix3& turned)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* cell = player && player->Is3DLoaded() ? player->GetParentCell() : nullptr;
             if (!cell || !std::isfinite(scale) || scale <= 0.0f || !std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return nullptr;
             if (!KeepMaster(model)) return nullptr;
             // NiPoint3를 받는 쪽은 회전이 아니라 법선이라 영벡터를 주면 모델이 점으로 찌그러진다. 행렬을 받는 쪽을 쓴다.
-            return RE::BSTempEffectParticle::Spawn(cell, seconds, model, Facing(forward, up), at, scale, kCloneModel, nullptr);
+            return RE::BSTempEffectParticle::Spawn(cell, seconds, model, turned, at, scale, kCloneModel, nullptr);
         }
     }
 
     bool Play(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward,
         const Core::FloorNormal& up)
     {
-        return Spawn(model, at, scale, seconds, forward, up) != nullptr;
+        return Spawn(model, at, scale, seconds, Facing(forward, up)) != nullptr;
+    }
+
+    bool PlayAlong(const char* model, const RE::NiPoint3& from, const RE::NiPoint3& to, float length, float seconds, float roll)
+    {
+        const auto delta = to - from;
+        const auto turned = Core::ModelAlong(delta.x, delta.y, delta.z, roll);
+        if (!turned || !(length > 0.0f)) return false;
+        RE::NiMatrix3 matrix;
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t column = 0; column < 3; ++column) matrix.entry[row][column] = (*turned)[row][column];
+        }
+        return Spawn(model, from, delta.Length() / length, seconds, matrix) != nullptr;
     }
 
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward)
     {
         const auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) return false;
-        auto* effect = Spawn(model, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, height }, scale, seconds, forward);
+        auto* effect = Spawn(model, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, height }, scale, seconds, Facing(forward));
         if (effect) WornEffects().push_back({ RE::NiPointer<RE::BSTempEffectParticle>(effect), height });
         return effect != nullptr;
     }
@@ -130,7 +141,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
         }
         if (it == effects.end()) {
             std::erase_if(effects, [](const auto& entry) { return Ended(entry.second.effect); });
-            auto* effect = Spawn(model, at, scale, kLeaseSec, forward, up);
+            auto* effect = Spawn(model, at, scale, kLeaseSec, Facing(forward, up));
             if (effect) effects.emplace(key, Held{ model, RE::NiPointer<RE::BSTempEffectParticle>(effect) });
             return;
         }

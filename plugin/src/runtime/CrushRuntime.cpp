@@ -481,9 +481,16 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             }
         }
 
-        void Dust(Point at, double radius)
+        // 땅을 부수지 않고 퍼지기만 하는 충격파
+        void ShockWave(Point at, double radius)
         {
-            ModelEffects::Play(ModelEffects::kIronNova, at, static_cast<float>(radius / ModelEffects::kModelRadius), 0.42f);
+            ModelEffects::Play(ModelEffects::kShockRing, at, static_cast<float>(radius / ModelEffects::kModelRadius), Core::kShockRingSec);
+        }
+
+        // 흙과 돌이 솟는 충격. way가 있으면 그쪽으로 돌려 놓는다.
+        void BreakGround(Point at, double radius, Point way = {})
+        {
+            ModelEffects::Play(ModelEffects::kEarthBurst, at, static_cast<float>(radius / ModelEffects::kModelRadius), Core::kEarthBurstSec, way);
         }
 
         void ArmourStrike(const Session& s, const Cast& c, Actor* actor, bool directAim)
@@ -495,7 +502,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const auto hand = c.left ? Hand::Off : Hand::Main;
             const auto impact = directAim ? Effect::DirectStrike : Effect::Attack;
             const double splash = c.contact.splashRadius * kScale;
-            Dust(center, splash > 0 ? splash : 75);
+            ModelEffects::Play(ModelEffects::kBreakerHit, center + Point{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(),
+                Core::kBreakerHitSec, center - origin);
+            if (splash > 0) ShockWave(center, splash);
             SoundEffects::Play(Cue::IronNova, center);
             if (!Hit(s, c, actor, impact, hand, 1)) return;
             std::vector<RE::ActorHandle> touched;
@@ -740,7 +749,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             job.from = *ground;
             const auto center = sunder ? (*ground + from) * 0.5f : *ground;
             const double radius = sunder ? std::max(c.Radius(), length * 0.7) : c.Radius();
-            Dust(center, radius);
+            BreakGround(center, radius, direction);
             if (!job.step) SoundEffects::Play(Cue::IronNovaStrong, center);
             job.wave.Step();
             const auto extra = c.data.SpikeMultiplier(static_cast<unsigned>(s.pillars.size()));
@@ -757,7 +766,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 if (sunder && job.wave.Emit(c.data.limit)) bursts.emplace_back(id, at);
             });
             for (const auto& [source, at] : bursts) {
-                Dust(at, c.Radius(true));
+                ShockWave(at, c.Radius(true));
                 Area(s, c, at, c.Radius(true), [&](Actor* actor) {
                     if (job.wave.Shock(source, actor->GetFormID())) Strike(s, c, actor, at, Effect::Shock, 1);
                 });
@@ -787,7 +796,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             if (fiery) Flame(center, radius);
             else if (leap) ModelEffects::Play(ModelEffects::kLeapLand, center,
                 static_cast<float>(radius / ModelEffects::kModelRadius), Core::kLeapLandSec);
-            else Dust(center, radius);
+            else BreakGround(center, radius);
             SoundEffects::Play(fiery ? Cue::CastFire : leap ? Cue::LeapLand : Cue::IronNovaStrong, center);
             bool notified = false;
             Area(s, c, center, radius, [&](Actor* actor) {
@@ -924,7 +933,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             s.blocking = true;
             s.nextPulse = s.now + source->data.shield.Interval(source->speed);
             const auto at = player->GetPosition();
-            Dust(at, source->Radius());
+            ShockWave(at, source->Radius());
             SoundEffects::Play(Cue::IronNova, at);
             PassiveRuntime::Record(Core::PassiveCondition::Attacked, s.scene.generation);
             Pulse(s, *source, at, Effect::Attack);

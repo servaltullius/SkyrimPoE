@@ -55,6 +55,12 @@ namespace SkyrimPoE::Core
         { "curse_weakness", 0.15 }, { "curse_despair", 0.15 }, { "wind_dance", 0.15 }, { "ghost_dance", 0.20 },
     } };
 
+    // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.
+    [[nodiscard]] constexpr bool IsLoop(SoundCue cue) noexcept
+    {
+        return cue < SoundCue::Count && !(kSoundCueRules[static_cast<std::size_t>(cue)].minGapSec > 0.0);
+    }
+
     struct SoundPoint
     {
         float x{}, y{}, z{};
@@ -85,13 +91,13 @@ namespace SkyrimPoE::Core
 
         void Play(SoundCue cue, const SoundPoint& at, double delaySec = 0.0)
         {
-            if (cue < SoundCue::Count && m_pending.size() < kMaxPending) m_pending.push_back({ { cue, at }, delaySec });
+            if (cue < SoundCue::Count && !IsLoop(cue) && m_pending.size() < kMaxPending) m_pending.push_back({ { cue, at }, delaySec });
         }
 
         // 반복음. 갱신마다 부르는 동안만 이어진다.
         void Hold(SoundCue cue, const SoundPoint& at)
         {
-            if (cue < SoundCue::Count) m_holds.push_back({ cue, at });
+            if (IsLoop(cue)) m_holds.push_back({ cue, at });
         }
 
         [[nodiscard]] Frame Advance(double seconds, const SoundPoint& listener)

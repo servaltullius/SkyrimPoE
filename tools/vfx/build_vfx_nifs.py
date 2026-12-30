@@ -8,7 +8,7 @@ Outputs under data/vfx/:
   - fire_burst.nif     : blink of light + boiling ball of fire + torn flames + ground wave + 46 sparks, all inside radius 170
   - shock_burst.nif    : 14 branched 3D lightning arcs + shockwave ring + filament halo + 36 sparks + light rays
   - slam_burst.nif     : ground cracks + low shockwave ring + dust wall + grit + impact flash (P4b-4 aftershock)
-  - arc_bolt.nif       : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
+  - arc_bolt*.nif      : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
   - frost_dart.nif     : sharp 6-sided crystal ice lance + speed rays + frost wisp trail + trailing ice sparkles
   - arrow_rain.nif     : one slanting arrow of Rain of Arrows, its dust, and the arrow left standing in the ground
   - hailstorm.nif      : one ice bolt of Hailstorm Rounds with its frost trail, burst and leftover ice
@@ -680,33 +680,6 @@ def make_impact_disc(
     return verts, tris
 
 
-def make_starburst_rays(
-    radius: float = 140.0,
-    height: float = 65.0,
-    segments: int = 36,
-    z_center: float = 28.0,
-    color_in: tuple[int, int, int, int] = (255, 255, 255, 255),
-    color_out: tuple[int, int, int, int] = (255, 220, 160, 0),
-):
-    """Conical/flared 360-degree light-ray burst mapped to fxlightrays.dds (rays run vertically across V, repeat across U)."""
-    verts = []
-    tris = []
-    for i in range(segments + 1):
-        t = i / segments
-        ang = t * 2.0 * math.pi
-        ca, sa = math.cos(ang), math.sin(ang)
-        u = t * 2.5
-        # Inner bright spine (V=0.5 is peak brightness of fxlightrays.dds!) -> outer faded edge (V=0.05)
-        verts.append(((radius * 0.10 * ca, radius * 0.10 * sa, z_center), (u, 0.50), color_in))
-        verts.append(((radius * ca, radius * sa, z_center + height * (0.4 + 0.6 * math.sin(ang * 7.0) ** 2)), (u, 0.04), color_out))
-    for i in range(segments):
-        b0 = i * 2
-        b1 = (i + 1) * 2
-        tris.append((b0, b1, b0 + 1))
-        tris.append((b0 + 1, b1, b1 + 1))
-    return verts, tris
-
-
 def make_radial_ice_shards(
     count: int = 20,
     r_min: float = 95.0,
@@ -914,36 +887,6 @@ def make_radial_shock_bolts(
     return verts, tris
 
 
-def make_ice_lance(
-    y_back: float = -16.0,
-    y_mid: float = 4.0,
-    y_tip: float = 36.0,
-    radius: float = 4.6,
-    sides: int = 6,
-    color_tip: tuple[int, int, int, int] = (255, 255, 255, 255),
-    color_mid: tuple[int, int, int, int] = (205, 245, 255, 255),
-    color_back: tuple[int, int, int, int] = (120, 210, 255, 165),
-):
-    """Sleek 6-sided faceted crystalline ice lance along +Y using IceShards01.dds cell (0,0)."""
-    u0, u1 = 0.02, 0.23
-    v0, v1 = 0.02, 0.23
-    um, vm = 0.125, 0.125
-    verts = [((0.0, y_tip, 0.0), (um, v0), color_tip)]
-    for i in range(sides):
-        ang = (i / sides) * 2.0 * math.pi
-        ca, sa = math.cos(ang), math.sin(ang)
-        u = u0 + (u1 - u0) * (0.5 + 0.5 * ca)
-        verts.append(((radius * ca, y_mid, radius * sa), (u, vm), color_mid))
-    verts.append(((0.0, y_back, 0.0), (um, v1), color_back))
-    back_idx = sides + 1
-    tris = []
-    for i in range(sides):
-        nxt = (i + 1) % sides
-        tris.append((0, 1 + i, 1 + nxt))
-        tris.append((back_idx, 1 + nxt, 1 + i))
-    return verts, tris
-
-
 def make_tapered_trail_ribbon(
     y_tail: float = -54.0,
     y_head: float = 24.0,
@@ -1030,824 +973,6 @@ def make_orbiting_sparks(
 # ---------------------------------------------------------------------------
 # High-detail VFX NIF builders
 # ---------------------------------------------------------------------------
-
-def build_ball_lightning() -> bytes:
-    """High-detail PoE2 Ball Lightning: swirling plasma core + 3 branched lightning shells + filament corona + 18 sparks."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    # 1. Compact bright blue-white plasma heart
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.78, 0.94, 1.0, 1.0),
-        base_color_scale=2.4,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    cv, ct = make_uv_sphere(7.5, stacks=8, slices=12, color=(240, 250, 255, 255))
-    core_shape = nb.add_trishape("BallLightningCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha)
-
-    # 2. Luminous Fresnel swirling plasma sphere (PoE2 ball_lightning core silhouette: crisp glowing orb inside outer ribbons)
-    plasma_shader = nb.reserve("BSEffectShaderProperty")
-    p_uv = nb.add_shader_float_controller(
-        target_shader_idx=plasma_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.80, keys=[(0.0, 0.0), (0.80, 1.0)], loop=True,
-    )
-    nb.set_block(
-        plasma_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.42, 0.78, 1.0, 0.85),
-            base_color_scale=2.2,
-            slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE | SLSF1_SOFT_EFFECT | SLSF1_USE_FALLOFF,
-            controller=p_uv,
-        ),
-    )
-    pv, pt = make_uv_sphere(13.8, stacks=10, slices=16, color=(185, 232, 255, 215), uv_scale=(2.0, 2.0), perturbed=0.9)
-    plasma_shape = nb.add_trishape("BallLightningPlasma", pv, pt, shader_idx=plasma_shader, alpha_idx=alpha)
-    plasma_node = nb.reserve("NiNode")
-    p_rot = nb.add_xyz_rotation_controller(
-        target_idx=plasma_node, duration=1.0,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi)), loop=True,
-    )
-    nb.set_block(plasma_node, "NiNode", nb.pack_node("PlasmaNode", flags=0x0000000E, controller=p_rot, children=[plasma_shape]))
-
-    # 3. Three sleek orthogonal orbiting lightning ribbons outside the plasma sphere (fxlightningbolt01.dds)
-    arc_nodes = []
-    configs = [
-        ("ArcShellA", 19.0, 9.5, 1, 0.50, (0.02, 0.48), (0.0, 0.0, 0.0), ((0.0, 2.0 * math.pi), (0.0, 0.0), (0.0, 2.0 * math.pi))),
-        ("ArcShellB", 21.5, 9.0, 2, 0.64, (0.52, 0.98), (1.05, 0.35, 0.2), ((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi))),
-        ("ArcShellC", 17.4, 8.5, 3, 0.44, (0.02, 0.48), (0.4, 1.2, 0.8), ((0.0, -2.0 * math.pi), (0.0, 2.0 * math.pi), (0.0, 0.0))),
-    ]
-    for name, rad, width, seed, dur, u_rng, init_rot, spin_axes in configs:
-        arc_shader = nb.reserve("BSEffectShaderProperty")
-        uv_ctrl = nb.add_shader_float_controller(
-            target_shader_idx=arc_shader, variable=SHADER_VAR_V_OFFSET,
-            duration=dur, keys=[(0.0, 0.0), (dur, 2.0)], loop=True,
-        )
-        nb.set_block(
-            arc_shader, "BSEffectShaderProperty",
-            nb.pack_effect_shader(
-                source_texture=r"textures\effects\fxlightningbolt01.dds",
-                greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-                base_color=(0.56, 0.86, 1.0, 1.0),
-                base_color_scale=2.9,
-                controller=uv_ctrl,
-            ),
-        )
-        av, at = make_jagged_ring(rad, width, segments=36, jagged_amp=3.4, seed=seed, uv_repeats=3.0, u_range=u_rng)
-        shape_idx = nb.add_trishape(f"{name}Mesh", av, at, shader_idx=arc_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(*init_rot))
-        node_idx = nb.reserve("NiNode")
-        ctrl_idx = nb.add_xyz_rotation_controller(target_idx=node_idx, duration=dur, axis_angles=spin_axes, loop=True)
-        nb.set_block(node_idx, "NiNode", nb.pack_node(name, flags=0x0000000E, controller=ctrl_idx, children=[shape_idx]))
-        arc_nodes.append(node_idx)
-
-    # 4. Outer razor-thin filament corona (shockarcs01.dds) + 18 orbiting spark motes
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    f_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.38, keys=[(0.0, 0.0), (0.38, 1.0)], loop=True,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=2.6,
-            controller=f_uv,
-        ),
-    )
-    fv, ft = make_jagged_ring(22.5, 9.0, segments=32, jagged_amp=4.2, seed=7, uv_repeats=2.0, u_range=(0.01, 0.24))
-    fil_shape = nb.add_trishape("CoronaFilaments", fv, ft, shader_idx=fil_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(0.7, 0.5, 0.0))
-
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.72, 0.92, 1.0, 1.0),
-        base_color_scale=2.8,
-    )
-    mv, mt = make_orbiting_sparks(count=18, r_min=15.0, r_max=24.0, size=4.0, seed=3)
-    mote_shape = nb.add_trishape("OrbitSparks", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-    corona_node = nb.reserve("NiNode")
-    c_rot = nb.add_xyz_rotation_controller(
-        target_idx=corona_node, duration=0.62,
-        axis_angles=((0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi), (0.0, 2.0 * math.pi)), loop=True,
-    )
-    nb.set_block(corona_node, "NiNode", nb.pack_node("CoronaNode", flags=0x0000000E, controller=c_rot, children=[fil_shape, mote_shape]))
-
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("BallLightningRoot", extra_data=[bsx], children=[core_shape, plasma_node, *arc_nodes, corona_node]),
-    )
-    return nb.build()
-
-
-def build_spark_proj() -> bytes:
-    """High-detail sleek PoE2 ground-skimming Spark: branched fxlightningbolt01 + shockarcs01 filaments + 12 sparks."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    bolt_shader = nb.reserve("BSEffectShaderProperty")
-    uv_ctrl = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.18, keys=[(0.0, 0.0), (0.18, 2.0)], loop=True,
-    )
-    nb.set_block(
-        bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=uv_ctrl,
-        ),
-    )
-
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    f_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.16, keys=[(0.0, 0.0), (0.16, 1.5)], loop=True,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.54, 0.84, 1.0, 1.0),
-            base_color_scale=3.1,
-            controller=f_uv,
-        ),
-    )
-
-    # 1b. Crisp bright inner core ribbon (ShockBoltTile01.dds) so ground-skimming Spark reads boldly in daylight
-    core_bolt_shader = nb.reserve("BSEffectShaderProperty")
-    cb_uv = nb.add_shader_float_controller(
-        target_shader_idx=core_bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.16, keys=[(0.0, 0.0), (0.16, 2.0)], loop=True,
-    )
-    nb.set_block(
-        core_bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\ShockBoltTile01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.76, 0.94, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=cb_uv,
-        ),
-    )
-
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.82, 0.95, 1.0, 1.0),
-        base_color_scale=2.7,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.76, 0.94, 1.0, 1.0),
-        base_color_scale=3.2,
-    )
-
-    # 2 crossed branched main lightning ribbons + 1 bold inner spine + 2 outer wild filaments (44u for daylight readability)
-    rv0, rt0 = make_zigzag_bolt_ribbon(length=44.0, width=12.0, segments=8, jagged_amp=5.8, roll_rad=0.0, phase=0.3, u_range=(0.02, 0.48))
-    rv1, rt1 = make_zigzag_bolt_ribbon(length=44.0, width=12.0, segments=8, jagged_amp=5.8, roll_rad=math.pi * 0.5, phase=2.1, u_range=(0.52, 0.98))
-    cbv, cbt = make_zigzag_bolt_ribbon(length=42.0, width=6.2, segments=8, jagged_amp=5.2, roll_rad=0.4, phase=0.3, u_range=(0.0, 1.0))
-    fv0, ft0 = make_zigzag_bolt_ribbon(length=42.0, width=8.5, segments=8, jagged_amp=9.5, roll_rad=math.pi * 0.25, phase=3.7, u_range=(0.01, 0.24), v_range=(0.02, 0.54))
-    fv1, ft1 = make_zigzag_bolt_ribbon(length=42.0, width=8.5, segments=8, jagged_amp=9.5, roll_rad=math.pi * 0.75, phase=5.2, u_range=(0.51, 0.74), v_range=(0.02, 0.54))
-
-    s0 = nb.add_trishape("SparkBoltA", rv0, rt0, shader_idx=bolt_shader, alpha_idx=alpha)
-    s1 = nb.add_trishape("SparkBoltB", rv1, rt1, shader_idx=bolt_shader, alpha_idx=alpha)
-    sc_bolt = nb.add_trishape("SparkCoreBolt", cbv, cbt, shader_idx=core_bolt_shader, alpha_idx=alpha)
-    f0 = nb.add_trishape("SparkFilA", fv0, ft0, shader_idx=fil_shader, alpha_idx=alpha)
-    f1 = nb.add_trishape("SparkFilB", fv1, ft1, shader_idx=fil_shader, alpha_idx=alpha)
-
-    cv, ct = make_uv_sphere(3.8, stacks=6, slices=10, color=(240, 250, 255, 255))
-    core_shape = nb.add_trishape("SparkCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha, translation=(0.0, 8.0, 0.0))
-
-    mv, mt = make_orbiting_sparks(count=12, r_min=4.0, r_max=10.5, y_span=(-16.0, 18.0), size=3.4, seed=5)
-    mote_shape = nb.add_trishape("SparkMotes", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-
-    spin_node = nb.reserve("NiNode")
-    spin_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=spin_node, duration=0.26,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, 0.0)), loop=True,
-    )
-    nb.set_block(spin_node, "NiNode", nb.pack_node("SparkSpinNode", flags=0x0000000E, controller=spin_ctrl, children=[s0, s1, sc_bolt, f0, f1, core_shape, mote_shape]))
-    nb.set_block(root, "BSFadeNode", nb.pack_node("SparkProjRoot", extra_data=[bsx], children=[spin_node]))
-    return nb.build()
-
-
-def build_ice_nova() -> bytes:
-    """High-detail PoE2 Ice Nova: shockwave disc + swirling frost ring + 2-tier 30 shards + ice wisps + 52 flying sparks + light rays (0.65s AppInit)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.65
-
-    # 1. Fast leading ground frost shockwave ring (PoE2 staggered dual-ring: fast 0.40s outer pulse)
-    pulse_dur = 0.40
-    pulse_shader = nb.reserve("BSEffectShaderProperty")
-    pulse_a = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=pulse_dur, keys=[(0.0, 1.0), (0.12, 0.94), (0.28, 0.36), (pulse_dur, 0.0)], loop=False,
-    )
-    pulse_uv = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=pulse_dur, keys=[(0.0, 0.0), (pulse_dur, 1.4)], loop=False, next_controller=pulse_a,
-    )
-    nb.set_block(
-        pulse_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.74, 0.96, 1.0, 1.0),
-            base_color_scale=3.4,
-            controller=pulse_uv,
-        ),
-    )
-    pv, pt = make_expanding_ring(
-        inner_r=218.0, outer_r=292.0, segments=64, z_height=10.0, jagged_outer=14.0, uv_repeats=6.0,
-        c_in=(165, 232, 255, 0), c_mid=(245, 253, 255, 255), c_out=(150, 225, 255, 0),
-    )
-    pulse_shape = nb.add_trishape("IceNovaPulseRing", pv, pt, shader_idx=pulse_shader, alpha_idx=alpha)
-    pulse_node = nb.reserve("NiNode")
-    pulse_sc = nb.add_scale_only_controller(
-        target_idx=pulse_node, duration=pulse_dur,
-        scale_keys=[(0.0, 0.12), (0.14, 0.80), (0.30, 1.08), (pulse_dur, 1.24)], loop=False,
-    )
-    nb.set_block(pulse_node, "NiNode", nb.pack_node("IceNovaPulseNode", flags=0x0000000E, controller=pulse_sc, children=[pulse_shape]))
-
-    # 2. Slower sweeping frost mist wave ring (0.65s trailing wave)
-    ring_shader = nb.reserve("BSEffectShaderProperty")
-    ring_a = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.85), (0.20, 0.94), (0.48, 0.45), (dur, 0.0)], loop=False,
-    )
-    ring_uv = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 1.5)], loop=False, next_controller=ring_a,
-    )
-    nb.set_block(
-        ring_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.56, 0.88, 1.0, 1.0),
-            base_color_scale=3.4,
-            controller=ring_uv,
-        ),
-    )
-    rv, rt = make_expanding_ring(inner_r=108.0, outer_r=275.0, segments=56, z_height=30.0, jagged_outer=36.0)
-    ring_shape = nb.add_trishape("IceNovaRingMesh", rv, rt, shader_idx=ring_shader, alpha_idx=alpha)
-    ring_node = nb.reserve("NiNode")
-    ring_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=ring_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, 0.45)), loop=False,
-        scale_keys=[(0.0, 0.14), (0.20, 0.74), (0.46, 1.02), (dur, 1.14)],
-    )
-    nb.set_block(ring_node, "NiNode", nb.pack_node("IceNovaRingNode", flags=0x0000000E, controller=ring_ctrl, children=[ring_shape]))
-
-    # 3. PoE2-inspired slender 3D faceted crystalline icicle spires (22 outer angled needles + 14 steeper inner spires)
-    shard_shader = nb.reserve("BSEffectShaderProperty")
-    shard_a = nb.add_shader_float_controller(
-        target_shader_idx=shard_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.20, 0.94), (0.48, 0.36), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        shard_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\IceShards01.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.72, 0.94, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=shard_a,
-        ),
-    )
-    sv1, st1 = make_radial_ice_shards(
-        count=22, r_min=115.0, r_max=225.0, base_radius=8.0,
-        length_min=62.0, length_max=104.0, tilt_deg_min=34.0, tilt_deg_max=56.0,
-        z_base=2.0, phase_offset=0.0, seed=11,
-    )
-    sv2, st2 = make_radial_ice_shards(
-        count=14, r_min=48.0, r_max=115.0, base_radius=6.8,
-        length_min=70.0, length_max=118.0, tilt_deg_min=14.0, tilt_deg_max=34.0,
-        z_base=4.0, phase_offset=0.22, seed=29,
-    )
-    shard_s1 = nb.add_trishape("IceNovaShardsOuter", sv1, st1, shader_idx=shard_shader, alpha_idx=alpha)
-    shard_s2 = nb.add_trishape("IceNovaShardsInner", sv2, st2, shader_idx=shard_shader, alpha_idx=alpha)
-    shard_node = nb.reserve("NiNode")
-    shard_sc = nb.add_scale_only_controller(
-        target_idx=shard_node, duration=dur,
-        scale_keys=[(0.0, 0.16), (0.16, 0.86), (0.42, 1.04), (dur, 1.08)], loop=False,
-    )
-    nb.set_block(shard_node, "NiNode", nb.pack_node("IceNovaShardsNode", flags=0x0000000E, controller=shard_sc, children=[shard_s1, shard_s2]))
-
-    # 4. Swirling ethereal frost wisps ring (magicicewisps.dds 2x2 cells!)
-    wisp_shader = nb.reserve("BSEffectShaderProperty")
-    wisp_a = nb.add_shader_float_controller(
-        target_shader_idx=wisp_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.0), (0.12, 0.85), (0.42, 0.55), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        wisp_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\magicicewisps.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.64, 0.92, 1.0, 1.0),
-            base_color_scale=2.8,
-            slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE | SLSF1_SOFT_EFFECT,
-            controller=wisp_a,
-        ),
-    )
-    wv, wt = make_wisp_cards_ring(count=8, radius=165.0, card_size=115.0, z_height=45.0)
-    wisp_shape = nb.add_trishape("IceNovaWispsMesh", wv, wt, shader_idx=wisp_shader, alpha_idx=alpha)
-    wisp_node = nb.reserve("NiNode")
-    wisp_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=wisp_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, -0.65)), loop=False,
-        scale_keys=[(0.0, 0.25), (0.25, 0.90), (dur, 1.22)],
-    )
-    nb.set_block(wisp_node, "NiNode", nb.pack_node("IceNovaWispsNode", flags=0x0000000E, controller=wisp_ctrl, children=[wisp_shape]))
-
-    # 5. 52 flying ice crystal sparkles bursting outward
-    spark_shader = nb.reserve("BSEffectShaderProperty")
-    spark_a = nb.add_shader_float_controller(
-        target_shader_idx=spark_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.25, 0.95), (0.50, 0.45), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        spark_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\sparksgrayglow.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.78, 0.96, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=spark_a,
-        ),
-    )
-    dv, dt = make_spark_debris_cloud(
-        count=52, r_min=40.0, r_max=265.0, z_min=8.0, z_max=110.0,
-        streak_len=14.0, streak_w=6.0,
-        color_hot=(245, 253, 255, 255), color_outer=(145, 225, 255, 210), seed=2,
-    )
-    debris_shape = nb.add_trishape("IceNovaSparksMesh", dv, dt, shader_idx=spark_shader, alpha_idx=alpha)
-    debris_node = nb.reserve("NiNode")
-    debris_sc = nb.add_scale_only_controller(
-        target_idx=debris_node, duration=dur,
-        scale_keys=[(0.0, 0.14), (0.22, 0.78), (dur, 1.16)], loop=False,
-    )
-    nb.set_block(debris_node, "NiNode", nb.pack_node("IceNovaSparksNode", flags=0x0000000E, controller=debris_sc, children=[debris_shape]))
-
-    # 6. Crisp glacial light-ray starburst core (0.34s)
-    ray_dur = 0.34
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    ray_a = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=ray_dur, keys=[(0.0, 1.0), (0.12, 0.75), (ray_dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.72, 0.95, 1.0, 1.0),
-            base_color_scale=3.0,
-            controller=ray_a,
-        ),
-    )
-    ryv, ryt = make_starburst_rays(radius=165.0, height=78.0, segments=36, z_center=22.0,
-                                   color_in=(240, 252, 255, 255), color_out=(120, 215, 255, 0))
-    ray_shape = nb.add_trishape("IceNovaRaysMesh", ryv, ryt, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_node = nb.reserve("NiNode")
-    ray_sc = nb.add_scale_only_controller(
-        target_idx=ray_node, duration=ray_dur, scale_keys=[(0.0, 0.25), (0.14, 0.95), (ray_dur, 1.25)], loop=False,
-    )
-    nb.set_block(ray_node, "NiNode", nb.pack_node("IceNovaRaysNode", flags=0x0000000E, controller=ray_sc, children=[ray_shape]))
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("IceNovaRoot", extra_data=[bsx, text_keys], children=[pulse_node, ring_node, shard_node, wisp_node, debris_node, ray_node]),
-    )
-    return nb.build()
-
-
-def build_shock_burst() -> bytes:
-    """High-detail PoE2 Arc Impact / Shock Nova burst: 14 branched 3D bolts + shockwave disc + filament halo + 36 sparks + light rays (0.48s AppInit)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.48
-
-    # 1. 14 branched 3D lightning arcs (fxlightningbolt01.dds!)
-    bolt_shader = nb.reserve("BSEffectShaderProperty")
-    bolt_a = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.12, 0.94), (0.22, 0.52), (0.30, 0.85), (dur, 0.0)], loop=False,
-    )
-    bolt_uv = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.6)], loop=False, next_controller=bolt_a,
-    )
-    nb.set_block(
-        bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.72, 0.92, 1.0, 1.0),
-            base_color_scale=3.5,
-            controller=bolt_uv,
-        ),
-    )
-    bv, bt = make_radial_shock_bolts(count=14, inner_r=10.0, outer_r=132.0, width=18.0, jagged_amp=13.0, segments=8)
-    bolt_shape = nb.add_trishape("ShockBurstBoltsMesh", bv, bt, shader_idx=bolt_shader, alpha_idx=alpha)
-    bolt_node = nb.reserve("NiNode")
-    bolt_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=bolt_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, 1.1)), loop=False,
-        scale_keys=[(0.0, 0.32), (0.12, 0.98), (dur, 1.18)],
-    )
-    nb.set_block(bolt_node, "NiNode", nb.pack_node("ShockBurstBoltsNode", flags=0x0000000E, controller=bolt_ctrl, children=[bolt_shape]))
-
-    # 2. High-res expanding electric shockwave ring (swirltile.dds 512x512, zero pixelation at 4K)
-    pulse_dur = 0.38
-    pulse_shader = nb.reserve("BSEffectShaderProperty")
-    pulse_a = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=pulse_dur, keys=[(0.0, 1.0), (0.12, 0.85), (pulse_dur, 0.0)], loop=False,
-    )
-    pulse_uv = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=pulse_dur, keys=[(0.0, 0.0), (pulse_dur, 1.6)], loop=False, next_controller=pulse_a,
-    )
-    nb.set_block(
-        pulse_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.62, 0.88, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=pulse_uv,
-        ),
-    )
-    pv, pt = make_expanding_ring(
-        inner_r=82.0, outer_r=126.0, segments=48, z_height=8.0, jagged_outer=10.0, uv_repeats=5.0,
-        c_in=(145, 210, 255, 0), c_mid=(235, 248, 255, 255), c_out=(120, 195, 255, 0),
-    )
-    pulse_shape = nb.add_trishape("ShockBurstPulseRing", pv, pt, shader_idx=pulse_shader, alpha_idx=alpha)
-    pulse_node = nb.reserve("NiNode")
-    pulse_sc = nb.add_scale_only_controller(
-        target_idx=pulse_node, duration=pulse_dur, scale_keys=[(0.0, 0.18), (0.14, 0.88), (pulse_dur, 1.24)], loop=False,
-    )
-    nb.set_block(pulse_node, "NiNode", nb.pack_node("ShockBurstPulseNode", flags=0x0000000E, controller=pulse_sc, children=[pulse_shape]))
-
-    # 3. Tilted crackling filament halo (shockarcs01.dds)
-    ring_shader = nb.reserve("BSEffectShaderProperty")
-    ring_a = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.95), (0.16, 0.85), (0.36, 0.35), (dur, 0.0)], loop=False,
-    )
-    ring_uv = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.0)], loop=False, next_controller=ring_a,
-    )
-    nb.set_block(
-        ring_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.58, 0.86, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=ring_uv,
-        ),
-    )
-    rv, rt = make_jagged_ring(radius=92.0, width=22.0, segments=36, jagged_amp=10.0, seed=5, uv_repeats=4.0, u_range=(0.26, 0.49))
-    ring_shape = nb.add_trishape("ShockBurstRingMesh", rv, rt, shader_idx=ring_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(0.45, 0.25, 0.0))
-    ring_node = nb.reserve("NiNode")
-    ring_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=ring_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, -1.6)), loop=False,
-        scale_keys=[(0.0, 0.25), (0.18, 0.96), (dur, 1.25)],
-    )
-    nb.set_block(ring_node, "NiNode", nb.pack_node("ShockBurstRingNode", flags=0x0000000E, controller=ring_ctrl, children=[ring_shape]))
-
-    # 4. 36 snapping electric sparks bursting outward
-    spark_shader = nb.reserve("BSEffectShaderProperty")
-    spark_a = nb.add_shader_float_controller(
-        target_shader_idx=spark_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.20, 0.92), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        spark_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\sparksgrayglow.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.95, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=spark_a,
-        ),
-    )
-    dv, dt = make_spark_debris_cloud(
-        count=36, r_min=18.0, r_max=138.0, z_min=-45.0, z_max=75.0,
-        streak_len=14.0, streak_w=5.5,
-        color_hot=(245, 252, 255, 255), color_outer=(120, 200, 255, 210), seed=4,
-    )
-    debris_shape = nb.add_trishape("ShockBurstSparksMesh", dv, dt, shader_idx=spark_shader, alpha_idx=alpha)
-    debris_node = nb.reserve("NiNode")
-    debris_sc = nb.add_scale_only_controller(
-        target_idx=debris_node, duration=dur, scale_keys=[(0.0, 0.20), (0.18, 0.88), (dur, 1.20)], loop=False,
-    )
-    nb.set_block(debris_node, "NiNode", nb.pack_node("ShockBurstSparksNode", flags=0x0000000E, controller=debris_sc, children=[debris_shape]))
-
-    # 5. Crisp starburst ray core (0.26s)
-    ray_dur = 0.26
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    ray_a = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=ray_dur, keys=[(0.0, 1.0), (0.10, 0.72), (ray_dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.94, 1.0, 1.0),
-            base_color_scale=3.0,
-            controller=ray_a,
-        ),
-    )
-    ryv, ryt = make_starburst_rays(radius=92.0, height=48.0, segments=28, z_center=0.0,
-                                   color_in=(245, 252, 255, 255), color_out=(110, 190, 255, 0))
-    ray_shape = nb.add_trishape("ShockBurstRaysMesh", ryv, ryt, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_node = nb.reserve("NiNode")
-    ray_sc = nb.add_scale_only_controller(
-        target_idx=ray_node, duration=ray_dur, scale_keys=[(0.0, 0.30), (0.12, 1.0), (ray_dur, 1.24)], loop=False,
-    )
-    nb.set_block(ray_node, "NiNode", nb.pack_node("ShockBurstRaysNode", flags=0x0000000E, controller=ray_sc, children=[ray_shape]))
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("ShockBurstRoot", extra_data=[bsx, text_keys], children=[bolt_node, pulse_node, ring_node, debris_node, ray_node]),
-    )
-    return nb.build()
-
-
-def build_arc_bolt() -> bytes:
-    """High-detail oriented PoE2 Arc chain-lightning segment (y=0..200u, 0.38s AppInit) with real branched micro-bolts & filaments."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.38
-
-    # 1. Primary branched high-detail lightning core (fxlightningbolt01.dds left/right halves!)
-    main_shader = nb.reserve("BSEffectShaderProperty")
-    main_a = nb.add_shader_float_controller(
-        target_shader_idx=main_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.10, 0.96), (0.18, 0.56), (0.25, 0.92), (dur, 0.0)], loop=False,
-    )
-    main_uv = nb.add_shader_float_controller(
-        target_shader_idx=main_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.2)], loop=False, next_controller=main_a,
-    )
-    nb.set_block(
-        main_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.94, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=main_uv,
-        ),
-    )
-    mv0, mt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=26.0, segments=10, jagged_amp=14.0,
-        roll_rad=0.0, phase=0.5, y_start=0.0, uv_repeats=1.8, u_range=(0.02, 0.48),
-        color=(240, 250, 255, 255),
-    )
-    mv1, mt1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=26.0, segments=10, jagged_amp=14.0,
-        roll_rad=math.pi * 0.5, phase=0.5, y_start=0.0, uv_repeats=1.8, u_range=(0.52, 0.98),
-        color=(240, 250, 255, 255),
-    )
-    main_s0 = nb.add_trishape("ArcBoltMainA", mv0, mt0, shader_idx=main_shader, alpha_idx=alpha)
-    main_s1 = nb.add_trishape("ArcBoltMainB", mv1, mt1, shader_idx=main_shader, alpha_idx=alpha)
-
-    # 2. Secondary wider offset branched bolt (deep electric blue-violet tint)
-    branch_shader = nb.reserve("BSEffectShaderProperty")
-    branch_a = nb.add_shader_float_controller(
-        target_shader_idx=branch_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.92), (0.13, 0.48), (0.22, 0.88), (dur, 0.0)], loop=False,
-    )
-    branch_uv = nb.add_shader_float_controller(
-        target_shader_idx=branch_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.8)], loop=False, next_controller=branch_a,
-    )
-    nb.set_block(
-        branch_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.46, 0.76, 1.0, 1.0),
-            base_color_scale=3.1,
-            controller=branch_uv,
-        ),
-    )
-    bv0, bt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=18.0, segments=9, jagged_amp=23.0,
-        roll_rad=math.pi * 0.25, phase=2.7, y_start=0.0, uv_repeats=1.8, u_range=(0.52, 0.98),
-        color=(180, 224, 255, 235),
-    )
-    branch_s0 = nb.add_trishape("ArcBoltBranchA", bv0, bt0, shader_idx=branch_shader, alpha_idx=alpha)
-
-    # 3. Two razor-thin wild crackling filament arcs (shockarcs01.dds)
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    fil_a = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.95), (0.14, 0.55), (0.24, 0.90), (dur, 0.0)], loop=False,
-    )
-    fil_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 1.8)], loop=False, next_controller=fil_a,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=fil_uv,
-        ),
-    )
-    fv0, ft0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=14.0, segments=9, jagged_amp=29.0,
-        roll_rad=math.pi * 0.75, phase=4.5, y_start=0.0, u_range=(0.01, 0.24), v_range=(0.02, 0.54),
-        color=(200, 236, 255, 240),
-    )
-    fv1, ft1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=14.0, segments=9, jagged_amp=26.0,
-        roll_rad=math.pi * 0.15, phase=1.4, y_start=0.0, u_range=(0.51, 0.74), v_range=(0.02, 0.54),
-        color=(200, 236, 255, 240),
-    )
-    fil_s0 = nb.add_trishape("ArcBoltFilA", fv0, ft0, shader_idx=fil_shader, alpha_idx=alpha)
-    fil_s1 = nb.add_trishape("ArcBoltFilB", fv1, ft1, shader_idx=fil_shader, alpha_idx=alpha)
-
-    # 4. Bold inner electric punch bolt (ShockBoltTile01.dds) so chain silhouette reads boldly at any distance
-    spine_shader = nb.reserve("BSEffectShaderProperty")
-    spine_a = nb.add_shader_float_controller(
-        target_shader_idx=spine_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.11, 0.92), (0.19, 0.55), (0.26, 0.86), (dur, 0.0)], loop=False,
-    )
-    spine_uv = nb.add_shader_float_controller(
-        target_shader_idx=spine_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.4)], loop=False, next_controller=spine_a,
-    )
-    nb.set_block(
-        spine_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\ShockBoltTile01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.82, 0.95, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=spine_uv,
-        ),
-    )
-    spv0, spt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=9.5, segments=10, jagged_amp=13.0,
-        roll_rad=0.0, phase=0.5, y_start=0.0, uv_repeats=2.2, u_range=(0.0, 1.0),
-        color=(245, 252, 255, 255),
-    )
-    spv1, spt1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=9.5, segments=10, jagged_amp=13.0,
-        roll_rad=math.pi * 0.5, phase=0.5, y_start=0.0, uv_repeats=2.2, u_range=(0.0, 1.0),
-        color=(245, 252, 255, 255),
-    )
-    spine_s0 = nb.add_trishape("ArcBoltSpineA", spv0, spt0, shader_idx=spine_shader, alpha_idx=alpha)
-    spine_s1 = nb.add_trishape("ArcBoltSpineB", spv1, spt1, shader_idx=spine_shader, alpha_idx=alpha)
-
-    bolt_node = nb.reserve("NiNode")
-    bolt_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=bolt_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 1.9), (0.0, 0.0)), loop=False,
-    )
-    nb.set_block(
-        bolt_node, "NiNode",
-        nb.pack_node("ArcBoltNode", flags=0x0000000E, controller=bolt_ctrl, children=[main_s0, main_s1, branch_s0, fil_s0, fil_s1, spine_s0, spine_s1]),
-    )
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(root, "BSFadeNode", nb.pack_node("ArcBoltRoot", extra_data=[bsx, text_keys], children=[bolt_node]))
-    return nb.build()
-
-
-def build_frost_dart() -> bytes:
-    """High-detail PoE2 Frost Darts: 6-sided double-core ice lance + supersonic light rays + magicicewisps trail + 16 ice sparkles (0x0048 Loop)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    # 1. Sharp 6-sided crystalline ice lance + bright inner core crystal
-    spear_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\IceShards01.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.82, 0.97, 1.0, 1.0),
-        base_color_scale=3.8,
-    )
-    sv1, st1 = make_ice_lance(y_back=-16.0, y_mid=4.0, y_tip=36.0, radius=4.6, sides=6)
-    sv2, st2 = make_ice_lance(y_back=-10.0, y_mid=8.0, y_tip=32.0, radius=2.3, sides=6,
-                              color_tip=(255, 255, 255, 255), color_mid=(245, 253, 255, 255), color_back=(200, 240, 255, 220))
-    spear_outer = nb.add_trishape("FrostDartLance", sv1, st1, shader_idx=spear_shader, alpha_idx=alpha)
-    spear_inner = nb.add_trishape("FrostDartInnerCore", sv2, st2, shader_idx=spear_shader, alpha_idx=alpha)
-
-    # 2. Supersonic frost speed-ray fins (fxlightrays.dds)
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    r_uv = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_U_OFFSET,
-        duration=0.28, keys=[(0.0, 0.0), (0.28, -1.5)], loop=True,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.72, 0.95, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=r_uv,
-        ),
-    )
-    ry0, rt0 = make_tapered_trail_ribbon(y_tail=-28.0, y_head=30.0, w_head=12.5, w_tail=2.5, roll_rad=0.0,
-                                         u_range=(0.0, 1.0), v_range=(0.15, 0.85))
-    ry1, rt1 = make_tapered_trail_ribbon(y_tail=-28.0, y_head=30.0, w_head=12.5, w_tail=2.5, roll_rad=math.pi * 0.5,
-                                         u_range=(0.0, 1.0), v_range=(0.15, 0.85))
-    ray_s0 = nb.add_trishape("FrostDartRaysA", ry0, rt0, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_s1 = nb.add_trishape("FrostDartRaysB", ry1, rt1, shader_idx=ray_shader, alpha_idx=alpha)
-
-    # 3. Ethereal frost wisp trail ribbons (magicicewisps.dds cells (0,0) & (1,1)!)
-    trail_shader = nb.reserve("BSEffectShaderProperty")
-    uv_ctrl = nb.add_shader_float_controller(
-        target_shader_idx=trail_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.36, keys=[(0.0, 0.0), (0.36, -0.5)], loop=True,
-    )
-    nb.set_block(
-        trail_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\magicicewisps.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.56, 0.90, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=uv_ctrl,
-        ),
-    )
-    tv0, tt0 = make_tapered_trail_ribbon(y_tail=-58.0, y_head=20.0, w_head=15.0, w_tail=2.5, roll_rad=math.pi * 0.25,
-                                         u_range=(0.02, 0.48), v_range=(0.02, 0.48))
-    tv1, tt1 = make_tapered_trail_ribbon(y_tail=-58.0, y_head=20.0, w_head=15.0, w_tail=2.5, roll_rad=math.pi * 0.75,
-                                         u_range=(0.52, 0.98), v_range=(0.52, 0.98))
-    trail_s0 = nb.add_trishape("FrostDartWispA", tv0, tt0, shader_idx=trail_shader, alpha_idx=alpha)
-    trail_s1 = nb.add_trishape("FrostDartWispB", tv1, tt1, shader_idx=trail_shader, alpha_idx=alpha)
-
-    # 4. 16 sparkling ice flakes trailing behind the dart (sparksgrayglow.dds!)
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.82, 0.97, 1.0, 1.0),
-        base_color_scale=3.4,
-    )
-    mv, mt = make_orbiting_sparks(count=16, r_min=2.0, r_max=9.5, y_span=(-52.0, 18.0), size=3.6,
-                                  color=(220, 248, 255, 245), seed=7)
-    mote_shape = nb.add_trishape("FrostDartSparkles", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-
-    # 5. Crisp glowing tip heart
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.80, 0.96, 1.0, 1.0),
-        base_color_scale=2.8,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    cv, ct = make_uv_sphere(4.4, stacks=6, slices=10, color=(240, 252, 255, 255))
-    core_shape = nb.add_trishape("FrostDartCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha, translation=(0.0, 10.0, 0.0))
-
-    spin_node = nb.reserve("NiNode")
-    spin_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=spin_node, duration=0.45,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, 0.0)), loop=True,
-    )
-    nb.set_block(
-        spin_node, "NiNode",
-        nb.pack_node("FrostDartSpinNode", flags=0x0000000E, controller=spin_ctrl,
-                     children=[spear_outer, spear_inner, ray_s0, ray_s1, trail_s0, trail_s1, mote_shape, core_shape]),
-    )
-    nb.set_block(root, "BSFadeNode", nb.pack_node("FrostDartRoot", extra_data=[bsx], children=[spin_node]))
-    return nb.build()
-
 
 def build_slam_burst() -> bytes:
     """Aftershock ground slam: glowing ground cracks + low golden shockwave ring + kicked-up dust wall + flying grit + flash (0.62s AppInit, radius 140)."""
@@ -2056,9 +1181,10 @@ def merged(meshes: Sequence[Mesh]) -> Mesh:
 class EffectModel:
     """Animated layers under one root. A looping model repeats each layer over its own duration; the others play once."""
 
-    def __init__(self, name: str, *, loop: bool) -> None:
+    def __init__(self, name: str, *, loop: bool, size: float = 1.0) -> None:
         self.name = name
         self.loop = loop
+        self.size = size
         self.nb = NifBuilder()
         self.root = self.nb.reserve("BSFadeNode")
         self.extra = [self.nb.add_bsx_flags()]
@@ -2130,7 +1256,9 @@ class EffectModel:
         nb = self.nb
         if not self.loop:
             self.extra.append(nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (self.length, "end")]))
-        nb.set_block(self.root, "BSFadeNode", nb.pack_node(f"{self.name}Root", extra_data=self.extra, children=self.nodes))
+        # The game sets the scale of the root itself, so a model drawn at radius 100 but used at another one is scaled below it.
+        nodes = self.nodes if self.size == 1.0 else [nb.add_block("NiNode", nb.pack_node(f"{self.name}Size", flags=0x0000000E, scale=self.size, children=self.nodes))]
+        nb.set_block(self.root, "BSFadeNode", nb.pack_node(f"{self.name}Root", extra_data=self.extra, children=nodes))
         return nb.build()
 
 
@@ -2235,73 +1363,6 @@ def build_chilled_ground() -> bytes:
         length = (24.0, 19.0)[part]
         model.layer(f"Mist{part}", (low, cards[1]), WISPS, duration=length, strength=1.8, ramp=ICE_RAMP, row=0.66, spin=(0.0, 0.0, turns))
     add_rising_motes(model, tint=(0.72, 0.90, 1.0), count=14, radius=92.0, height=20.0, size=1.8, duration=2.8, seed=9)
-    return model.build()
-
-
-def build_snap(kind: str) -> bytes:
-    """Snap: the consumed ailment draws in for an instant, then bursts to radius 100."""
-    model = EffectModel(f"Snap{kind}", loop=False)
-    tint = {"Fire": EMBER, "Cold": FROST, "Lightning": VOLT}[kind]
-    hit = 0.07  # the ring that rushes inward before the burst
-    inward = make_expanding_ring(78.0, 100.0, segments=44, z_height=9.0, jagged_outer=5.0, uv_repeats=6.0,
-                                 c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
-    ramp, row, power = {"Fire": (FIRE_RAMP, 0.32, 1.9), "Cold": (ICE_RAMP, 0.85, 2.8), "Lightning": (SHOCK_RAMP, 0.72, 2.8)}[kind]
-    model.layer("Draw", inward, SWIRL, duration=0.12, strength=power, ramp=ramp, row=row, at=(0.0, 0.0, 18.0),
-                alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 0.8), (0.12, 0.0)], scale=[(0.0, 0.95), (hit, 0.18), (0.12, 0.10)])
-    model.layer("Flash", make_glow_cards(170.0, 170.0, 36.0), GLOW, duration=0.36, strength=1.0, soft=24.0, tint=tuple(0.18 + 0.82 * c for c in tint),
-                alpha=[(0.0, 0.0), (hit, 0.25), (hit + 0.03, 1.0), (0.18, 0.55), (0.36, 0.0)],
-                scale=[(0.0, 0.30), (hit, 0.40), (hit + 0.05, 1.0), (0.36, 1.25)])
-    model.layer("Ground", make_impact_disc(120.0, 2.0), GLOW, duration=0.85, strength=1.5, tint=tint,
-                alpha=[(0.0, 0.0), (hit, 0.3), (hit + 0.04, 1.0), (0.85, 0.0)], scale=[(0.0, 0.4), (hit + 0.10, 1.0), (0.85, 1.1)])
-    wave = make_expanding_ring(74.0, 96.0, segments=52, z_height=11.0, jagged_outer=9.0, uv_repeats=7.0,
-                               c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
-    model.layer("Wave", wave, SWIRL, duration=0.62, strength=power, ramp=ramp, row=row, scroll=(SHADER_VAR_V_OFFSET, 1.0),
-                alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.30, 0.65), (0.62, 0.0)],
-                scale=[(0.0, 0.10), (hit, 0.12), (0.20, 0.80), (0.36, 1.0), (0.62, 1.10)])
-    burst = [(0.0, 0.05), (hit, 0.08), (hit + 0.09, 0.82), (0.34, 1.0)]
-    if kind == "Cold":
-        spikes = []
-        for i, (a, r, e) in enumerate(scatter(17, 4)):
-            lean = 0.25 + 1.05 * r
-            spikes.append(make_crystal((math.cos(a) * r * 44.0, math.sin(a) * r * 44.0, -3.0), (math.cos(a) * lean, math.sin(a) * lean, 1.0),
-                                       (62.0 + 46.0 * e) * (1.12 - 0.42 * r), 6.0 + 4.0 * e))
-        model.layer("Spikes", merged(spikes), GLOW, duration=1.05, strength=0.50, tint=(0.30, 0.66, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.55, 0.95), (1.05, 0.0)], scale=[*burst, (1.05, 1.03)])
-        model.layer("Mist", make_wisp_cards_ring(8, 52.0, 92.0, 22.0, WHITE), WISPS, duration=1.05, strength=1.25, ramp=ICE_RAMP, row=0.72,
-                    alpha=[(0.0, 0.0), (hit, 0.0), (0.18, 0.95), (0.55, 0.60), (1.05, 0.0)], spin=(0.0, 0.0, 0.10), scale=[*burst, (1.05, 1.30)])
-        chips = make_spark_debris_cloud(40, 30.0, 118.0, 6.0, 92.0, 13.0, 4.6, WHITE, (255, 255, 255, 210), 3)
-        model.layer("Chips", chips, SPARKS, duration=0.80, strength=2.8, tint=(0.74, 0.92, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.40, 0.85), (0.80, 0.0)], scale=[*burst, (0.80, 1.22)])
-    elif kind == "Fire":
-        model.layer("Dome", make_uv_sphere(62.0, 12, 18, WHITE, (3.0, 2.0), 6.0), FIRE_TILE, duration=0.46, strength=1.1, ramp=FIRE_RAMP, row=0.38,
-                    rim=True, scroll=(SHADER_VAR_V_OFFSET, 0.8), at=(0.0, 0.0, 26.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.24, 0.70), (0.46, 0.0)], scale=[*burst, (0.46, 1.18)])
-        # Tongues thrown outward in two rings, each leaning away from the centre.
-        for part, (count, ring, width, height, lean, length) in enumerate(((11, 30.0, 44.0, 74.0, 0.80, 0.70), (6, 12.0, 46.0, 108.0, 0.22, 0.84))):
-            tongues = merged([make_flame_tongue(math.cos(a) * ring, math.sin(a) * ring, 0.0, width, height * (0.84 + 0.32 * (i * 37 % 100) / 100.0),
-                                                a, i * 0.31, lean) for i in range(count) for a in (i / count * 2.0 * math.pi + part,)])
-            model.layer(f"Tongues{part}", tongues, FLAME, duration=length, strength=0.80, ramp=FLAME_RAMP, row=0.47, scroll=(SHADER_VAR_V_OFFSET, 1.1),
-                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (length * 0.55, 0.80), (length, 0.0)], scale=[*burst, (length, 1.14)])
-        embers = make_spark_debris_cloud(44, 26.0, 122.0, 8.0, 112.0, 12.0, 4.4, WHITE, (255, 255, 255, 200), 5)
-        model.layer("Embers", embers, SPARKS, duration=0.95, strength=2.7, tint=(1.0, 0.55, 0.16),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.45, 0.85), (0.95, 0.0)], scale=[*burst, (0.95, 1.24)])
-    else:
-        for part, length in enumerate((0.42, 0.62)):
-            bolts = make_radial_shock_bolts(9, 6.0, 106.0, 22.0, 13.0, 8)
-            lifted = [((x, y, abs(z) * 0.8), uv, c) for (x, y, z), uv, c in bolts[0]]
-            model.layer(f"Bolts{part}", (lifted, bolts[1]), BOLT, duration=length, strength=2.0, tint=(0.70, 0.64, 1.0), at=(0.0, 0.0, 16.0),
-                        start=(0.0, 0.0, 0.35 * part), scroll=(SHADER_VAR_V_OFFSET, 1.5),
-                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.17, 0.35), (0.22, 1.0), (length * 0.78, 0.45), (length, 0.0)],
-                        scale=[(0.0, 0.08), (hit, 0.12), (hit + 0.06, 0.94), (length, 1.06)])
-        strike = merged([make_zigzag_bolt_ribbon(230.0, 40.0, 11, 13.0, r, 1.4, 0.0, color=WHITE) for r in (0.0, math.pi * 0.5)])
-        model.layer("Strike", strike, BOLT, duration=0.34, strength=3.0, tint=(0.88, 0.86, 1.0), start=(math.pi * 0.5, 0.0, 0.0),
-                    alpha=[(0.0, 0.0), (hit - 0.01, 0.0), (hit, 1.0), (0.13, 0.30), (0.16, 0.95), (0.34, 0.0)])
-        model.layer("Shell", make_uv_sphere(70.0, 12, 18, WHITE, (3.0, 2.0), 4.0), SWIRL, duration=0.34, strength=1.1, ramp=SHOCK_RAMP, row=0.62,
-                    rim=True, scroll=(SHADER_VAR_V_OFFSET, 0.8), at=(0.0, 0.0, 22.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 0.9), (0.34, 0.0)], scale=[*burst[:3], (0.34, 1.12)])
-        sparks = make_spark_debris_cloud(44, 24.0, 124.0, 5.0, 84.0, 17.0, 3.8, WHITE, (255, 255, 255, 205), 9)
-        model.layer("Sparks", sparks, SPARKS, duration=0.66, strength=2.9, tint=(0.80, 0.78, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.34, 0.8), (0.66, 0.0)], scale=[*burst, (0.66, 1.26)])
     return model.build()
 
 
@@ -3926,7 +2987,8 @@ SHOW_SEC = {"kAuraOnSec": 1.3, "kMetaFlashSec": 0.45, "kIronNovaSec": 2.4, "kArc
             "kHeraldBloodSec": 1.6, "kSmokeScreenSec": 1.9, "kEclipseOnSec": 2.0, "kDaggerDashSec": 0.7, "kLeapLaunchSec": 0.9,
             "kLeapLandSec": 2.4, "kIntimidateSec": 1.2, "kBarrageReadySec": 0.6, "kGasBurstSec": 1.5, "kSnipeReadySec": 0.6,
             "kSnipeBurstSec": 0.9, "kIceMarkBurstSec": 1.0, "kFrostPulseSec": 0.85, "kFrostBombBurstSec": 2.6, "kCurseHitSec": 0.9,
-            "kWindDanceSec": 1.0, "kGhostDanceSec": 1.4}
+            "kWindDanceSec": 1.0, "kGhostDanceSec": 1.4, "kFrostBurstSec": 1.6, "kArcHitSec": 1.3, "kCometBurstSec": 2.8, "kRendBladesSec": 1.3,
+            "kRendCrackSec": 1.5, "kEarthBurstSec": 1.7, "kShockRingSec": 0.8, "kFireCrySec": 1.3, "kFireStreakSec": 0.45, "kBreakerHitSec": 0.9}
 # How far above the chest the spent mark starts its fall. The runtime scales the model so that this is where the mark hung (core/BuffShow.h).
 MARK_FALL = 84.0
 
@@ -6496,6 +5558,815 @@ def build_ghost_dance() -> bytes:
     return build_show(model, "kGhostDanceSec")
 
 
+# ---------------------------------------------------------------------------
+# Elemental spells redrawn against the original clips
+# ---------------------------------------------------------------------------
+# Ice is white and grey with a hint of blue and hides what is behind it; lightning is a deep violet trunk with a pale core.
+# Light alone cannot show either in daylight, so both have a covering layer under the glowing one.
+RIME = (0.88, 0.94, 1.0)
+SNOW_FOG = (0.86, 0.92, 1.0)
+ICE_LIGHT, ICE_DARK = (246, 250, 255), (132, 160, 196)
+INDIGO = (0.21, 0.19, 0.98)
+VIOLET_CORE = (0.60, 0.60, 1.0)
+ARC_LENGTH = 200.0
+
+
+def frosted(mesh: Mesh, white: float = 0.5) -> Mesh:
+    """The same ice under a coat of rime: every face paler, the blue nearly gone."""
+    return [(p, uv, (*(round(c + (tone - c) * white) for c, tone in zip(c4[:3], (236, 243, 252))), c4[3])) for p, uv, c4 in mesh[0]], mesh[1]
+
+
+def make_trail_puffs(count: int, first: float, last: float, size_from: float, size_to: float, seed: int, *, spread: float = 0.2) -> Mesh:
+    """Smoke cards strung out behind a projectile that flies along +Y, larger and thinner with distance."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        k = (i + rng.random() * 0.7) / count
+        size = size_from + (size_to - size_from) * k
+        verts, tris = make_puffs(1, 0.1, size, seed * 31 + i, squash=0.9, tip=1.0)
+        a, off = rng.uniform(0.0, math.tau), size * spread * rng.random()
+        at = (math.cos(a) * off, first + (last - first) * k, math.sin(a) * off)
+        shown = min(1.0, (1.0 - k) * 1.5) * min(1.0, 0.45 + 2.5 * k)
+        parts.append(([(tuple(p[j] + at[j] for j in range(3)), uv, (*c[:3], round(c[3] * shown))) for p, uv, c in verts], tris))
+    return merged(parts)
+
+
+def add_bolt(model: EffectModel, label: str, path: Sequence, width: float, *, duration: float, alpha: Sequence[tuple[float, float]], level: float = 1.0, **ends) -> None:
+    """One stroke of lightning: a covering violet trunk, the air it lights up and a thin pale core."""
+    dim = lambda k: [(t, v * k) for t, v in alpha]
+    model.layer(f"{label}Air", make_bolt_ribbon(path[::2], width * 4.2, **ends), GLOW, duration=duration, strength=0.80 * level, tint=INDIGO, alpha=dim(1.0))
+    model.layer(f"{label}Trunk", make_bolt_ribbon(path, width * 1.5, **ends), GLOW, duration=duration, strength=1.25, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=dim(min(1.0, 0.95 * level)))
+    model.layer(f"{label}Core", make_bolt_ribbon(path, width * 0.46, **ends), GLOW, duration=duration, strength=2.3 * level, tint=(0.80, 0.80, 1.0), alpha=dim(1.0))
+
+
+def build_frost_bolt() -> bytes:
+    """Frostbolt in flight along +Y: a small white heart of ice that drags a long bank of freezing mist and snow behind it."""
+    model = EffectModel("FrostBolt", loop=True)
+    model.layer("Heart", make_glow_ball(40.0, 40.0, 0.0), GLOW, duration=0.5, strength=1.25, tint=RIME, alpha=pulse(0.5, 0.82, 1.0), at=(0.0, 4.0, 0.0))
+    model.layer("Halo", make_glow_ball(112.0, 112.0, 0.0), GLOW, duration=0.9, strength=0.34, tint=(0.56, 0.74, 1.0), haze=True, alpha=pulse(0.9, 0.75, 1.0))
+    for part, (count, reach, size, turns, seed) in enumerate(((9, 7.0, (13.0, 25.0), 1.0, 5), (7, 4.0, (9.0, 16.0), -1.0, 12))):
+        ice = make_shards(count, 1.0, reach, -5.0, 5.0, size, 3.6, seed, bright=ICE_LIGHT, dark=ICE_DARK, outward=1.6)
+        model.layer(f"Ice{part}", tipped_over(ice), GLOW, duration=1.1 - 0.3 * part, strength=1.15, cover=True, solid=True, lit=0.25, alpha=[(0.0, 1.0), (1.1 - 0.3 * part, 1.0)],
+                    spin=(0.0, turns, 0.0), at=(0.0, 5.0, 0.0))
+    ring = merged([make_arc(25.0, k / 3.0, 0.27, 3.2) for k in range(3)])
+    model.face_camera("Ring", [model.layer("Rim", ring, GLOW, duration=0.8, strength=0.9, tint=RIME, alpha=pulse(0.8, 0.55, 1.0), spin=(0.0, 0.0, 1.0))], at=(0.0, 2.0, 0.0))
+    # Each bank drifts back and fades while the next one takes its place, so the loop has no seam.
+    for part, begin in enumerate((0.0, 0.5)):
+        keys = [(0.0, 0.0), (0.25, 1.0), (0.75, 1.0), (1.0, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.25, 1.0), (0.5, 0.0), (0.75, 1.0), (1.0, 1.0)]
+        drift = [(0.0, (0.0, 14.0, 0.0)), (1.0, (0.0, -26.0, 0.0))] if begin == 0.0 else [(0.0, (0.0, -6.0, 0.0)), (0.5, (0.0, -26.0, 0.0)), (0.501, (0.0, 14.0, 0.0)), (1.0, (0.0, -6.0, 0.0))]
+        model.layer(f"Mist{part}", make_trail_puffs(22, 10.0, -176.0, 54.0, 100.0, 5 + part * 8, spread=0.22), SMOKE, duration=1.0, strength=2.0, tint=SNOW_FOG, soft=8.0, cover=True, lit=0.45, haze=True,
+                    alpha=[(t, 0.95 * v) for t, v in keys], move=drift)
+        snow = make_orbiting_sparks(count=26, r_min=3.0, r_max=22.0, y_span=(-150.0, 14.0), size=3.0, color=WHITE, seed=9 + part * 5)
+        model.layer(f"Snow{part}", snow, SPARKS, duration=1.0, strength=2.3, tint=RIME, alpha=keys, move=[(t, (x, y * 1.6, z - 4.0 * t)) for t, (x, y, z) in drift])
+    model.layer("Wake", make_spear((0.0, -120.0, 0.0), (0.0, 16.0, 0.0), 46.0, full=0.84, level=0.55), GLOW, duration=0.7, strength=0.55, tint=RIME, alpha=pulse(0.7, 0.75, 1.0), spin=(0.0, 1.0, 0.0))
+    return model.build()
+
+
+def add_frost_burst(model: EffectModel, end: float, *, hit: float = 0.0, high: float = 0.0) -> None:
+    """Ice that breaks open to radius 100 in the air: a white blow, needles in every direction, a bank of white cloud and snow."""
+    at = lambda *keys: [(0.0, keys[0][1]), *((hit + t, v) for t, v in keys)] if hit else [*keys]
+    hidden = lambda *keys: [(0.0, 0.0), *([(hit, 0.0)] if hit else []), *((hit + t, v) for t, v in keys)]
+    lift = lambda mesh: raised(mesh, high)
+    model.layer("Blow", lift(merged([make_star(23, 104.0, 6.0, 11), make_glow_ball(150.0, 150.0, 0.0)])), GLOW, duration=hit + 0.22, strength=1.75, tint=RIME, soft=12.0,
+                alpha=hidden((0.01, 1.0), (0.05, 1.0), (0.11, 0.35), (0.22, 0.0)), scale=at((0.0, 0.45), (0.05, 1.0), (0.22, 1.12)))
+    needles = make_flung(sphere_directions(34, -0.55, 0.95, 7), 16.0, 88.0, 7.0, 5)
+    model.layer("Needles", lift(needles), GLOW, duration=hit + 0.40, strength=1.5, tint=RIME, cover=True, lit=0.2, alpha=hidden((0.01, 1.0), (0.18, 0.9), (0.40, 0.0)), scale=at((0.0, 0.25), (0.07, 0.85), (0.40, 1.12)))
+    chips = merged([make_splinter(tuple(c * (34.0 + 44.0 * r) for c in d), d, (d[1], -d[0], 0.1), 17.0 + 17.0 * r, 1.5 + 0.9 * r, 1.0, r, bright=ICE_LIGHT, dark=ICE_DARK)
+                    for d, r in ((d, ((i * 37) % 100) / 100.0) for i, d in enumerate(sphere_directions(46, -0.5, 0.95, 3)))])
+    model.layer("Chips", lift(chips), GLOW, duration=hit + 0.85, strength=1.1, cover=True, solid=True, lit=0.35, alpha=hidden((0.01, 1.0), (0.6, 1.0), (0.85, 0.0)), scale=at((0.0, 0.25), (0.09, 0.85), (0.85, 1.22)),
+                move=[(0.0, (0.0, 0.0, 0.0)), (hit + 0.16, (0.0, 0.0, 4.0)), (hit + 0.85, (0.0, 0.0, -58.0))])
+    for part, (count, spread, size, last, level, seed) in enumerate(((13, 34.0, 92.0, 0.85, 0.92, 4), (17, 70.0, 74.0, end - hit, 0.72, 15))):
+        model.layer(f"Cloud{part}", lift(make_puffs(count, spread, size, seed, squash=0.8, tip=0.8)), SMOKE, duration=hit + last, strength=1.85, tint=SNOW_FOG, soft=12.0, cover=True, lit=0.55, haze=True,
+                    alpha=hidden((0.03, level), (0.20, level * 0.8), (last * 0.55, level * 0.36), (last, 0.0)), scale=at((0.0, 0.25), (0.10, 0.80), (0.28, 1.0), (last, 1.2)))
+    for part, (last, seed) in enumerate(((end - hit - 0.4, 9), (end - hit, 21))):
+        model.layer(f"Snow{part}", lift(make_spark_debris_cloud(40, 14.0, 108.0, -46.0, 74.0, 5.0, 3.0, WHITE, (255, 255, 255, 220), seed)), SPARKS, duration=hit + last, strength=2.4, tint=RIME,
+                    alpha=hidden((0.02, 1.0), (last * 0.5, 0.8), (last, 0.0)), scale=at((0.0, 0.15), (0.12, 0.88), (last, 1.15)),
+                    move=[(0.0, (0.0, 0.0, 0.0)), (hit + 0.2, (0.0, 0.0, 6.0)), (hit + last, (0.0, 0.0, -46.0))])
+
+
+def build_frost_burst() -> bytes:
+    """Where a Frostbolt or a frozen projectile breaks. Radius 100, origin at the point of impact."""
+    model = EffectModel("FrostBurst", loop=False)
+    add_frost_burst(model, SHOW_SEC["kFrostBurstSec"])
+    return build_show(model, "kFrostBurstSec")
+
+
+def build_ice_nova() -> bytes:
+    """Ice Nova, radius 300: a clear white sheet of frost runs out over the floor and throws up a leaning crown of ice in rolling cloud. Origin at the feet."""
+    model = EffectModel("IceNova", loop=False, size=3.0)
+    end = 1.0
+    out = [(0.0, 0.10), (0.06, 0.52), (0.14, 0.86), (0.28, 1.0)]
+    model.layer("Flash", raised(make_glow_ball(110.0, 60.0, 0.0), 10.0), GLOW, duration=0.20, strength=1.2, tint=RIME, soft=8.0, alpha=[(0.0, 1.0), (0.04, 0.8), (0.20, 0.0)], scale=[(0.0, 0.35), (0.06, 1.0), (0.20, 1.2)])
+    model.layer("Sheet", make_ragged_disc(102.0, 1.0, 3.4, 4, spokes=96, middle=0.55, uneven=0.45), FROST_GRAIN, duration=0.95, strength=1.9, tint=RIME, cover=True, lit=0.55, soft=2.0,
+                alpha=[(0.0, 0.0), (0.04, 0.9), (0.30, 0.75), (0.95, 0.0)], scale=[*out, (0.95, 1.02)])
+    add_gusts(model, "Front", make_gusts(14, 99.0, 4.0, 24.0, 6, turns=(0.08, 0.15), rise=4.0, thin=1.0, play=0.05), tint=RIME, strength=1.7, soft=4.0, line=1.0, duration=0.46,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.75), (0.46, 0.0)], scale=[*out, (0.46, 1.10)])
+    for part, (count, near, far, length, width, lean, first, seed) in enumerate(((30, 30.0, 58.0, (8.0, 22.0), 1.9, (38.0, 62.0), 0.05, 5), (54, 62.0, 97.0, (10.0, 34.0), 2.4, (24.0, 50.0), 0.11, 12))):
+        model.layer(f"Crown{part}", frosted(make_ice_spikes(ice_spike_roots(count, near, far, length, width, lean, seed))), GLOW, duration=end, strength=1.15, cover=True, solid=True, lit=0.4,
+                    alpha=[(0.0, 0.0), (first, 0.0), (first + 0.01, 1.0), (0.72, 1.0), (end, 0.0)],
+                    move=[(0.0, (0.0, 0.0, -26.0)), (first, (0.0, 0.0, -26.0)), (first + 0.06, (0.0, 0.0, 0.0)), (0.6, (0.0, 0.0, -0.6)), (end, (0.0, 0.0, -16.0))])
+    for part, (count, spread, size, high, level, seed) in enumerate(((17, 46.0, 62.0, 13.0, 0.85, 4), (32, 92.0, 48.0, 10.0, 1.0, 15))):
+        model.layer(f"Cloud{part}", lifted(make_puffs(count, spread, size, seed, squash=0.55, tip=0.35, flat=3), high, 1.0), SMOKE, duration=end - 0.15 * (1 - part), strength=1.8, tint=SNOW_FOG, soft=6.0, cover=True, lit=0.55, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, level), (0.30, level * 0.7), (end - 0.15 * (1 - part), 0.0)], scale=[*out, (end - 0.15 * (1 - part), 1.18)])
+    model.layer("Snow", make_spark_debris_cloud(64, 24.0, 104.0, 3.0, 44.0, 2.2, 1.3, WHITE, WHITE, 9), SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (0.04, 1.0), (0.5, 0.8), (end, 0.0)],
+                scale=[*out, (end, 1.1)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -10.0))])
+    return model.build()
+
+
+def build_snap(kind: str) -> bytes:
+    """Snap: the consumed ailment draws in for an instant, then bursts to radius 100."""
+    model = EffectModel(f"Snap{kind}", loop=False)
+    hit, high = 0.07, 40.0  # The ring rushes inward before the burst, which stands at the height of a body.
+    tint = {"Fire": (1.0, 0.60, 0.20), "Cold": RIME, "Lightning": VIOLET_CORE}[kind]
+    model.layer("Draw", raised(make_ring(74.0, 100.0, 0.0, 6.0), 14.0), GLOW, duration=0.12, strength=1.6, tint=tint, alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 0.8), (0.12, 0.0)], scale=[(0.0, 0.95), (hit, 0.18), (0.12, 0.10)])
+    burst = [(0.0, 0.05), (hit, 0.08), (hit + 0.09, 0.82), (0.34, 1.0)]
+    add_gusts(model, "Wave", make_gusts(13, 98.0, 8.0, 30.0, 6, turns=(0.09, 0.16), rise=5.0, thin=1.0, play=0.05), tint=tint, strength=1.6, soft=6.0, line=1.0, duration=0.52,
+              alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.28, 0.7), (0.52, 0.0)], scale=[*burst, (0.52, 1.12)])
+    if kind == "Cold":
+        add_frost_burst(model, 1.3, hit=hit, high=high)
+        model.layer("Rime", make_ragged_disc(98.0, 1.4, 3.8, 4, spokes=96, middle=0.8, uneven=0.5), FROST_GRAIN, duration=1.3, strength=2.0, tint=RIME, cover=True, lit=0.6, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.05, 0.95), (0.8, 0.7), (1.3, 0.0)],
+                    scale=[*burst, (1.3, 1.0)])
+        model.layer("Spikes", frosted(make_ice_spikes(ice_spike_roots(46, 20.0, 88.0, (16.0, 50.0), 3.2, (34.0, 66.0), 7))), GLOW, duration=1.3, strength=1.15, cover=True, solid=True, lit=0.4,
+                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (1.0, 1.0), (1.3, 0.0)], move=[(0.0, (0.0, 0.0, -50.0)), (hit, (0.0, 0.0, -50.0)), (hit + 0.06, (0.0, 0.0, 0.0)), (0.95, (0.0, 0.0, -0.5)), (1.3, (0.0, 0.0, -44.0))])
+        return model.build()
+    if kind == "Fire":
+        model.layer("Blow", raised(merged([make_star(19, 100.0, 6.0, 11), make_glow_ball(150.0, 150.0, 0.0)]), high), GLOW, duration=0.30, strength=1.5, tint=(1.0, 0.72, 0.36), soft=12.0,
+                    alpha=[(0.0, 0.0), (hit, 0.2), (hit + 0.02, 1.0), (0.15, 0.55), (0.30, 0.0)], scale=[(0.0, 0.3), (hit, 0.4), (hit + 0.05, 1.0), (0.30, 1.15)])
+        model.layer("Balls", raised(make_fireballs(16, 44.0, 78.0, 5, squash=0.9), high), FIREBALL, duration=0.62, strength=1.5, tint=(1.0, 0.70, 0.34), soft=10.0,
+                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.30, 0.7), (0.62, 0.0)], scale=[*burst, (0.62, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (hit, (0.0, 0.0, 0.0)), (0.62, (0.0, 0.0, 22.0))])
+        model.layer("Licks", raised(make_licks(26, 14.0, 92.0, 46.0, 9), high * 0.7), LICKS, duration=0.55, strength=1.7, tint=(1.0, 0.62, 0.24), soft=6.0, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.28, 0.8), (0.55, 0.0)], scale=[*burst, (0.55, 1.18)])
+        model.layer("Soot", raised(make_puffs(12, 52.0, 80.0, 6, squash=0.8), high), SMOKE, duration=1.3, strength=1.2, tint=SOOT, cover=True, lit=0.8, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (0.20, 0.0), (0.36, 0.55), (0.8, 0.3), (1.3, 0.0)], scale=[(0.0, 0.5), (0.36, 1.0), (1.3, 1.3)], move=[(0.0, (0.0, 0.0, 0.0)), (1.3, (0.0, 0.0, 46.0))])
+        for part, (last, seed) in enumerate(((0.8, 5), (1.3, 16))):
+            model.layer(f"Embers{part}", make_spark_debris_cloud(36, 22.0, 118.0, 8.0, 112.0, 11.0, 3.6, WHITE, (255, 255, 255, 210), seed), SPARKS, duration=last, strength=2.7, tint=(1.0, 0.64, 0.24),
+                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (last * 0.55, 0.85), (last, 0.0)], scale=[*burst, (last, 1.22)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 8.0)), (last, (0.0, 0.0, -28.0 * part))])
+        return model.build()
+    model.layer("Blow", raised(make_glow_ball(150.0, 150.0, 0.0), high), GLOW, duration=0.40, strength=0.95, tint=(0.44, 0.42, 1.0), soft=12.0, alpha=[(0.0, 0.0), (hit, 0.2), (hit + 0.02, 1.0), (0.18, 0.5), (0.40, 0.0)], scale=[(0.0, 0.3), (hit, 0.4), (hit + 0.05, 1.0), (0.40, 1.1)])
+    model.layer("Ball", raised(make_uv_sphere(46.0, 12, 18, WHITE, (3.0, 2.0), 3.0), high), SWIRL, duration=0.34, strength=1.4, tint=(0.40, 0.36, 1.0), rim=True, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.34, 0.0)], scale=[*burst[:3], (0.34, 1.1)],
+                scroll=(SHADER_VAR_V_OFFSET, 0.8))
+    path = make_bolt_path((26.0, -10.0, 300.0), (0.0, 0.0, high), 0.05, 11, levels=5)
+    add_bolt(model, "Strike", path, 13.0, duration=0.36, alpha=[(0.0, 0.0), (hit - 0.01, 0.0), (hit, 1.0), (0.13, 0.35), (0.16, 0.9), (0.36, 0.0)], fade_in=0.35)
+    for part, (seed, first, last) in enumerate(((5, hit, 0.24), (13, 0.18, 0.40), (21, 0.34, 0.62))):
+        arcs = raised(make_arc_ball(15, 104.0, 7.0, seed, levels=4), high)
+        keys = [(0.0, 0.0), (first, 0.0), (first + 0.02, 1.0), ((first + last) * 0.5, 0.55), (last, 0.0)]
+        model.layer(f"Trunks{part}", arcs, GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys, scale=[(0.0, 0.6), (first, 0.6), (first + 0.05, 1.0), (last, 1.05)])
+        model.layer(f"Arcs{part}", raised(make_arc_ball(15, 104.0, 2.6, seed, levels=4), high), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys, scale=[(0.0, 0.6), (first, 0.6), (first + 0.05, 1.0), (last, 1.05)])
+    model.layer("Runners", make_floor_runners(9, 10.0, 98.0, 5.0, 3), GLOW, duration=0.46, strength=1.6, tint=VIOLET_CORE, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.24, 0.5), (0.46, 0.0)])
+    sparks = make_spark_debris_cloud(44, 24.0, 120.0, 5.0, 96.0, 13.0, 3.0, WHITE, (255, 255, 255, 205), 9)
+    model.layer("Sparks", sparks, SPARKS, duration=1.0, strength=2.9, tint=(0.70, 0.68, 1.0), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.5, 0.8), (1.0, 0.0)], scale=[*burst, (1.0, 1.25)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 6.0)), (1.0, (0.0, 0.0, -46.0))])
+    return model.build()
+
+
+def build_arc_beam(seed: int) -> bytes:
+    """One stretch of Arc from the origin to (0, 200, 0): a thick violet stroke that jumps to a new course twice and leaves hair-thin wires behind."""
+    model = EffectModel("ArcBeam", loop=False)
+    start, end = (0.0, 0.0, 0.0), (0.0, ARC_LENGTH, 0.0)
+    for part, (sway, width, keys) in enumerate(((0.060, 11.0, ((0.0, 1.0), (0.05, 1.0), (0.085, 0.25), (0.12, 0.0))),
+                                                (0.075, 10.0, ((0.0, 0.0), (0.075, 0.0), (0.09, 1.0), (0.17, 0.85), (0.22, 0.30), (0.27, 0.0))),
+                                                (0.085, 7.5, ((0.0, 0.0), (0.21, 0.0), (0.23, 0.9), (0.30, 0.35), (0.35, 0.65), (0.50, 0.0))))):
+        add_bolt(model, f"Stroke{part}", make_bolt_path(start, end, sway, seed * 13 + part, levels=5), width, duration=keys[-1][0], alpha=keys)
+    for part, (first, last) in enumerate(((0.05, 0.25), (0.13, 0.42), (0.24, 0.65))):
+        wire = make_bolt_path(start, end, 0.11, seed * 29 + part, levels=5)
+        model.layer(f"Wire{part}", merged([make_bolt_ribbon(wire, 3.0), tinted(make_bolt_ribbon(wire[::2], 15.0), 0.16, 0.14, 0.30)]), GLOW, duration=last, strength=1.5, tint=ARC_VOLT,
+                    alpha=[(0.0, 0.0), (first, 0.0), (first + 0.02, 0.9), ((first + last) * 0.5, 0.45), (last, 0.0)])
+    trunk = make_bolt_path(start, end, 0.060, seed * 13, levels=5)
+    rng = random.Random(seed)
+    forks = []
+    for i in range(5):
+        at = trunk[4 + i * 6]
+        a, size = rng.uniform(0.0, math.tau), rng.uniform(18.0, 40.0)
+        forks.append(make_bolt_ribbon(make_bolt_path(at, (at[0] + math.cos(a) * size, at[1] + size * 0.9, at[2] + math.sin(a) * size), 0.16, seed * 41 + i, levels=3), 5.0, taper=0.3, fade_out=0.6))
+    model.layer("Forks", merged(forks), GLOW, duration=0.16, strength=1.7, tint=VIOLET_CORE, alpha=[(0.0, 1.0), (0.06, 0.8), (0.16, 0.0)])
+    return model.build()
+
+
+def build_arc_hit() -> bytes:
+    """Where Arc strikes a body, about 60 across: a violet-white flash, short forks that jump about it and sparks that rain down."""
+    model = EffectModel("ArcHit", loop=False)
+    end = SHOW_SEC["kArcHitSec"]
+    model.layer("Flash", merged([make_star(15, 74.0, 5.0, 9), make_glow_ball(84.0, 84.0, 0.0)]), GLOW, duration=0.15, strength=1.7, tint=(0.74, 0.74, 1.0), soft=8.0, alpha=[(0.0, 1.0), (0.04, 0.9), (0.15, 0.0)], scale=[(0.0, 0.7), (0.03, 1.0), (0.15, 0.6)])
+    model.layer("Air", make_glow_ball(150.0, 150.0, 0.0), GLOW, duration=0.42, strength=0.62, tint=INDIGO, soft=14.0, haze=True, alpha=[(0.0, 1.0), (0.10, 0.6), (0.16, 0.9), (0.42, 0.0)])
+    for part, (seed, first, last, reach) in enumerate(((5, 0.0, 0.13, 62.0), (13, 0.09, 0.27, 54.0), (21, 0.22, 0.44, 46.0))):
+        keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.015, 1.0), ((first + last) * 0.5, 0.6), (last, 0.0)]
+        model.layer(f"Trunks{part}", make_arc_ball(8, reach, 7.5, seed, levels=4), GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys)
+        model.layer(f"Forks{part}", make_arc_ball(8, reach, 2.8, seed, levels=4), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys)
+    for part, (count, last, drop, seed) in enumerate(((26, 0.7, 60.0, 4), (20, end, 110.0, 17))):
+        model.layer(f"Sparks{part}", make_spark_debris_cloud(count, 10.0, 66.0, -16.0, 52.0, 7.0, 2.2, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.8, tint=(0.66, 0.66, 1.0), alpha=[(0.0, 0.0), (0.02, 1.0), (last * 0.6, 0.9), (last, 0.0)],
+                    scale=[(0.0, 0.15), (0.12, 0.8), (last, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 9.0)), (last * 0.55, (0.0, 0.0, -drop * 0.25)), (last, (0.0, 0.0, -drop))])
+    return build_show(model, "kArcHitSec")
+
+
+def build_shock_burst() -> bytes:
+    """Lightning that bursts over the floor, radius 220: a violet wave, runners to the rim and nests of arcs that take turns. Origin at the feet or in the body."""
+    model = EffectModel("ShockBurst", loop=False, size=2.2)
+    end = 0.8
+    out = [(0.0, 0.10), (0.05, 0.60), (0.12, 0.90), (0.24, 1.0)]
+    model.layer("Flash", raised(merged([make_star(15, 60.0, 3.0, 9), make_glow_ball(74.0, 60.0, 0.0)]), 8.0), GLOW, duration=0.16, strength=1.6, tint=(0.74, 0.74, 1.0), soft=6.0, alpha=[(0.0, 1.0), (0.04, 0.8), (0.16, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.16, 0.8)])
+    model.layer("Air", raised(make_glow_ball(190.0, 90.0, 0.0), 10.0), GLOW, duration=0.5, strength=0.55, tint=INDIGO, soft=14.0, haze=True, alpha=[(0.0, 1.0), (0.12, 0.6), (0.2, 0.85), (0.5, 0.0)], scale=[*out, (0.5, 1.05)])
+    add_gusts(model, "Wave", make_gusts(12, 98.0, 5.0, 26.0, 6, turns=(0.09, 0.17), rise=4.0, thin=1.0, play=0.06), tint=(0.44, 0.42, 1.0), strength=1.9, soft=4.0, line=1.2, duration=0.42,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.7), (0.42, 0.0)], scale=[*out, (0.42, 1.10)])
+    for part, (seed, first, last) in enumerate(((3, 0.0, 0.17), (8, 0.12, 0.33), (15, 0.27, 0.52))):
+        keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.02, 1.0), ((first + last) * 0.5, 0.55), (last, 0.0)]
+        reach = [(0.0, 0.5), (first + 0.001, 0.5), (first + 0.06, 1.0), (last, 1.03)]
+        model.layer(f"Trunks{part}", make_floor_runners(8, 6.0, 98.0, 5.4, seed), GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys, scale=reach)
+        model.layer(f"Runners{part}", make_floor_runners(8, 6.0, 98.0, 2.0, seed), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys, scale=reach)
+        model.layer(f"Nest{part}", make_arc_cloud(20, 52.0, 34.0, 26.0, 2.4, seed + 1), GLOW, duration=last, strength=2.0, tint=VIOLET_CORE, alpha=keys)
+    model.layer("Sparks", make_spark_debris_cloud(46, 14.0, 104.0, 3.0, 40.0, 5.0, 1.5, WHITE, (255, 255, 255, 215), 4), SPARKS, duration=end, strength=2.8, tint=(0.66, 0.66, 1.0), alpha=[(0.0, 0.0), (0.02, 1.0), (0.4, 0.8), (end, 0.0)],
+                scale=[*out, (end, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -20.0))])
+    return model.build()
+
+
+def add_flicker(model: EffectModel, label: str, frames: Sequence[Mesh], *, step: float, strength: float, tint: Sequence[float], cover: bool = False) -> None:
+    """Shapes that take turns, each for step seconds. All layers share the whole duration, so the loop closes."""
+    total = step * len(frames)
+    for i, mesh in enumerate(frames):
+        on, off = i * step, (i + 1) * step
+        keys = [(0.0, 1.0 if i == 0 else 0.0), *([(on - 0.004, 0.0), (on, 1.0)] if i else []), (off - 0.004 if i + 1 < len(frames) else total, 0.75), *([(off, 0.0), (total, 0.0)] if i + 1 < len(frames) else [])]
+        model.layer(f"{label}{i}", mesh, GLOW, duration=total, strength=strength, tint=tuple(tint), alpha=keys, **({"cover": True, "lit": 0.0} if cover else {}))
+
+
+def build_spark_proj() -> bytes:
+    """Spark in flight along +Y: a long worm of violet lightning that never holds one course, with a bright head and sparks shed behind."""
+    model = EffectModel("Spark", loop=True)
+    tail, head = (0.0, -118.0, 0.0), (0.0, 30.0, 0.0)
+    paths = [make_bolt_path((6.0 * math.sin(i * 2.1), tail[1] + 9.0 * (i % 3), 4.0 * math.cos(i * 1.7)), head, 0.13, 7 + i * 5, levels=4) for i in range(5)]
+    second = [make_bolt_path((-10.0 * math.cos(i * 1.3), -84.0, 7.0 * math.sin(i * 2.9)), head, 0.17, 51 + i * 7, levels=4) for i in range(5)]
+    add_flicker(model, "Air", [make_bolt_ribbon(p[::2], 40.0, fade_in=0.5) for p in paths], step=0.07, strength=0.85, tint=INDIGO)
+    add_flicker(model, "Trunk", [make_bolt_ribbon(p, 13.0, fade_in=0.35) for p in paths], step=0.07, strength=1.25, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Core", [merged([make_bolt_ribbon(p, 4.4, fade_in=0.35), make_bolt_ribbon(q, 2.6, fade_in=0.5)]) for p, q in zip(paths, second)], step=0.07, strength=2.3, tint=(0.80, 0.80, 1.0))
+    model.layer("Head", make_glow_ball(34.0, 34.0, 0.0), GLOW, duration=0.24, strength=1.5, tint=(0.70, 0.70, 1.0), alpha=pulse(0.24, 0.7, 1.0), at=head)
+    model.layer("Glow", make_glow_ball(96.0, 96.0, 0.0), GLOW, duration=0.31, strength=0.42, tint=INDIGO, haze=True, alpha=pulse(0.31, 0.65, 1.0), at=(0.0, 14.0, 0.0))
+    for part in range(2):
+        length = 0.35 + 0.14 * part
+        sparks = make_orbiting_sparks(count=14, r_min=3.0, r_max=17.0, y_span=(-100.0, 10.0), size=3.0, color=WHITE, seed=5 + part * 7)
+        model.layer(f"Sparks{part}", sparks, SPARKS, duration=length, strength=2.6, tint=(0.70, 0.68, 1.0), alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.6, 0.8), (length, 0.0)], move=[(0.0, (0.0, 10.0, 0.0)), (length, (0.0, -34.0, -9.0))])
+    return model.build()
+
+
+def build_ball_lightning() -> bytes:
+    """Ball Lightning in flight along +Y: a dense violet ball with a white heart in a wide blue light, arcs leaping off its skin."""
+    model = EffectModel("BallLightning", loop=True)
+    model.layer("Light", make_glow_ball(230.0, 230.0, 0.0), GLOW, duration=0.62, strength=0.50, tint=(0.24, 0.30, 1.0), haze=True, soft=20.0, alpha=pulse(0.62, 0.8, 1.0))
+    model.layer("Body", make_glow_ball(66.0, 66.0, 0.0), GLOW, duration=0.47, strength=1.2, tint=(0.40, 0.37, 1.0), cover=True, lit=0.0, alpha=pulse(0.47, 0.85, 1.0))
+    model.layer("Heart", make_glow_ball(42.0, 42.0, 0.0), GLOW, duration=0.29, strength=1.7, tint=(0.82, 0.82, 1.0), alpha=pulse(0.29, 0.8, 1.0), scale=pulse(0.29, 0.92, 1.06))
+    for part, (radius, turns) in enumerate(((30.0, 1.0), (25.0, -1.0))):
+        model.layer(f"Skin{part}", make_uv_sphere(radius, 12, 18, WHITE, (3.0, 2.0), 2.0), SWIRL, duration=1.1 + 0.4 * part, strength=1.6, tint=(0.50, 0.47, 1.0), rim=True, alpha=[(0.0, 1.0), (1.1 + 0.4 * part, 1.0)], spin=(0.3 * 0, turns, 0.0),
+                    scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    seeds = (5, 13, 21, 34)
+    add_flicker(model, "Trunk", [make_arc_ball(9, 70.0, 7.0, seed, levels=4) for seed in seeds], step=0.09, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [make_arc_ball(9, 70.0, 2.6, seed, levels=4) for seed in seeds], step=0.09, strength=2.2, tint=(0.80, 0.80, 1.0))
+    for part in range(2):
+        length = 0.6 + 0.25 * part
+        model.layer(f"Sparks{part}", make_orbiting_sparks(count=14, r_min=16.0, r_max=58.0, size=3.2, color=WHITE, seed=5 + part * 7), SPARKS, duration=length, strength=2.6, tint=(0.70, 0.68, 1.0),
+                    alpha=[(0.0, 0.0), (length * 0.25, 1.0), (length * 0.6, 0.8), (length, 0.0)], scale=[(0.0, 0.55), (length, 1.25)])
+    return model.build()
+
+
+def build_frost_dart() -> bytes:
+    """Frost Darts in flight along +Y: a needle of clear ice drawn out into one thin white line, with a breath of frost behind it."""
+    model = EffectModel("FrostDart", loop=True)
+    needle = merged([make_splinter((0.0, 12.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 54.0, 4.2, 2.4, 0.5, bright=ICE_LIGHT, dark=ICE_DARK), make_splinter((2.2, 2.0, 1.4), (0.05, 1.0, 0.03), (0.0, 0.0, 1.0), 28.0, 2.4, 1.5, 0.2, bright=ICE_LIGHT, dark=ICE_DARK)])
+    model.layer("Needle", needle, GLOW, duration=0.6, strength=1.2, cover=True, solid=True, lit=0.2, alpha=[(0.0, 1.0), (0.6, 1.0)], spin=(0.0, 1.0, 0.0))
+    line = merged([make_spear((0.0, -150.0, 0.0), (0.0, 46.0, 0.0), 8.0, full=0.88), tinted(make_spear((0.0, -120.0, 0.0), (0.0, 50.0, 0.0), 26.0, full=0.86), 0.20, 0.23, 0.28)])
+    model.layer("Line", line, GLOW, duration=0.3, strength=1.9, tint=RIME, alpha=pulse(0.3, 0.85, 1.0))
+    model.layer("Trail", make_spear((0.0, -165.0, 0.0), (0.0, 20.0, 0.0), 13.0, full=0.82, level=0.7), GLOW, duration=0.3, strength=1.4, tint=RIME, cover=True, lit=0.3, alpha=[(0.0, 0.8), (0.3, 0.8)])
+    for part in range(2):
+        length = 0.32 + 0.12 * part
+        model.layer(f"Breath{part}", make_trail_puffs(7, -6.0, -128.0, 16.0, 34.0, 5 + part * 8), SMOKE, duration=length, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.5, haze=True, alpha=[(0.0, 0.0), (length * 0.3, 0.45), (length * 0.7, 0.45), (length, 0.0)],
+                    move=[(0.0, (0.0, 10.0, 0.0)), (length, (0.0, -24.0, 0.0))])
+    model.layer("Snow", make_orbiting_sparks(count=16, r_min=1.0, r_max=8.0, y_span=(-120.0, 10.0), size=2.4, color=WHITE, seed=7), SPARKS, duration=0.4, strength=2.3, tint=RIME, alpha=[(0.0, 0.0), (0.1, 1.0), (0.28, 0.8), (0.4, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (0.4, (0.0, -30.0, -4.0))])
+    return model.build()
+
+
+# ---------------------------------------------------------------------------
+# Skills that used to borrow the models of others
+# ---------------------------------------------------------------------------
+MOSS, SAP = (0.62, 1.0, 0.20), (0.80, 1.0, 0.36)
+ROOT_DARK, ROOT_PALE = (66, 70, 34), (116, 142, 56)
+MOLTEN = (1.0, 0.66, 0.26)
+
+
+def falling(mesh: Mesh) -> Mesh:
+    """A model that flies along +Y with its trail behind it, turned so that it drops: its front looks down."""
+    return [((x, z, -y), uv, c4) for (x, y, z), uv, c4 in mesh[0]], mesh[1]
+
+
+def steady(duration: float, level: float = 1.0) -> list[tuple[float, float]]:
+    return [(0.0, level), (duration, level)]
+
+
+def build_comet_fall(burning: bool = False) -> bytes:
+    """Comet on its way down: a lump of ice the size of a boulder in white fire, its trail standing above it. Origin at its lower end.
+    A burning one has used up a fire infusion: the ice stays, the trail is flame."""
+    model = EffectModel("CometFallFire" if burning else "CometFall", loop=True)
+    heart, light, tail = ((1.0, 0.72, 0.36), (1.0, 0.36, 0.10), (1.0, 0.56, 0.20)) if burning else ((0.62, 0.82, 1.0), (0.36, 0.60, 1.0), (0.60, 0.80, 1.0))
+    rock = merged([make_splinter((x, y, z), normalize3((x * 0.8, y * 0.8, 22.0 - 0.2 * z)), (y + 0.3, -x, 0.2), 40.0 + 12.0 * e, 13.0 + 5.0 * e, 0.9, e, bright=ICE_LIGHT, dark=ICE_DARK)
+                   for x, y, z, e in ((math.cos(a) * 15.0 * r, math.sin(a) * 15.0 * r, 26.0 + 14.0 * e, e) for a, r, e in scatter(11, 5))])
+    model.layer("Rock", frosted(rock, 0.3), GLOW, duration=0.8, strength=1.15, cover=True, solid=True, lit=0.25, alpha=steady(0.8), spin=(0.0, 0.0, 1.0))
+    model.layer("Heart", make_glow_ball(120.0, 130.0, 24.0), GLOW, duration=0.3, strength=1.2, tint=heart, alpha=pulse(0.3, 0.85, 1.0))
+    model.layer("Light", make_glow_ball(330.0, 330.0, 30.0), GLOW, duration=0.5, strength=0.42, tint=light, haze=True, alpha=pulse(0.5, 0.85, 1.0))
+    model.layer("Tail", falling(merged([make_spear((0.0, -520.0, 0.0), (0.0, 14.0, 0.0), 88.0, full=0.90), tinted(make_spear((0.0, -340.0, 0.0), (0.0, 10.0, 0.0), 40.0, full=0.88), 1.0, 1.0, 1.0)])),
+                GLOW, duration=0.24, strength=1.1, tint=tail, alpha=pulse(0.24, 0.85, 1.0))
+    for part, begin in enumerate((0.0, 0.25)):
+        keys = [(0.0, 0.0), (0.12, 1.0), (0.38, 1.0), (0.5, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.12, 1.0), (0.249, 0.0), (0.38, 1.0), (0.5, 1.0)]
+        model.layer(f"Fog{part}", falling(make_trail_puffs(15, -10.0, -380.0, 90.0, 150.0, 5 + part * 8)), SMOKE, duration=0.5, strength=2.0, tint=SOOT if burning else SNOW_FOG, cover=True, lit=0.45, haze=True, alpha=[(t, 0.85 * v) for t, v in keys],
+                    move=[(0.0, (0.0, 0.0, -20.0)), (0.5, (0.0, 0.0, 40.0))])
+        model.layer(f"Snow{part}", falling(make_orbiting_sparks(count=34, r_min=8.0, r_max=52.0, y_span=(-380.0, 10.0), size=7.0, color=WHITE, seed=9 + part * 5)), SPARKS, duration=0.5, strength=2.5, tint=(1.0, 0.64, 0.26) if burning else RIME, alpha=keys,
+                    move=[(0.0, (0.0, 0.0, -30.0)), (0.5, (0.0, 0.0, 90.0))])
+    if burning:
+        rng = random.Random(5)
+        fire = merged([shifted(make_fireballs(1, 0.1, 120.0 - 60.0 * k, 5 + i), (rng.uniform(-14.0, 14.0), rng.uniform(-14.0, 14.0), 40.0 + 330.0 * k)) for i, k in enumerate(j / 11.0 for j in range(11))])
+        model.layer("Fire", fire, FIREBALL, duration=0.3, strength=1.4, tint=(1.0, 0.60, 0.26), alpha=pulse(0.3, 0.8, 1.0), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_comet_burst() -> bytes:
+    """Comet striking the ground, radius 100: a blue-white blast, a crater of ice thrown up round it and white rubble that stays. Origin on the floor."""
+    model = EffectModel("CometBurst", loop=False)
+    end = SHOW_SEC["kCometBurstSec"]
+    out = [(0.0, 0.20), (0.05, 0.62), (0.13, 0.90), (0.30, 1.0)]
+    model.layer("Blast", raised(merged([make_star(29, 130.0, 10.0, 11), make_glow_ball(230.0, 200.0, 0.0)]), 26.0), GLOW, duration=0.42, strength=2.0, tint=(0.62, 0.84, 1.0), soft=16.0,
+                alpha=[(0.0, 1.0), (0.10, 1.0), (0.20, 0.45), (0.42, 0.0)], scale=[(0.0, 0.45), (0.06, 1.0), (0.42, 1.12)])
+    model.layer("Light", raised(make_glow_ball(330.0, 240.0, 0.0), 26.0), GLOW, duration=0.7, strength=0.7, tint=(0.34, 0.60, 1.0), haze=True, soft=20.0, alpha=[(0.0, 1.0), (0.16, 0.8), (0.7, 0.0)])
+    model.layer("Rime", make_ragged_disc(106.0, 1.2, 3.6, 4, spokes=110, middle=0.9, uneven=0.45), FROST_GRAIN, duration=end, strength=1.9, tint=RIME, cover=True, lit=0.65, soft=2.0, alpha=[(0.0, 0.0), (0.05, 1.0), (end * 0.65, 0.9), (end, 0.0)], scale=[*out, (end, 1.0)])
+    add_gusts(model, "Front", make_gusts(13, 100.0, 8.0, 36.0, 6, turns=(0.09, 0.16), rise=8.0, thin=1.0, play=0.05), tint=RIME, strength=1.8, soft=8.0, line=1.0, duration=0.46, alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.7), (0.46, 0.0)],
+              scale=[*out, (0.46, 1.22)])
+    for part, (count, near, far, length, width, lean, seed) in enumerate(((44, 30.0, 66.0, (26.0, 78.0), 7.4, (30.0, 60.0), 5), (64, 60.0, 100.0, (12.0, 40.0), 4.6, (22.0, 52.0), 12))):
+        first = 0.02 + 0.05 * part
+        model.layer(f"Crown{part}", frosted(make_ice_spikes(ice_spike_roots(count, near, far, length, width, lean, seed))), GLOW, duration=end, strength=1.15, cover=True, solid=True, lit=0.45,
+                    alpha=[(0.0, 0.0), (first, 0.0), (first + 0.01, 1.0), (end - 0.5, 1.0), (end, 0.0)],
+                    move=[(0.0, (0.0, 0.0, -70.0)), (first, (0.0, 0.0, -70.0)), (first + 0.08, (0.0, 0.0, 0.0)), (end - 0.6, (0.0, 0.0, -1.0)), (end, (0.0, 0.0, -40.0))])
+    model.layer("Rubble", frosted(make_fallen_splinters(70, 14.0, 112.0, (6.0, 17.0), 9, width=(0.18, 0.30))), GLOW, duration=end, strength=1.1, cover=True, solid=True, lit=0.6, alpha=[(0.0, 0.0), (0.16, 0.0), (0.17, 1.0), (end - 0.4, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.5), (0.17, 0.75), (0.34, 1.0), (end, 1.0)])
+    for part, (last, top, seed) in enumerate(((0.85, 130.0, 5), (1.1, 88.0, 16))):
+        chips = merged([make_splinter(tuple(c * (30.0 + 60.0 * r) for c in d), d, (d[1], -d[0], 0.1), 15.0 + 16.0 * r, 2.6 + 1.6 * r, 1.0, r, bright=ICE_LIGHT, dark=ICE_DARK)
+                        for d, r in ((d, ((i * 37 + seed) % 100) / 100.0) for i, d in enumerate(sphere_directions(34, 0.12, 0.95, seed)))])
+        model.layer(f"Chips{part}", chips, GLOW, duration=last, strength=1.1, cover=True, solid=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 1.0), (last * 0.85, 1.0), (last, 0.0)], scale=[(0.0, 0.25), (0.12, 0.9), (last, 1.45)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.4, (0.0, 0.0, top * 0.5)), (last * 0.7, (0.0, 0.0, top * 0.15)), (last, (0.0, 0.0, -top * 0.6))])
+    for part, (count, spread, size, high, last, seed) in enumerate(((22, 58.0, 116.0, 34.0, end, 4), (24, 98.0, 80.0, 16.0, end - 0.7, 17))):
+        model.layer(f"Cloud{part}", lifted(make_puffs(count, spread, size, seed, squash=0.62, tip=0.4, flat=4), high), SMOKE, duration=last, strength=1.85, tint=SNOW_FOG, soft=14.0, cover=True, lit=0.6, haze=True,
+                    alpha=[(0.0, 0.0), (0.06, 0.95), (0.4, 0.7), (last * 0.6, 0.34), (last, 0.0)], scale=[*out, (last, 1.24)])
+    model.layer("Snow", make_spark_debris_cloud(80, 20.0, 128.0, 6.0, 120.0, 6.0, 3.4, WHITE, WHITE, 9), SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (0.04, 1.0), (end * 0.5, 0.8), (end, 0.0)], scale=[*out, (end, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 14.0)), (end, (0.0, 0.0, -60.0))])
+    return build_show(model, "kCometBurstSec")
+
+
+def build_storm_orb() -> bytes:
+    """Orb of Storms hanging in the air: a white-hot core inside a clear blue shell, with arcs that crawl over it. Radius 40, origin in its middle."""
+    model = EffectModel("StormOrb", loop=True)
+    model.layer("Light", make_glow_ball(330.0, 330.0, 0.0), GLOW, duration=0.9, strength=0.52, tint=(0.22, 0.32, 1.0), haze=True, soft=24.0, alpha=pulse(0.9, 0.82, 1.0))
+    model.layer("Body", make_glow_ball(104.0, 104.0, 0.0), GLOW, duration=0.7, strength=1.1, tint=(0.34, 0.38, 1.0), cover=True, lit=0.0, alpha=pulse(0.7, 0.8, 0.95))
+    model.layer("Heart", make_glow_ball(56.0, 56.0, 0.0), GLOW, duration=0.37, strength=2.1, tint=(0.84, 0.88, 1.0), alpha=pulse(0.37, 0.85, 1.0), scale=pulse(0.37, 0.93, 1.05))
+    shell = [make_arc(42.0, k / 4.0 + 0.02 * k, 0.21, 4.2, fade=0.2) for k in range(4)]
+    model.face_camera("Shell", [model.layer("Rim", merged(shell), GLOW, duration=1.4, strength=1.5, tint=(0.56, 0.66, 1.0), alpha=pulse(1.4, 0.75, 1.0), spin=(0.0, 0.0, 1.0)),
+                                model.layer("Rim2", make_ring(33.0, 45.0, 0.0, 0.0), GLOW, duration=1.1, strength=0.75, tint=(0.36, 0.44, 1.0), alpha=pulse(1.1, 0.7, 1.0))])
+    for part, (radius, turns) in enumerate(((40.0, 1.0), (35.0, -1.0))):
+        model.layer(f"Skin{part}", make_uv_sphere(radius, 12, 18, WHITE, (3.0, 2.0), 2.0), SWIRL, duration=2.1 + 0.6 * part, strength=1.5, tint=(0.46, 0.52, 1.0), rim=True, alpha=steady(2.1 + 0.6 * part), spin=(0.0, 0.0, turns), scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    seeds = (5, 13, 21, 34, 55)
+    add_flicker(model, "Trunk", [make_arc_ball(8, 78.0, 6.0, seed, levels=4) for seed in seeds], step=0.10, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [make_arc_ball(8, 78.0, 2.4, seed, levels=4) for seed in seeds], step=0.10, strength=2.2, tint=(0.80, 0.82, 1.0))
+    return model.build()
+
+
+def rim_arcs(count: int, radius: float, width: float, seed: int) -> Mesh:
+    """Short strokes of lightning that lie on the floor along a circle, with gaps between them."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        a = (i + rng.uniform(-0.3, 0.3)) / count * math.tau
+        b, r0, r1 = a + rng.uniform(0.25, 0.55), radius * rng.uniform(0.86, 1.0), radius * rng.uniform(0.86, 1.0)
+        path = make_bolt_path((math.cos(a) * r0, math.sin(a) * r0, 3.0), (math.cos(b) * r1, math.sin(b) * r1, 3.0 + 7.0 * rng.random()), 0.14, seed * 17 + i, levels=4, floor=1.5)
+        parts.append(make_bolt_ribbon(path, width, fade_in=0.2, fade_out=0.3))
+    return merged(parts)
+
+
+def build_storm_ground() -> bytes:
+    """Charged ground, radius 100: a thin blue border that lightning runs along, and a trace of light inside. For Orb of Storms and Blade Conduit."""
+    model = EffectModel("StormGround", loop=True)
+    model.layer("Pool", make_disc(100.0, 1.5, 34.0), GLOW, duration=1.3, strength=0.30, tint=(0.20, 0.24, 1.0), soft=3.0, alpha=pulse(1.3, 0.7, 1.0))
+    model.layer("Border", make_ring(93.0, 100.0, 2.0, 1.5), GLOW, duration=1.7, strength=1.0, tint=(0.40, 0.46, 1.0), soft=2.0, alpha=pulse(1.7, 0.7, 1.0))
+    seeds = (3, 8, 15, 27)
+    add_flicker(model, "Trunk", [merged([rim_arcs(7, 98.0, 5.0, s), make_floor_runners(4, 8.0, 86.0, 4.6, s)]) for s in seeds], step=0.11, strength=1.1, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [merged([rim_arcs(7, 98.0, 2.0, s), make_floor_runners(4, 8.0, 86.0, 1.8, s)]) for s in seeds], step=0.11, strength=2.0, tint=(0.80, 0.82, 1.0))
+    add_rising_motes(model, tint=(0.62, 0.66, 1.0), count=14, radius=92.0, height=46.0, size=2.6, duration=1.1, seed=7)
+    return model.build()
+
+
+def rimed(mesh: Mesh, tile: float, grow: float = 1.02) -> Mesh:
+    """A skin just outside the mesh for a grained texture, laid on from the side, so that plain faces look like frosted ice."""
+    return [((x * grow, y * grow + (0.6 if y > 0.0 else -0.6), z), ((x + 0.7 * y) / tile, z / tile), (255, 255, 255, c4[3])) for (x, y, z), _, c4 in mesh[0]], mesh[1]
+
+
+def build_ice_wall(seed: int) -> bytes:
+    """One stretch of Frost Wall, 78 wide along X and up to 150 tall: fused grey-white blades of ice in a drift of rime. Origin on the floor; +Y is the caster's forward."""
+    rng = random.Random(seed)
+    model = EffectModel("IceWall", loop=True)
+    tall, low = [], []
+    for i in range(15):
+        x = -37.0 + 74.0 * i / 14.0 + rng.uniform(-2.5, 2.5)
+        high = rng.uniform(70.0, 154.0) if i % 2 else rng.uniform(96.0, 134.0)
+        tall.append(((x, rng.uniform(-9.0, 9.0), -3.0), normalize3((rng.uniform(-0.16, 0.16), rng.uniform(-0.16, 0.16), 1.0)), high, rng.uniform(9.0, 16.0)))
+    for i in range(26):
+        side = 1.0 if i % 2 else -1.0
+        low.append(((rng.uniform(-38.0, 38.0), side * rng.uniform(9.0, 19.0), -2.0), normalize3((rng.uniform(-0.25, 0.25), side * rng.uniform(0.18, 0.62), 1.0)), rng.uniform(16.0, 70.0), rng.uniform(4.0, 9.0)))
+    blades = make_ice_spikes(tall)
+    model.layer("Blades", frosted(blades, 0.30), GLOW, duration=2.0, strength=1.0, cover=True, solid=True, lit=0.62, alpha=steady(2.0))
+    model.layer("Grain", rimed(blades, 54.0), FROST_GRAIN, duration=2.0, strength=1.5, tint=RIME, cover=True, lit=0.6, alpha=steady(2.0, 0.75))
+    model.layer("Shards", frosted(make_ice_spikes(low), 0.5), GLOW, duration=2.0, strength=1.1, cover=True, solid=True, lit=0.62, alpha=steady(2.0))
+    model.layer("Rime", make_ragged_disc(58.0, 1.2, 3.0, seed, spokes=70, middle=1.0, uneven=0.4), FROST_GRAIN, duration=2.0, strength=1.9, tint=RIME, cover=True, lit=0.65, soft=2.0, alpha=steady(2.0))
+    for part, begin in enumerate((0.0, 1.0)):
+        keys = [(0.0, 0.0), (0.5, 1.0), (1.5, 1.0), (2.0, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.5, 1.0), (0.999, 0.0), (1.5, 1.0), (2.0, 1.0)]
+        model.layer(f"Breath{part}", lifted(make_puffs(7, 36.0, 48.0, seed + part * 9, squash=0.5, tip=0.3), 12.0), SMOKE, duration=2.0, strength=1.7, tint=SNOW_FOG, soft=8.0, cover=True, lit=0.6, haze=True, alpha=[(t, 0.42 * v) for t, v in keys])
+    model.layer("Glint", raised(make_glow_ball(96.0, 130.0, 0.0), 62.0), GLOW, duration=2.0, strength=0.16, tint=(0.52, 0.74, 1.0), haze=True, soft=12.0, alpha=pulse(2.0, 0.6, 1.0))
+    return model.build()
+
+
+def twisted_roots(strands: Sequence[Sequence[Sequence[float]]], batch: Carved, tones: Sequence[tuple[int, int, int]]) -> None:
+    for i, rows in enumerate(strands):
+        batch.tube(tones[i % len(tones)], *rows, sides=6, phase=0.7 * i)
+
+
+def add_leaves(batch: Carved, spots: Sequence[tuple[Sequence[float], float]], size: float) -> None:
+    """Pointed leaves standing off a root; each is a thin closed splinter so that it shows from both sides."""
+    for i, (at, turn) in enumerate(spots):
+        axis = normalize3((math.cos(turn), math.sin(turn), 0.55 + 0.4 * ((i * 7) % 5) / 5.0))
+        verts, tris = make_splinter(tuple(a + b * size * 0.45 for a, b in zip(at, axis)), axis, (axis[1], -axis[0], 0.4), size * (0.8 + 0.4 * ((i * 3) % 4) / 4.0), size * 0.24, 0.16, 0.3, bright=(150, 186, 66), dark=(58, 92, 30))
+        first = len(batch.vertices)
+        batch.vertices.extend(verts)
+        batch.triangles.extend(tuple(k + first for k in t) for t in tris)
+
+
+def build_vine() -> bytes:
+    """A stretch of Entangle, 100 along +Y from the origin: thick roots wound round each other over torn ground, with leaves and flowers that glow."""
+    model = EffectModel("Vine", loop=True)
+    batch = Carved()
+    strands = []
+    for i, (reach, thick, waves, high) in enumerate(((13.0, 5.4, 1.0, 9.0), (17.0, 4.2, 1.5, 13.0), (21.0, 3.0, 2.0, 16.0), (27.0, 2.2, 1.5, 20.0), (9.0, 4.4, 2.0, 17.0), (31.0, 1.8, 2.5, 13.0), (15.0, 1.8, 3.0, 24.0))):
+        phase = i * 1.31
+        strands.append([(math.sin(phase + waves * math.tau * t) * reach * (0.35 + 0.65 * math.sin(math.pi * min(1.0, max(0.0, t)))), -8.0 + 116.0 * t,
+                         1.0 + high * math.sin(phase * 1.7 + (waves + 0.5) * math.pi * t) ** 2, thick * (1.0 - 0.35 * abs(2.0 * t - 1.0) ** 2)) for t in (k / 22.0 for k in range(23))])
+    twisted_roots(strands, batch, (ROOT_DARK, (84, 104, 42), ROOT_PALE))
+    rng = random.Random(4)
+    spots = [(strands[i % 7][2 + (i * 5) % 19][:3], rng.uniform(0.0, math.tau)) for i in range(38)]
+    add_leaves(batch, spots, 13.0)
+    batch.hang(model, "Roots", 2.0, alpha=steady(2.0))
+    model.layer("Soil", make_ground_cracks(6, 4.0, 46.0, 7.0, 5), GLOW, duration=2.0, strength=0.05, tint=(0.14, 0.12, 0.09), cover=True, lit=0.4, alpha=steady(2.0, 0.8), at=(0.0, 50.0, 0.0))
+    blooms = [spots[i][0] for i in (1, 6, 11, 16, 20, 27, 33)]
+    model.layer("Blooms", merged([make_glow_at((x, y, z + 9.0), 17.0) for x, y, z in blooms]), GLOW, duration=1.6, strength=1.5, tint=SAP, alpha=pulse(1.6, 0.7, 1.0))
+    model.layer("Glow", raised(make_glow_ball(120.0, 60.0, 0.0), 12.0), GLOW, duration=2.2, strength=0.34, tint=MOSS, haze=True, soft=8.0, alpha=pulse(2.2, 0.7, 1.0), at=(0.0, 50.0, 0.0))
+    motes = make_orbiting_sparks(count=16, r_min=6.0, r_max=30.0, y_span=(0.0, 100.0), size=2.8, color=WHITE, seed=9)
+    model.layer("Motes", motes, SPARKS, duration=1.4, strength=2.4, tint=SAP, alpha=[(0.0, 0.0), (0.35, 1.0), (0.9, 0.8), (1.4, 0.0)], move=[(0.0, (0.0, 0.0, 6.0)), (1.4, (0.0, 0.0, 34.0))])
+    return model.build()
+
+
+def build_vine_bind() -> bytes:
+    """Roots that hold a body, radius 30 and 110 tall: they climb round the legs to the chest, with leaves and glowing flowers. Origin at the feet."""
+    model = EffectModel("VineBind", loop=True)
+    batch = Carved()
+    strands = []
+    for i, (turns, top, thick, wide) in enumerate(((1.6, 112.0, 3.9, 23.0), (-1.3, 92.0, 3.4, 27.0), (1.9, 74.0, 3.8, 29.0), (-1.7, 104.0, 2.6, 24.0), (1.2, 60.0, 4.2, 31.0), (-2.3, 118.0, 1.9, 22.0), (2.6, 96.0, 1.7, 26.0))):
+        phase = i * math.tau / 7.0 * 3.0
+        wide += 2.4 * math.sin(2.0 * i)
+        strands.append([(math.cos(phase + turns * math.tau * t) * (wide + 20.0 * (1.0 - t) ** 5 + 2.6 * math.sin(17.0 * t + i)), math.sin(phase + turns * math.tau * t) * (wide + 20.0 * (1.0 - t) ** 5 + 2.6 * math.sin(17.0 * t + i)) * 0.86, -4.0 + top * t ** 0.9 + 5.0 * math.sin(9.0 * t + i),
+                         thick * (1.0 - 0.66 * t)) for t in (k / 34.0 for k in range(35))])
+    twisted_roots(strands, batch, (ROOT_DARK, (84, 104, 42), ROOT_PALE))
+    rng = random.Random(8)
+    spots = [(strands[i % 7][2 + (i * 5) % 31][:3], rng.uniform(0.0, math.tau)) for i in range(46)]
+    add_leaves(batch, spots, 12.0)
+    batch.hang(model, "Roots", 2.0, alpha=steady(2.0))
+    model.layer("Blooms", merged([make_glow_at(spots[i][0], 15.0) for i in (2, 7, 9, 14, 19, 23, 26)]), GLOW, duration=1.4, strength=1.5, tint=SAP, alpha=pulse(1.4, 0.7, 1.0))
+    model.layer("Glow", raised(make_glow_ball(110.0, 130.0, 0.0), 52.0), GLOW, duration=1.9, strength=0.30, tint=MOSS, haze=True, soft=10.0, alpha=pulse(1.9, 0.7, 1.0))
+    add_rising_motes(model, tint=SAP, count=12, radius=38.0, height=80.0, size=2.6, duration=1.3, seed=11)
+    return model.build()
+
+
+def build_rend_blades() -> bytes:
+    """Earthrend breaking out of the ground, radius 100: a ring of golden blades shoots up, throws sparks and earth, and burns away. Origin on the floor."""
+    model = EffectModel("RendBlades", loop=False)
+    end = SHOW_SEC["kRendBladesSec"]
+    model.layer("Flash", raised(merged([make_star(15, 84.0, 5.0, 9), make_glow_ball(120.0, 96.0, 0.0)]), 22.0), GLOW, duration=0.20, strength=1.7, tint=(1.0, 0.80, 0.46), soft=10.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.20, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.20, 1.1)])
+    blades, halos = [], []
+    for i, (a, r, e) in enumerate(scatter(13, 7)):
+        reach, long = 16.0 + 66.0 * r, 74.0 + 58.0 * e
+        foot = (math.cos(a) * reach, math.sin(a) * reach, -46.0)
+        tip = (foot[0] + math.cos(a) * long * 0.24, foot[1] + math.sin(a) * long * 0.24, long)
+        blades.append(make_spear(foot, tip, 12.0 + 5.0 * e, full=0.34))
+        halos.append(make_spear(foot, tip, 34.0 + 10.0 * e, full=0.34, level=0.5))
+    rise = [(0.0, (0.0, 0.0, -110.0)), (0.07, (0.0, 0.0, 0.0)), (0.40, (0.0, 0.0, 3.0)), (end, (0.0, 0.0, 14.0))]
+    keys = [(0.0, 0.6), (0.05, 1.0), (0.32, 0.85), (0.62, 0.0)]
+    model.layer("Body", merged(blades), GLOW, duration=0.62, strength=1.3, tint=(1.0, 0.70, 0.28), cover=True, lit=0.0, soft=4.0, alpha=keys, move=[*rise[:3], (0.62, (0.0, 0.0, 8.0))])
+    model.layer("Edge", merged(blades), GLOW, duration=0.62, strength=2.0, tint=(1.0, 0.86, 0.56), soft=4.0, alpha=keys, move=[*rise[:3], (0.62, (0.0, 0.0, 8.0))])
+    model.layer("Halo", merged(halos), GLOW, duration=0.62, strength=0.8, tint=MOLTEN, soft=8.0, alpha=keys, move=[*rise[:3], (0.62, (0.0, 0.0, 8.0))])
+    model.layer("Breaks", make_ground_cracks(9, 6.0, 98.0, 7.0, 5), GLOW, duration=end, strength=0.05, tint=(0.14, 0.11, 0.08), cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 0.95), (end * 0.6, 0.8), (end, 0.0)])
+    model.layer("Hot", shifted(make_ground_cracks(9, 6.0, 98.0, 3.4, 5), (0.0, 0.0, 0.5)), GLOW, duration=0.9, strength=2.3, tint=MOLTEN, alpha=[(0.0, 0.0), (0.02, 1.0), (0.35, 0.8), (0.9, 0.0)])
+    for part, (count, last, top, seed) in enumerate(((40, 0.75, 34.0, 5), (34, end, 12.0, 16))):
+        model.layer(f"Sparks{part}", make_spark_debris_cloud(count, 14.0, 112.0, 8.0, 128.0, 12.0, 2.6, WHITE, (255, 255, 255, 210), seed), SPARKS, duration=last, strength=2.9, tint=(1.0, 0.76, 0.36), alpha=[(0.0, 0.0), (0.03, 1.0), (last * 0.6, 0.85), (last, 0.0)],
+                    scale=[(0.0, 0.25), (0.10, 0.85), (last, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.35, (0.0, 0.0, top)), (last, (0.0, 0.0, -70.0))])
+    model.layer("Dust", lifted(make_puffs(18, 74.0, 74.0, 4, squash=0.55, tip=0.35, flat=3), 18.0), SMOKE, duration=end, strength=1.5, tint=(0.52, 0.45, 0.37), soft=12.0, cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.06, 0.8), (0.4, 0.5), (end, 0.0)],
+                scale=[(0.0, 0.3), (0.12, 0.85), (end, 1.15)])
+    return build_show(model, "kRendBladesSec")
+
+
+def build_buried_blade() -> bytes:
+    """The blade Earthrend leaves standing: a huge broken sword of old steel driven up through the floor, gold light in its fuller. 150 tall, origin on the floor."""
+    model = EffectModel("BuriedBlade", loop=True)
+    blade = Carved()
+    steel, edge = (112, 116, 124), (196, 202, 212)
+    rows = [(0.0, 0.0, -10.0), (1.0, 0.5, 34.0), (3.0, 1.0, 78.0), (6.0, 1.5, 118.0), (10.0, 2.0, 150.0)]
+    width = (17.0, 16.0, 14.0, 11.0, 1.2)
+    blade.tube(steel, *((x, y, z, w, w * 0.26) for (x, y, z), w in zip(rows, width)), sides=4, phase=0.0)
+    blade.tube(edge, *((x + w * 0.80, y, z, 2.4, 1.2) for (x, y, z), w in zip(rows[:4], width)), sides=4)
+    blade.tube(edge, *((x - w * 0.80, y, z, 2.4, 1.2) for (x, y, z), w in zip(rows[:4], width)), sides=4)
+    for i, (a, r, e) in enumerate(scatter(7, 3)):
+        foot = (math.cos(a) * (14.0 + 16.0 * r), math.sin(a) * (14.0 + 16.0 * r), -4.0)
+        tip = (foot[0] * (1.4 + 0.4 * e), foot[1] * (1.4 + 0.4 * e), 20.0 + 34.0 * e)
+        blade.tube(steel if i % 2 else (88, 92, 100), (*foot, 6.0, 2.2), (*(0.5 * (p + q) for p, q in zip(foot, tip)), 4.6, 1.6), (*tip, 0.5, 0.4), sides=4, phase=a)
+    blade.hang(model, "Steel", 2.0, alpha=steady(2.0))
+    lumps, shadow = make_clods(14, 14.0, 44.0, 6.0, (118, 100, 80), 6, sunk=0.4)
+    model.layer("Lumps", lumps, GLOW, duration=2.0, strength=1.05, cover=True, solid=True, lit=0.9, alpha=steady(2.0))
+    model.layer("Shade", shadow, GLOW, duration=2.0, strength=0.0, cover=True, soft=1.0, alpha=steady(2.0, 0.6))
+    model.layer("Breaks", make_ground_cracks(7, 6.0, 66.0, 6.0, 5), GLOW, duration=2.0, strength=0.05, tint=(0.14, 0.11, 0.08), cover=True, lit=0.4, alpha=steady(2.0, 0.9))
+    model.layer("Hot", shifted(make_ground_cracks(7, 6.0, 66.0, 2.6, 5), (0.0, 0.0, 0.5)), GLOW, duration=1.8, strength=1.6, tint=MOLTEN, alpha=pulse(1.8, 0.55, 1.0))
+    fuller = merged([make_spear((0.0, y, 6.0), (7.0, y, 138.0), 5.0, full=0.35) for y in (-5.4, 6.4)])
+    model.layer("Fuller", fuller, GLOW, duration=1.8, strength=2.0, tint=(1.0, 0.78, 0.40), alpha=pulse(1.8, 0.6, 1.0))
+    model.layer("Glow", raised(make_glow_ball(110.0, 170.0, 0.0), 70.0), GLOW, duration=1.8, strength=0.34, tint=MOLTEN, haze=True, soft=12.0, alpha=pulse(1.8, 0.65, 1.0))
+    add_rising_motes(model, tint=(1.0, 0.76, 0.36), count=12, radius=34.0, height=120.0, size=2.8, duration=1.2, seed=5)
+    return model.build()
+
+
+def build_rend_crack() -> bytes:
+    """The split that Earthrend cuts ahead of itself, 100 along +Y from the origin: a bright seam in broken ground, with sparks and dust."""
+    model = EffectModel("RendCrack", loop=False)
+    end = SHOW_SEC["kRendCrackSec"]
+    seam = make_bolt_path((0.0, -4.0, 0.0), (0.0, 104.0, 0.0), 0.07, 6, levels=4)
+    flat = [(x + z, y) for x, y, z in seam]
+    model.layer("Split", ground_line(flat, 15.0, fade_in=0.05, fade_out=0.05), GLOW, duration=end, strength=0.05, tint=(0.12, 0.10, 0.08), cover=True, lit=0.4, alpha=[(0.0, 1.0), (end * 0.6, 0.9), (end, 0.0)])
+    model.layer("Seam", ground_line(flat, 5.0, 3.0, fade_in=0.05, fade_out=0.05), GLOW, duration=0.9, strength=2.4, tint=(1.0, 0.76, 0.38), alpha=[(0.0, 1.0), (0.2, 0.9), (0.9, 0.0)])
+    model.layer("Light", ground_line(flat, 44.0, 4.0, fade_in=0.1, fade_out=0.1), GLOW, duration=0.6, strength=0.8, tint=MOLTEN, soft=4.0, alpha=[(0.0, 1.0), (0.2, 0.6), (0.6, 0.0)])
+    licks = merged([make_spear((x, y, -2.0), (x * 1.6, y + 10.0, 26.0 + 22.0 * ((i * 37) % 10) / 10.0), 10.0, full=0.3) for i, (x, y) in enumerate(flat[1::2])])
+    model.layer("Licks", licks, GLOW, duration=0.36, strength=1.6, tint=(1.0, 0.74, 0.34), soft=4.0, alpha=[(0.0, 1.0), (0.10, 0.9), (0.36, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.36, 1.0)])
+    lumps, _ = make_clods(12, 4.0, 48.0, 4.4, (124, 104, 82), 5)
+    model.layer("Lumps", lumps, GLOW, duration=end, strength=1.05, cover=True, solid=True, lit=0.9, alpha=[(0.0, 1.0), (end - 0.3, 1.0), (end, 0.0)], move=[(0.0, (0.0, 50.0, 0.0)), (0.14, (0.0, 50.0, 30.0)), (0.42, (0.0, 50.0, 0.0)), (end, (0.0, 50.0, -3.0))])
+    model.layer("Dust", shifted(lifted(make_puffs(9, 42.0, 52.0, 4, squash=0.55, tip=0.3), 12.0), (0.0, 50.0, 0.0)), SMOKE, duration=end, strength=1.5, tint=(0.52, 0.45, 0.37), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.06, 0.7), (0.4, 0.45), (end, 0.0)])
+    model.layer("Sparks", shifted(make_spark_debris_cloud(24, 4.0, 52.0, 4.0, 62.0, 9.0, 2.2, WHITE, WHITE, 5), (0.0, 50.0, 0.0)), SPARKS, duration=0.7, strength=2.9, tint=(1.0, 0.76, 0.36), alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.8), (0.7, 0.0)],
+                move=[(0.0, (0.0, 0.0, -20.0)), (0.2, (0.0, 0.0, 14.0)), (0.7, (0.0, 0.0, -36.0))])
+    return build_show(model, "kRendCrackSec")
+
+
+def build_mana_tempest() -> bytes:
+    """Mana Tempest, radius 100: a wheel of dark blue storm cloud turns round the caster, a violet light in its eye, lightning running through it. Origin on the floor."""
+    model = EffectModel("ManaTempest", loop=True)
+    for part, (turn, high, near, far, size, seed) in enumerate(((3.2, 11.0, 0.52, 0.94, 58.0, 4), (2.4, 20.0, 0.42, 0.84, 46.0, 9), (4.0, 7.0, 0.70, 1.0, 50.0, 17))):
+        rng = random.Random(seed)
+        puffs = []
+        for i in range(18):
+            a, r = i / 18.0 * math.tau + rng.uniform(-0.12, 0.12), 100.0 * rng.uniform(near, far) - size * 0.22
+            wide = size * rng.uniform(0.85, 1.2)
+            # Long flat cards laid along the wheel, so that the cloud streams round instead of standing in puffs.
+            puffs.append(make_card((math.cos(a) * r, math.sin(a) * r, high * rng.uniform(0.6, 1.3)), (-math.sin(a) * wide * 0.85, math.cos(a) * wide * 0.85, 0.0), (math.cos(a) * wide * 0.42, math.sin(a) * wide * 0.42, rng.uniform(-0.2, 0.2) * wide), (0.0, 0.0, 1.0, 1.0)))
+        model.layer(f"Cloud{part}", merged(puffs), SMOKE, duration=turn, strength=1.5, tint=((0.24, 0.27, 0.46), (0.32, 0.33, 0.58), (0.20, 0.22, 0.38))[part], cover=True, lit=0.45, soft=6.0, alpha=steady(turn, 0.80), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((1.5, 92.0, 16.0, 5), (1.1, 66.0, 24.0, 12))):
+        add_gusts(model, f"Wind{part}", make_gusts(5, radius, z, 20.0, seed, turns=(0.22, 0.4), rise=8.0, thin=0.6, play=0.2), tint=(0.46, 0.50, 0.96), strength=1.1, soft=6.0, line=0.5, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Eye", make_impact_disc(66.0, 3.0), GLOW, duration=1.3, strength=0.85, tint=(0.62, 0.26, 1.0), soft=4.0, alpha=pulse(1.3, 0.75, 1.0))
+    model.layer("Shaft", raised(make_glow_ball(70.0, 120.0, 0.0), 40.0), GLOW, duration=1.7, strength=0.30, tint=(0.58, 0.32, 1.0), haze=True, soft=12.0, alpha=pulse(1.7, 0.7, 1.0))
+    seeds = (3, 8, 15, 27, 41)
+    def bolts(width: float, s: int) -> Mesh:
+        return merged([rim_arcs(3, 84.0, width, s), raised(rim_arcs(2, 58.0, width, s + 1), 22.0)])
+    add_flicker(model, "Trunk", [bolts(7.0, s) for s in seeds], step=0.13, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [bolts(2.8, s) for s in seeds], step=0.13, strength=2.3, tint=(0.82, 0.82, 1.0))
+    add_rising_motes(model, tint=(0.60, 0.52, 1.0), count=14, radius=80.0, height=70.0, size=2.8, duration=1.2, seed=7)
+    return model.build()
+
+
+def funnel(z0: float, z1: float, r0: float, r1: float, bow: float, *, sides: int = 28, rows: int = 10, tiles: float = 2.0, turns: float = 0.35) -> Mesh:
+    """An open tube that widens between two heights and leans to one side, its texture wound round it. It fades towards both ends."""
+    verts, tris = [], []
+    for j in range(rows + 1):
+        t = j / rows
+        r, z, off = r0 + (r1 - r0) * t ** 1.5, z0 + (z1 - z0) * t, bow * math.sin(math.pi * t)
+        level = round(255 * min(1.0, t * 5.0) * min(1.0, (1.0 - t) * 2.6))
+        for i in range(sides + 1):
+            a = i / sides * math.tau
+            verts.append(((math.cos(a) * r + off, math.sin(a) * r, z), (i / sides * tiles + turns * t * tiles, t * 1.6), (255, 255, 255, level)))
+    for j in range(rows):
+        for i in range(sides):
+            p = j * (sides + 1) + i
+            tris += [(p, p + 1, p + sides + 2), (p, p + sides + 2, p + sides + 1)]
+    return verts, tris
+
+
+def build_tornado() -> bytes:
+    """Tornado, radius 100 at the floor: a pale column of wind 330 tall that stands on a wide skirt of dust, with streaks of white air and scraps carried round it."""
+    model = EffectModel("Tornado", loop=True)
+    for part, (z1, r0, r1, bow, turn, level) in enumerate(((330.0, 26.0, 92.0, 10.0, 0.62, 0.62), (290.0, 17.0, 62.0, -8.0, 0.47, 0.72), (220.0, 34.0, 74.0, 6.0, 0.80, 0.46))):
+        tube = funnel(0.0, z1, r0, r1, bow)
+        model.layer(f"Body{part}", tube, SMOKE, duration=turn, strength=1.55, tint=(0.80, 0.78, 0.76), cover=True, lit=0.75, soft=10.0, alpha=steady(turn, min(1.0, level * 1.35)), spin=(0.0, 0.0, 1.0))
+        model.layer(f"Air{part}", tube, SWIRL, duration=turn * 0.8, strength=0.55, tint=(0.86, 0.90, 0.94), soft=10.0, alpha=steady(turn * 0.8, 0.55), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, width, seed) in enumerate(((0.55, 96.0, 10.0, 34.0, 5), (0.48, 62.0, 34.0, 28.0, 12), (0.42, 40.0, 86.0, 26.0, 23), (0.46, 48.0, 150.0, 26.0, 31), (0.50, 66.0, 226.0, 28.0, 44))):
+        add_gusts(model, f"Gust{part}", make_gusts(4, radius, z, width, seed, turns=(0.24, 0.46), rise=16.0, thin=0.6, play=0.2), tint=(0.92, 0.95, 1.0), strength=1.5, soft=8.0, line=0.7, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    for part, (turn, spread, size, high, seed) in enumerate(((1.1, 84.0, 74.0, 16.0, 4), (0.85, 52.0, 66.0, 34.0, 15))):
+        model.layer(f"Dust{part}", lifted(make_puffs(16, spread, size, seed, squash=0.5, tip=0.3, flat=4), high), SMOKE, duration=turn, strength=1.6, tint=(0.62, 0.57, 0.51), soft=12.0, cover=True, lit=0.9, haze=True, alpha=steady(turn, 0.72), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((0.7, 74.0, 24.0, 5), (0.6, 46.0, 96.0, 9), (0.66, 62.0, 190.0, 13))):
+        scraps, _ = make_clods(9, radius * 0.6, radius * 1.1, 3.0, (112, 98, 82), seed)
+        model.layer(f"Scraps{part}", scraps, GLOW, duration=turn, strength=1.0, cover=True, solid=True, lit=0.9, alpha=steady(turn), spin=(0.0, 0.0, 1.0), at=(0.0, 0.0, z))
+    return model.build()
+
+
+def build_contagion() -> bytes:
+    """Contagion on a body, 120 tall: thick violet smoke clings to it and boils off, with bright motes. Origin at the feet."""
+    model = EffectModel("Contagion", loop=True)
+    for part, (length, begin, high, size, seed) in enumerate(((1.5, 0.0, 40.0, 66.0, 4), (1.5, 0.5, 74.0, 60.0, 9), (1.1, 0.0, 100.0, 50.0, 17), (1.1, 0.5, 22.0, 54.0, 23))):
+        keys = [(0.0, 0.0), (length * 0.3, 1.0), (length * 0.65, 0.85), (length, 0.0)] if begin == 0.0 else [(0.0, 1.0), (length * 0.15, 0.85), (length * 0.499, 0.0), (length * 0.8, 1.0), (length, 1.0)]
+        cloud = lifted(make_puffs(8, 24.0, size, seed, squash=1.0, tip=0.5), high)
+        model.layer(f"Smoke{part}", cloud, SMOKE, duration=length, strength=1.7, tint=(0.24, 0.07, 0.50), cover=True, lit=0.15, haze=True, soft=10.0, alpha=[(t, 0.80 * v) for t, v in keys], move=[(0.0, (0.0, 0.0, -8.0)), (length, (0.0, 0.0, 22.0))])
+        model.layer(f"Ember{part}", cloud, SMOKE, duration=length, strength=0.9, tint=DREAD, haze=True, soft=10.0, alpha=[(t, 0.7 * v) for t, v in keys], move=[(0.0, (0.0, 0.0, -8.0)), (length, (0.0, 0.0, 26.0))])
+    model.layer("Glow", raised(make_glow_ball(120.0, 170.0, 0.0), 62.0), GLOW, duration=0.9, strength=0.55, tint=DREAD, haze=True, soft=12.0, alpha=pulse(0.9, 0.7, 1.0))
+    add_rising_motes(model, tint=(0.78, 0.46, 1.0), count=22, radius=42.0, height=110.0, size=3.4, duration=1.1, seed=7)
+    return model.build()
+
+
+def build_earth_burst() -> bytes:
+    """Ground broken by a slam that runs on, radius 100: earth thrown up in a wall, black breaks, lumps that fall back and brown dust. Origin on the floor."""
+    model = EffectModel("EarthBurst", loop=False)
+    end = SHOW_SEC["kEarthBurstSec"]
+    out = [(0.0, 0.24), (0.05, 0.62), (0.13, 0.90), (0.30, 1.0)]
+    model.layer("Breaks", make_ground_cracks(10, 5.0, 98.0, 9.0, 5), GLOW, duration=end, strength=0.05, tint=(0.13, 0.11, 0.09), cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 1.0), (end * 0.65, 0.9), (end, 0.0)], scale=[(0.0, 0.5), (0.07, 1.0), (end, 1.0)])
+    model.layer("Torn", make_ragged_disc(88.0, 1.0, 3.0, 6, spokes=80, middle=0.95, uneven=0.5), SMOKE, duration=end, strength=0.45, tint=(0.36, 0.30, 0.24), cover=True, lit=0.9, alpha=[(0.0, 0.0), (0.04, 0.85), (end * 0.6, 0.7), (end, 0.0)], scale=[*out, (end, 1.0)])
+    for part, (count, radius, size, lean, last, seed) in enumerate(((22, 70.0, 60.0, 0.55, 0.50, 5), (15, 38.0, 74.0, 0.30, 0.62, 12))):
+        model.layer(f"Wall{part}", make_splash_crown(count, radius, size, lean, seed), SPLASH, duration=last, strength=1.8, tint=(0.52, 0.43, 0.33), soft=5.0, cover=True, lit=0.85, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (last, 0.0)],
+                    scale=[(0.0, 0.30), (0.06, 0.78), (0.16, 1.0), (last, 1.12)], move=[(0.0, (0.0, 0.0, -12.0)), (0.14, (0.0, 0.0, 0.0)), (0.26, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -30.0))])
+    up = [normalize3((math.cos(a) * (0.25 + 0.6 * r), math.sin(a) * (0.25 + 0.6 * r), 1.0)) for a, r, _ in scatter(17, 9)]
+    model.layer("Plumes", make_flung(up, 8.0, 104.0, 58.0, 7, cells=(4, 4), tall=True), DUST, duration=0.85, strength=1.8, tint=(0.54, 0.46, 0.36), soft=8.0, cover=True, lit=0.85, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (0.5, 0.45), (0.85, 0.0)],
+                scale=[(0.0, 0.25), (0.06, 0.72), (0.18, 1.0), (0.85, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.25, (0.0, 0.0, 0.0)), (0.85, (0.0, 0.0, -24.0))])
+    for part, (count, r0, r1, size, top, last, seed) in enumerate(((14, 8.0, 60.0, 7.5, 66.0, 0.74, 5), (18, 30.0, 92.0, 4.6, 42.0, 0.60, 18))):
+        lumps, _ = make_clods(count, r0, r1, size, (118, 98, 76), seed)
+        model.layer(f"Lumps{part}", lumps, GLOW, duration=end, strength=1.05, cover=True, solid=True, lit=0.9, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.3, 1.0), (end, 0.0)], scale=[(0.0, 0.35), (last * 0.5, 0.82), (last, 1.0), (end, 1.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.22, (0.0, 0.0, top * 0.75)), (last * 0.45, (0.0, 0.0, top)), (last * 0.72, (0.0, 0.0, top * 0.62)), (last, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -3.0))])
+    for part, (count, spread, size, high, last, seed) in enumerate(((16, 58.0, 84.0, 24.0, end, 4), (15, 90.0, 60.0, 12.0, end - 0.3, 17))):
+        model.layer(f"Dust{part}", lifted(make_puffs(count, spread, size, seed, squash=0.55, tip=0.35, flat=3), high), SMOKE, duration=last, strength=1.5, tint=(0.50, 0.43, 0.35), soft=14.0, cover=True, lit=0.9, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, 0.9), (0.35, 0.7), (last * 0.6, 0.34), (last, 0.0)], scale=[*out, (last, 1.20)])
+    return build_show(model, "kEarthBurstSec")
+
+
+def build_shock_ring() -> bytes:
+    """A shock wave through the air, radius 100: one thin torn line of white light races outwards and drags dust after it. Origin at the feet."""
+    model = EffectModel("ShockRing", loop=False)
+    end = SHOW_SEC["kShockRingSec"]
+    race = [(0.0, 0.10), (0.05, 0.48), (0.12, 0.80), (0.22, 0.96), (0.34, 1.04)]
+    line = merged([make_arc_ring(97.0, 7.0, 5), torn_ring(make_ring(94.0, 99.0, 0.0, 4.0), 6)])
+    model.layer("Line", raised(line, 16.0), GLOW, duration=0.34, strength=2.4, tint=(1.0, 0.97, 0.92), soft=3.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.9), (0.34, 0.0)], scale=race)
+    model.layer("Air", raised(make_ring(58.0, 100.0, 0.0, 4.0), 14.0), GLOW, duration=0.34, strength=0.55, tint=(0.92, 0.90, 0.86), soft=5.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.6), (0.34, 0.0)], scale=race)
+    add_gusts(model, "Dust", make_gusts(14, 94.0, 7.0, 34.0, 6, turns=(0.08, 0.15), rise=7.0, thin=1.0, play=0.07), tint=(0.86, 0.78, 0.66), strength=1.1, soft=8.0, line=0.5, duration=0.45, alpha=[(0.0, 0.0), (0.03, 1.0), (0.2, 0.7), (0.45, 0.0)],
+              scale=[*race[:-1], (0.45, 1.12)])
+    model.layer("Cloud", lifted(make_puffs(24, 86.0, 50.0, 4, squash=0.5, tip=0.3, flat=3), 11.0), SMOKE, duration=end, strength=1.5, tint=(0.56, 0.48, 0.39), soft=10.0, cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.06, 0.75), (0.3, 0.5), (end, 0.0)],
+                scale=[*race[:-1], (end, 1.15)])
+    return build_show(model, "kShockRingSec")
+
+
+def build_fire_cry() -> bytes:
+    """A war cry that burns, radius 100: red light bursts from the chest, a torn ring of fire runs out over the floor and embers hang in the air. Origin at the feet."""
+    model = EffectModel("FireCry", loop=False)
+    end = SHOW_SEC["kFireCrySec"]
+    race = [(0.0, 0.08), (0.08, 0.42), (0.18, 0.74), (0.32, 0.95), (0.50, 1.04)]
+    model.layer("Shout", raised(make_glow_ball(46.0, 46.0, 0.0), 24.0), GLOW, duration=0.5, strength=1.3, tint=(1.0, 0.26, 0.10), soft=8.0, alpha=[(0.0, 1.0), (0.12, 0.8), (0.5, 0.0)], scale=[(0.0, 0.5), (0.08, 1.0), (0.5, 1.3)])
+    model.layer("Line", raised(merged([make_arc_ring(97.0, 2.8, 5), torn_ring(make_ring(94.0, 99.0, 0.0, 4.0), 4)]), 5.0), GLOW, duration=0.50, strength=2.4, tint=(1.0, 0.58, 0.22), soft=3.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.28, 0.9), (0.50, 0.0)], scale=race)
+    model.layer("Licks", raised(make_licks(30, 6.0, 62.0, 30.0, 9, low=-0.05, high=0.75), 8.0), LICKS, duration=0.62, strength=1.8, tint=(1.0, 0.44, 0.14), soft=5.0, alpha=[(0.0, 0.0), (0.04, 1.0), (0.30, 0.8), (0.62, 0.0)], scale=[(0.0, 0.2), (0.12, 0.8), (0.62, 1.25)])
+    model.layer("Fire", raised(make_fireballs(12, 26.0, 44.0, 5, squash=0.9), 14.0), FIREBALL, duration=0.50, strength=1.4, tint=(1.0, 0.50, 0.18), soft=6.0, alpha=[(0.0, 0.0), (0.04, 0.9), (0.22, 0.6), (0.50, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (0.50, 1.3)])
+    model.layer("Floor", make_impact_disc(104.0, 1.5), GLOW, duration=0.8, strength=0.7, tint=(1.0, 0.28, 0.08), soft=3.0, alpha=[(0.0, 0.8), (0.1, 1.0), (0.8, 0.0)])
+    for part, (last, seed) in enumerate(((0.9, 5), (end, 16))):
+        model.layer(f"Embers{part}", make_spark_debris_cloud(46, 10.0, 100.0, 2.0, 44.0, 3.4, 1.3, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.7, tint=(1.0, 0.56, 0.20), alpha=[(0.0, 0.0), (0.05, 1.0), (last * 0.6, 0.85), (last, 0.0)],
+                    scale=[*race, (last, 1.08)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 20.0))])
+    model.layer("Soot", lifted(make_puffs(14, 74.0, 34.0, 6, squash=0.6, tip=0.3), 9.0), SMOKE, duration=end, strength=1.2, tint=SOOT, cover=True, lit=0.8, haze=True, soft=6.0, alpha=[(0.0, 0.0), (0.2, 0.0), (0.4, 0.5), (end, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 14.0))])
+    return build_show(model, "kFireCrySec")
+
+
+def add_burning_rock(model: EffectModel, size: float, tail: float) -> None:
+    lumps, _ = make_clods(5, 0.0, size * 0.35, size, (74, 52, 42), 7)
+    model.layer("Rock", lumps, GLOW, duration=0.6, strength=1.0, cover=True, solid=True, lit=0.4, alpha=steady(0.6), spin=(1.0, 0.0, 0.0))
+    model.layer("Heart", make_glow_ball(size * 5.0, size * 5.0, 0.0), GLOW, duration=0.24, strength=1.7, tint=(1.0, 0.66, 0.28), alpha=pulse(0.24, 0.85, 1.0))
+    model.layer("Tail", falling(merged([make_spear((0.0, -tail, 0.0), (0.0, size, 0.0), size * 3.4, full=0.90), make_spear((0.0, -tail * 0.6, 0.0), (0.0, size * 0.6, 0.0), size * 1.5, full=0.86)])), GLOW, duration=0.2, strength=1.4, tint=(1.0, 0.52, 0.16), alpha=pulse(0.2, 0.8, 1.0))
+    rng = random.Random(5)
+    fire = merged([shifted(make_fireballs(1, 0.1, size * (4.4 - 2.4 * k), 5 + i), (rng.uniform(-1.0, 1.0) * size * 0.5, rng.uniform(-1.0, 1.0) * size * 0.5, tail * 0.75 * k)) for i, k in enumerate(j / 9.0 for j in range(9))])
+    model.layer("Fire", fire, FIREBALL, duration=0.3, strength=1.4, tint=(1.0, 0.62, 0.28), alpha=pulse(0.3, 0.8, 1.0), spin=(0.0, 0.0, 1.0))
+    model.layer("Sparks", falling(make_orbiting_sparks(count=22, r_min=size * 0.4, r_max=size * 2.0, y_span=(-tail, 0.0), size=size * 0.34, color=WHITE, seed=9)), SPARKS, duration=0.4, strength=2.6, tint=(1.0, 0.64, 0.24), alpha=[(0.0, 0.0), (0.1, 1.0), (0.28, 0.8), (0.4, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.4, (0.0, 0.0, tail * 0.3))])
+
+
+def build_ember_rock() -> bytes:
+    """A burning rock in the air, 20 across, its trail above it. Origin in its middle; it is looped along its flight."""
+    model = EffectModel("EmberRock", loop=True)
+    add_burning_rock(model, 10.0, 120.0)
+    return model.build()
+
+
+def build_fire_streak(cold: bool = False) -> bytes:
+    """A bolt of Firestorm that has just come down: a slanting stroke of fire 520 long that ends in the origin and burns out. The burst itself is another model.
+    A cold infusion adds bolts of frost of the same shape."""
+    model = EffectModel("FrostStreak" if cold else "FireStreak", loop=False)
+    air, body, core, spark = ((0.36, 0.60, 1.0), (0.62, 0.82, 1.0), RIME, RIME) if cold else ((1.0, 0.44, 0.12), (1.0, 0.62, 0.22), (1.0, 0.86, 0.56), (1.0, 0.64, 0.24))
+    end = SHOW_SEC["kFireStreakSec"]
+    lean = lambda mesh: tilted(mesh, math.radians(24.0))
+    model.layer("Air", lean(falling(make_spear((0.0, -520.0, 0.0), (0.0, 2.0, 0.0), 64.0, full=0.93, level=0.6))), GLOW, duration=0.26, strength=1.0, tint=air, soft=8.0, alpha=[(0.0, 1.0), (0.05, 0.8), (0.26, 0.0)])
+    model.layer("Body", lean(falling(make_spear((0.0, -430.0, 0.0), (0.0, 0.0, 0.0), 26.0, full=0.94))), GLOW, duration=0.20, strength=1.3, tint=body, cover=True, lit=0.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.20, 0.0)])
+    model.layer("Core", lean(falling(make_spear((0.0, -380.0, 0.0), (0.0, 0.0, 0.0), 13.0, full=0.94))), GLOW, duration=0.18, strength=2.3, tint=core, alpha=[(0.0, 1.0), (0.05, 0.9), (0.18, 0.0)])
+    model.layer("Sparks", lean(falling(make_orbiting_sparks(count=36, r_min=4.0, r_max=30.0, y_span=(-420.0, 0.0), size=5.0, color=WHITE, seed=9))), SPARKS, duration=end, strength=2.7, tint=spark, alpha=[(0.0, 1.0), (end * 0.5, 0.8), (end, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -26.0))])
+    return build_show(model, "kFireStreakSec")
+
+
+def build_snipe_draw() -> bytes:
+    """While a Snipe shot is drawn: thin white crescents of wind wheel round the archer and close in. Radius 70, origin at the chest, +Y ahead. The view ahead stays clear."""
+    model = EffectModel("SnipeDraw", loop=True)
+    for part, (length, begin, radius, z, seed, tip) in enumerate(((0.9, 0.0, 66.0, -20.0, 5, (0.30, 0.10)), (0.9, 0.5, 58.0, 6.0, 12, (-0.34, 0.16)), (0.7, 0.0, 72.0, -44.0, 23, (0.12, -0.26)))):
+        keys = [(0.0, 0.0), (length * 0.25, 1.0), (length * 0.7, 0.9), (length, 0.0)] if begin == 0.0 else [(0.0, 1.0), (length * 0.2, 0.9), (length * 0.499, 0.0), (length * 0.75, 1.0), (length, 1.0)]
+        gusts = make_gusts(3, radius, 0.0, 13.0, seed, turns=(0.20, 0.36), rise=3.0, thin=0.6, play=0.16)
+        lean = lambda mesh: tipped_over(mesh, (tip[0], tip[1], 0.0))
+        add_gusts(model, f"Wind{part}", (lean(gusts[0]), lean(gusts[1])), tint=(0.94, 0.97, 1.0), strength=1.8, soft=6.0, line=1.1, duration=length, alpha=keys, spin=(0.0, 0.0, 0.6), scale=[(0.0, 1.15), (length, 0.72)] if begin == 0.0 else
+                  [(0.0, 0.93), (length * 0.499, 0.72), (length * 0.5, 1.15), (length, 0.93)], at=(0.0, 0.0, z))
+    specks = make_orbiting_sparks(count=16, r_min=34.0, r_max=74.0, size=2.4, color=WHITE, seed=7)
+    model.layer("Specks", specks, SPARKS, duration=0.6, strength=2.2, tint=(0.92, 0.95, 1.0), alpha=[(0.0, 0.0), (0.2, 0.9), (0.45, 0.7), (0.6, 0.0)], scale=[(0.0, 1.1), (0.6, 0.45)])
+    return model.build()
+
+
+def build_breaker_hit() -> bytes:
+    """Armour Breaker on a body: a white-hot blow, torn plates of armour thrown off and a teal ghost of the swing round it. Radius 100, origin at the chest, +Y the way of the blow."""
+    model = EffectModel("BreakerHit", loop=False)
+    end = SHOW_SEC["kBreakerHitSec"]
+    model.layer("Blow", merged([make_star(21, 96.0, 6.0, 11), make_glow_ball(120.0, 120.0, 0.0)]), GLOW, duration=0.20, strength=1.9, tint=(1.0, 0.90, 0.74), soft=10.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.10, 0.35), (0.20, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.20, 1.1)])
+    ghost = [(0.0, 0.0), (0.02, 1.0), (0.14, 0.8), (0.42, 0.0)]
+    for part, (lean, radius, turn) in enumerate(((0.5, 82.0, 0.10), (-0.6, 70.0, 0.62))):
+        arc = tipped_over(make_crescent(radius, 26.0, turn, 0.42, front=1.8), (lean, 0.25, 0.0))
+        model.layer(f"Ghost{part}", arc, GLOW, duration=0.42, strength=1.9, tint=(0.40, 1.0, 0.86), alpha=[(t + 0.05 * part if t else 0.0, v) for t, v in ghost[:-1]] + [(0.42, 0.0)], spin=(0.0, 0.0, 0.12), scale=[(0.0, 0.8), (0.12, 1.0), (0.42, 1.08)])
+    plates = merged([make_plates(9, 26.0, 48.0, -34.0, 6.0, (12.0, 26.0), 11.0, 5, outward=0.7), make_plates(8, 20.0, 44.0, 4.0, 46.0, (10.0, 22.0), 10.0, 14, outward=0.9)])
+    model.layer("Plates", plates, GLOW, duration=end, strength=1.15, cover=True, solid=True, lit=0.8, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.2, 1.0), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.25), (end, 2.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 14.0, 12.0)), (end, (0.0, 30.0, -96.0))], spin=(0.35, 0.0, 0.12))
+    model.layer("Sparks", make_spark_debris_cloud(40, 12.0, 104.0, -40.0, 70.0, 13.0, 2.2, WHITE, (255, 255, 255, 210), 5), SPARKS, duration=0.6, strength=2.9, tint=(1.0, 0.82, 0.52), alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.85), (0.6, 0.0)], scale=[(0.0, 0.2), (0.10, 0.85), (0.6, 1.2)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.15, (0.0, 0.0, 6.0)), (0.6, (0.0, 0.0, -50.0))])
+    model.layer("Wisps", merged([make_puffs(6, 40.0, 56.0, 5, tip=0.8)]), SMOKE, duration=end, strength=0.9, tint=(0.34, 0.92, 0.80), haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.08, 0.7), (0.3, 0.45), (end, 0.0)], scale=[(0.0, 0.5), (0.15, 1.0), (end, 1.25)])
+    return build_show(model, "kBreakerHitSec")
+
+
+def build_tornado_element(cold: bool) -> bytes:
+    """What a Tornado picks up from the ground it crosses, laid over the plain model: flames, or snow and rime. Radius 100, 330 tall."""
+    model = EffectModel("TornadoCold" if cold else "TornadoFire", loop=True)
+    tint, glow = (RIME, (0.50, 0.72, 1.0)) if cold else ((1.0, 0.62, 0.24), (1.0, 0.42, 0.12))
+    for part, (z1, r0, r1, bow, turn) in enumerate(((300.0, 24.0, 84.0, 10.0, 0.55), (210.0, 32.0, 68.0, -6.0, 0.70))):
+        model.layer(f"Body{part}", funnel(0.0, z1, r0, r1, bow, tiles=3.0, turns=0.6), SMOKE if cold else FLAME, duration=turn, strength=1.6, tint=tint, soft=10.0, alpha=steady(turn, 0.62 if cold else 0.8), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((0.50, 92.0, 12.0, 6), (0.44, 48.0, 90.0, 13), (0.50, 70.0, 200.0, 27))):
+        add_gusts(model, f"Gust{part}", make_gusts(4, radius, z, 30.0, seed, turns=(0.24, 0.46), rise=18.0, thin=0.6, play=0.2), tint=tint, strength=1.8, soft=8.0, line=1.0, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Glow", raised(make_glow_ball(220.0, 330.0, 0.0), 130.0), GLOW, duration=0.6, strength=0.36, tint=glow, haze=True, soft=14.0, alpha=pulse(0.6, 0.75, 1.0))
+    model.layer("Motes", make_spark_debris_cloud(50, 20.0, 84.0, 6.0, 280.0, 6.0, 3.0, WHITE, WHITE, 9), SPARKS, duration=0.8, strength=2.6, tint=tint, alpha=steady(0.8), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_rainfall() -> bytes:
+    """A downpour, radius 100 and 420 tall: thin slanting drops, rings where they land and spray on the floor. Origin on the floor."""
+    model = EffectModel("Rainfall", loop=True)
+    for part, (length, begin, seed) in enumerate(((0.42, 0.0, 5), (0.35, 0.10, 12), (0.47, 0.20, 23), (0.39, 0.15, 31))):
+        rng = random.Random(seed)
+        drops = []
+        for _ in range(34):
+            a, r, z = rng.random() * math.tau, 98.0 * math.sqrt(rng.random()), rng.uniform(0.0, 420.0)
+            drops.append(make_spear((math.cos(a) * r, math.sin(a) * r, z), (math.cos(a) * r + 5.0, math.sin(a) * r, z + rng.uniform(34.0, 60.0)), 1.5, full=0.5))
+        fall = [(0.0, (0.0, 0.0, 200.0 * (1.0 - begin / length))), (length, (0.0, 0.0, -200.0 - 200.0 * begin / length))]
+        model.layer(f"Drops{part}", merged(drops), GLOW, duration=length, strength=0.75, tint=(0.62, 0.72, 0.88), soft=2.0, alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.8, 1.0), (length, 0.0)], move=fall)
+    for part, (length, seed) in enumerate(((0.5, 7), (0.38, 19))):
+        rng = random.Random(seed)
+        rings = []
+        for _ in range(20):
+            a, r = rng.random() * math.tau, 96.0 * math.sqrt(rng.random())
+            rings.append(shifted(make_ring(2.6, 4.6, 0.0, 0.2, segments=10), (math.cos(a) * r, math.sin(a) * r, 1.6)))
+        model.layer(f"Rings{part}", merged(rings), GLOW, duration=length, strength=0.9, tint=(0.66, 0.76, 0.90), soft=1.0, alpha=[(0.0, 0.0), (length * 0.15, 1.0), (length, 0.0)])
+    model.layer("Wet", make_ragged_disc(104.0, 1.0, 3.0, 6, spokes=60, middle=1.0, uneven=0.3), SMOKE, duration=2.0, strength=0.4, tint=(0.16, 0.19, 0.24), cover=True, lit=0.8, soft=2.0, alpha=steady(2.0, 0.55))
+    model.layer("Spray", lifted(make_puffs(16, 88.0, 46.0, 6, squash=0.4, tip=0.3, flat=3), 8.0), SMOKE, duration=1.6, strength=1.1, tint=(0.60, 0.68, 0.78), cover=True, lit=0.8, haze=True, soft=8.0, alpha=pulse(1.6, 0.22, 0.38))
+    return model.build()
+
+
+CONFLUX_TINTS = {"Fire": ((1.0, 0.72, 0.34), (1.0, 0.40, 0.10)), "Cold": ((0.86, 0.95, 1.0), (0.42, 0.68, 1.0)), "Lightning": ((0.80, 0.82, 1.0), (0.30, 0.30, 1.0))}
+
+
+def build_conflux(kind: str) -> bytes:
+    """The element Elemental Conflux favours now: three small motes of it that circle the waist, 44 out, each with a short tail. Origin at the waist."""
+    model = EffectModel(f"Conflux{kind}", loop=True)
+    core, glow = CONFLUX_TINTS[kind]
+    spots = [(math.cos(k / 3.0 * math.tau) * 44.0, math.sin(k / 3.0 * math.tau) * 44.0, 6.0 * (k - 1)) for k in range(3)]
+    turn = dict(duration=1.8, alpha=steady(1.8), spin=(0.0, 0.0, 1.0))
+    model.layer("Heart", merged([make_glow_at(p, 7.0) for p in spots]), GLOW, strength=2.0, tint=core, **turn)
+    model.layer("Glow", merged([make_glow_at(p, 24.0) for p in spots]), GLOW, strength=0.8, tint=glow, **turn)
+    tails = [shifted(make_arc(44.0, k / 3.0 - 0.17, 0.17, 3.6, fade=0.95), (0.0, 0.0, 6.0 * (k - 1))) for k in range(3)]
+    model.layer("Tail", merged(tails), GLOW, strength=1.3, tint=glow, **turn)
+    if kind == "Lightning":
+        for part, seed in enumerate((3, 11)):
+            strokes = [make_bolt_ribbon(make_bolt_path(p, (p[0] * 0.72, p[1] * 0.72, p[2] + (12.0 if (k + part) % 2 else -12.0)), 0.3, seed + k, levels=3), 1.2, fade_out=0.6) for k, p in enumerate(spots)]
+            model.layer(f"Arc{part}", merged(strokes), GLOW, strength=2.0, tint=core, duration=1.8, alpha=crackle(*((0.12 * part + 0.36 * k, 0.12 * part + 0.36 * k + 0.16, 1.0) for k in range(5)), end=1.8), spin=(0.0, 0.0, 1.0))
+    else:
+        rows = make_orbiting_sparks(count=14, r_min=36.0, r_max=52.0, y_span=(-10.0, 10.0), size=2.4, color=WHITE, seed=7)
+        model.layer("Specks", rows, SPARKS, strength=2.2, tint=core, **turn)
+    return model.build()
+
+
 ALL_BUILDERS = (
     ("ball_lightning.nif", build_ball_lightning),
     ("spark_proj.nif", build_spark_proj),
@@ -6504,7 +6375,42 @@ ALL_BUILDERS = (
     ("fire_burst.nif", build_fire_burst),
     ("shock_burst.nif", build_shock_burst),
     ("slam_burst.nif", build_slam_burst),
-    ("arc_bolt.nif", build_arc_bolt),
+    ("arc_bolt.nif", lambda: build_arc_beam(3)),
+    ("arc_bolt_b.nif", lambda: build_arc_beam(8)),
+    ("arc_bolt_c.nif", lambda: build_arc_beam(17)),
+    ("arc_hit.nif", build_arc_hit),
+    ("frost_bolt.nif", build_frost_bolt),
+    ("frost_burst.nif", build_frost_burst),
+    ("comet_fall.nif", build_comet_fall),
+    ("comet_burst.nif", build_comet_burst),
+    ("storm_orb.nif", build_storm_orb),
+    ("storm_ground.nif", build_storm_ground),
+    ("vine.nif", build_vine),
+    ("vine_bind.nif", build_vine_bind),
+    ("rend_blades.nif", build_rend_blades),
+    ("buried_blade.nif", build_buried_blade),
+    ("rend_crack.nif", build_rend_crack),
+    ("mana_tempest.nif", build_mana_tempest),
+    ("tornado.nif", build_tornado),
+    ("contagion.nif", build_contagion),
+    ("earth_burst.nif", build_earth_burst),
+    ("shock_ring.nif", build_shock_ring),
+    ("fire_cry.nif", build_fire_cry),
+    ("ember_rock.nif", build_ember_rock),
+    ("fire_streak.nif", build_fire_streak),
+    ("snipe_draw.nif", build_snipe_draw),
+    ("breaker_hit.nif", build_breaker_hit),
+    ("comet_fall_fire.nif", lambda: build_comet_fall(burning=True)),
+    ("frost_streak.nif", lambda: build_fire_streak(cold=True)),
+    ("tornado_fire.nif", lambda: build_tornado_element(False)),
+    ("tornado_cold.nif", lambda: build_tornado_element(True)),
+    ("rainfall.nif", build_rainfall),
+    ("conflux_fire.nif", lambda: build_conflux("Fire")),
+    ("conflux_cold.nif", lambda: build_conflux("Cold")),
+    ("conflux_lightning.nif", lambda: build_conflux("Lightning")),
+    ("ice_wall_a.nif", lambda: build_ice_wall(3)),
+    ("ice_wall_b.nif", lambda: build_ice_wall(11)),
+    ("ice_wall_c.nif", lambda: build_ice_wall(26)),
     ("frost_dart.nif", build_frost_dart),
     ("arrow_rain.nif", build_arrow_rain),
     ("hailstorm.nif", build_hailstorm),

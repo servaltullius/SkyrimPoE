@@ -1513,7 +1513,7 @@
     if (a.resolved && a.sword && a.weaponMismatch) return { text: "한손검 또는 양손검 필요", warn: true };
     if (a.resolved && a.snipe) return { text: a.sneakSnipe ? "은신 중 저격 적용 · 완전히 당긴 직후 발사" : "저격 적용 · 완전히 당긴 직후 발사", warn: false };
     if (a.resolved && a.weaponMismatch) return { text: `지금 든 무기로는 꺼짐 · 원래 ${label}`, warn: true };
-    if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 사이클론이 대신 나감", warn: true };
+    if (a.resolved && a.cycloneFirst) return { text: "강공격을 누르면 회오리바람이 대신 나감", warn: true };
     if (a.resolved) return { text: `${label}에 적용 중`, warn: false };
     if (a.resolvedSlot >= 0) return { text: `${label}은 칸 ${a.resolvedSlot + 1}에서 적용 중`, warn: false };
     return { text: `${label}에 적용되지 않음`, warn: true };

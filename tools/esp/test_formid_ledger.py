@@ -630,7 +630,7 @@ G1_RETIRED = {
     "SPOE_Gem_PurityOfElements", "SPOE_Gem_MoltenShell",
 }
 G1_KEPT = {
-    "SPOE_Gem_Cyclone": ("gem.Cyclone", "스킬 젬: 사이클론"),
+    "SPOE_Gem_Cyclone": ("gem.Cyclone", "스킬 젬: 회오리바람"),
     "SPOE_Gem_IceNova": ("gem.IceNova", "스킬 젬: 얼음 폭발"),
     "SPOE_Gem_Fireball": ("gem.Fireball", "스킬 젬: 화염구"),
     "SPOE_Gem_Arc": ("gem.Arc", "스킬 젬: 연쇄 번개"),

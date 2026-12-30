@@ -12,12 +12,22 @@
 #include "runtime/SoundEffects.h"
 
 #include <atomic>
+#include <utility>
 
 namespace SkyrimPoE::Runtime::ColdBowRuntime
 {
     namespace
     {
         std::atomic<std::uint64_t> g_explosions{};  // 시연에서 발사 전후의 차이만 읽는다.
+
+        bool SnipeWillFire(const RE::PlayerCharacter& player, const Core::DataPack& pack, const Core::StatSnapshot& stats)
+        {
+            if (!pack.FindGem("gem.Snipe", 1)) return false;
+            const auto state = SaveLoad::GetStateCopy();
+            const auto input = Core::ResolveBowRelease(state.inputAssignments, state.slots, false, player.IsSneaking(),
+                [&](const auto& slot) { return BowCombatRuntime::Readiness(slot, &stats); }, pack);
+            return input.gemId == "gem.Snipe" && input.disabledReason == Core::InputDisabledReason::None;
+        }
     }
 
     std::uint64_t ExplosionsForTest() noexcept { return g_explosions.load(std::memory_order_relaxed); }
@@ -42,13 +52,22 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
         return weapon && weapon->IsBow() ? DrawState{phase, weapon->GetFormID()} : DrawState{};
     }
 
+    void ShowDraw(RE::PlayerCharacter* player, const DrawState& draw, const Core::DataPack& pack, const Core::StatSnapshot& stats)
+    {
+        using Phase = Core::SnipeDraw::Phase;
+        static bool showing{};  // 당기기 시작할 때 한 번만 고른다. 갱신 스레드에서만 쓴다.
+        static Phase last{ Phase::Idle };
+        const auto previous = std::exchange(last, draw.phase);
+        if (draw.phase != Phase::Drawing) return;
+        if (previous != Phase::Drawing) showing = SnipeWillFire(*player, pack, stats);
+        if (!showing) return;
+        ModelEffects::Hold(ModelEffects::Owner::Snipe, 0, ModelEffects::kSnipeDraw,
+            player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*player) }, player->GetScale(), -player->GetAngleZ());
+    }
+
     void SignalFullDraw(RE::PlayerCharacter* player, const Core::DataPack& pack, const Core::StatSnapshot& stats)
     {
-        if (!pack.FindGem("gem.Snipe", 1)) return;
-        const auto state = SaveLoad::GetStateCopy();
-        const auto input = Core::ResolveBowRelease(state.inputAssignments, state.slots, false, player->IsSneaking(),
-            [&](const auto& slot) { return BowCombatRuntime::Readiness(slot, &stats); }, pack);
-        if (input.gemId != "gem.Snipe" || input.disabledReason != Core::InputDisabledReason::None) return;
+        if (!SnipeWillFire(*player, pack, stats)) return;
         const auto yaw = player->GetAngleZ();
         ModelEffects::PlayOnPlayer(ModelEffects::kSnipeReady, ModelEffects::ChestHeight(*player), player->GetScale(),
             Core::kSnipeReadySec, { std::sin(yaw), std::cos(yaw), 0.0f });

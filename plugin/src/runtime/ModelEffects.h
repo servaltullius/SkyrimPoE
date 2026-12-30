@@ -127,6 +127,46 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kWindDance = "SkyrimPoE\\vfx\\wind_dance.nif";  // 바람의 무희 돌풍. 발밑. 반경에 맞춘다
     inline constexpr const char* kGhostDance = "SkyrimPoE\\vfx\\ghost_dance.nif";  // 혼의 춤이 보호막을 채울 때. 발밑
 
+
+    // 원작과 대조해 새로 그린 원소 주문. 여러 세대의 젬이 함께 쓴다.
+    inline constexpr const char* kArcBolt[] = {  // 한 점에서 다른 점으로 뻗는 번개. +Y로 200. 같은 모양이 겹치지 않게 번갈아 쓴다
+        "SkyrimPoE\\vfx\\arc_bolt.nif", "SkyrimPoE\\vfx\\arc_bolt_b.nif", "SkyrimPoE\\vfx\\arc_bolt_c.nif",
+    };
+    inline constexpr const char* kArcHit = "SkyrimPoE\\vfx\\arc_hit.nif";          // 그 번개를 맞은 몸. 가슴. 배율은 액터 크기
+    inline constexpr const char* kFrostBurst = "SkyrimPoE\\vfx\\frost_burst.nif";  // 서리 구체의 폭발. 맞은 자리. 반경에 맞춘다
+
+    // 다른 스킬의 모델을 빌려 쓰던 스킬의 제 모양(결정 581). 따로 적지 않은 것은 바닥이 기준이고 반경에 맞춘다
+    inline constexpr const char* kCometFall = "SkyrimPoE\\vfx\\comet_fall.nif";  // 떨어지는 혜성. 반복. 아래 끝. 꼬리는 위로 선다
+    inline constexpr const char* kCometFallFire = "SkyrimPoE\\vfx\\comet_fall_fire.nif";  // 화염 주입을 소모한 혜성
+    inline constexpr const char* kCometBurst = "SkyrimPoE\\vfx\\comet_burst.nif";
+    inline constexpr const char* kStormOrb = "SkyrimPoE\\vfx\\storm_orb.nif";  // 떠 있는 폭풍 보주. 반복. 한가운데. 배율은 액터 크기
+    inline constexpr const char* kStormGround = "SkyrimPoE\\vfx\\storm_ground.nif";  // 번개가 흐르는 바닥. 반복
+    inline constexpr const char* kIceWall[] = {  // 얼음벽 한 토막. 반복. 너비 72, +Y가 벽의 앞
+        "SkyrimPoE\\vfx\\ice_wall_a.nif", "SkyrimPoE\\vfx\\ice_wall_b.nif", "SkyrimPoE\\vfx\\ice_wall_c.nif",
+    };
+    inline constexpr const char* kVine = "SkyrimPoE\\vfx\\vine.nif";  // 바닥을 기는 덩굴 한 토막. 반복. +Y로 100
+    inline constexpr const char* kVineBind = "SkyrimPoE\\vfx\\vine_bind.nif";  // 몸을 감은 덩굴. 반복. 발밑. 배율은 액터 크기
+    inline constexpr const char* kRainfall = "SkyrimPoE\\vfx\\rainfall.nif";  // 폭우. 반복
+    inline constexpr const char* kFireStreak = "SkyrimPoE\\vfx\\fire_streak.nif";  // 하늘에서 내리꽂힌 불줄기. 끝점. +X 위쪽에서 온다
+    inline constexpr const char* kFrostStreak = "SkyrimPoE\\vfx\\frost_streak.nif";
+    inline constexpr const char* kTornado = "SkyrimPoE\\vfx\\tornado.nif";  // 회오리. 반복
+    inline constexpr const char* kTornadoFire = "SkyrimPoE\\vfx\\tornado_fire.nif";  // 불타는 지면을 삼킨 회오리에 덧입힌다
+    inline constexpr const char* kTornadoCold = "SkyrimPoE\\vfx\\tornado_cold.nif";  // 냉각 지면을 삼킨 회오리에 덧입힌다
+    inline constexpr const char* kManaTempest = "SkyrimPoE\\vfx\\mana_tempest.nif";  // 마나 폭풍의 먹구름. 반복
+    inline constexpr const char* kContagion = "SkyrimPoE\\vfx\\contagion.nif";  // 전염에 걸린 몸. 반복. 발밑. 배율은 액터 크기
+    inline constexpr const char* kConfluxFire = "SkyrimPoE\\vfx\\conflux_fire.nif";  // 원소 융합이 지금 키우는 원소. 반복. 허리
+    inline constexpr const char* kConfluxCold = "SkyrimPoE\\vfx\\conflux_cold.nif";
+    inline constexpr const char* kConfluxLightning = "SkyrimPoE\\vfx\\conflux_lightning.nif";
+    inline constexpr const char* kRendBlades = "SkyrimPoE\\vfx\\rend_blades.nif";  // 대지 분리의 분출
+    inline constexpr const char* kRendCrack = "SkyrimPoE\\vfx\\rend_crack.nif";  // 대지 분리가 가른 틈 한 토막. +Y로 100
+    inline constexpr const char* kBuriedBlade = "SkyrimPoE\\vfx\\buried_blade.nif";  // 땅에 박힌 칼날. 반복. 높이 150
+    inline constexpr const char* kEarthBurst = "SkyrimPoE\\vfx\\earth_burst.nif";  // 땅을 부수며 나아가는 충격
+    inline constexpr const char* kShockRing = "SkyrimPoE\\vfx\\shock_ring.nif";  // 퍼져 나가는 충격파
+    inline constexpr const char* kFireCry = "SkyrimPoE\\vfx\\fire_cry.nif";  // 불타는 함성
+    inline constexpr const char* kEmberRock = "SkyrimPoE\\vfx\\ember_rock.nif";  // 날아가는 불덩이. 반복. 한가운데. 너비 20
+    inline constexpr const char* kSnipeDraw = "SkyrimPoE\\vfx\\snipe_draw.nif";  // 저격을 당기는 동안 도는 바람. 반복. 가슴
+    inline constexpr const char* kBreakerHit = "SkyrimPoE\\vfx\\breaker_hit.nif";  // 방어구 파괴자가 때린 몸. 가슴, +Y가 때린 쪽
+
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
@@ -136,11 +176,13 @@ namespace SkyrimPoE::Runtime::ModelEffects
     // up은 모델의 +Z가 향할 방향이다. 비탈에 눕힐 때만 준다. forward가 있어야 쓰인다.
     bool Play(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward = {},
         const Core::FloorNormal& up = {});
+    // from에서 to로 뻗는 한 번짜리 연출. 모델은 +Y로 length만큼 길고, 그 축으로 roll만큼 돌린다.
+    bool PlayAlong(const char* model, const RE::NiPoint3& from, const RE::NiPoint3& to, float length, float seconds, float roll);
     // 플레이어의 몸에서 나는 한 번짜리 연출. 끝날 때까지 몸을 따라간다. height는 발밑에서 잰 높이다.
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Retinue, ManaRemnant };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Rally, Snipe, Retinue, ManaRemnant };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.

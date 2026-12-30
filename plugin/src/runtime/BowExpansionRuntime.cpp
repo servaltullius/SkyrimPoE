@@ -205,7 +205,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             if (SaveLoad::IsTestSessionOpen() && damage > 0 && field.age < field.Values().duration &&
                 AilmentRuntime::OverlappingGround(field.at, 0, field.scene.generation).fire.TotalAverage() > 0)
                 ++g_counts.oilIgnitions;
-            SoundEffects::Play(Core::SoundCue::GroundFire, field.at);
+            SoundEffects::Play(Core::SoundCue::CastFire, field.at);
         }
 
         void Apply(const Pulse& pulse)
@@ -225,8 +225,8 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             if (pulse.visual) {
                 if (gas) {
                     if (field.justStarted) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
-                } else if (!field.burning) ModelEffects::Play(tornado ? ModelEffects::kCycloneWind : ModelEffects::kPoisonRing,
-                    field.at, radius / ModelEffects::kModelRadius, 1.05f);
+                } else if (!tornado && !field.burning)
+                    ModelEffects::Play(ModelEffects::kPoisonRing, field.at, radius / ModelEffects::kModelRadius, 1.05f);
                 if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::CycloneWhoosh, field.at);
             }
             if (pulse.lit && !gas) IgniteOil(field);
@@ -661,7 +661,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         std::vector<RE::ActorHandle> refresh;
         std::vector<std::uint32_t> arrows;
         std::vector<Contact> contacts;
-        std::vector<std::pair<std::uint64_t, Contact>> clouds;
+        std::vector<std::pair<std::uint64_t, Contact>> clouds, twisters;
         std::vector<std::pair<Id, RE::ActorHandle>> coated;
         {
             std::scoped_lock lock(guard);
@@ -712,7 +712,9 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 return ended || (lit && kind == Effect::GasArrow);
             });
             for (const auto& field : g.fields)
-                if (field.Kind() == Effect::GasArrow && field.age >= 0) clouds.push_back({ field.serial, { field.at, field.Radius(), 0 } });
+                if (field.age < 0) continue;
+                else if (field.Kind() == Effect::GasArrow) clouds.push_back({ field.serial, { field.at, field.Radius(), 0 } });
+                else if (field.Kind() == Effect::TornadoShot) twisters.push_back({ field.serial, { field.at, field.Radius(), 0 } });
             contacts.swap(g.fire);
             novas.swap(g.novas);
             if (std::ranges::none_of(g.fields, [](const auto& f) { return f.Kind() == Effect::TornadoShot; }))
@@ -722,6 +724,9 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         for (const auto& [serial, cloud] : clouds)  // 원소 지대의 번호와 겹치지 않게 맨 윗자리를 세운다
             ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 63) | serial, ModelEffects::kGasCloud, cloud.at,
                 cloud.radius / ModelEffects::kModelRadius);
+        for (const auto& [serial, twister] : twisters)
+            ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 59) | serial, ModelEffects::kTornado, twister.at,
+                twister.radius / ModelEffects::kModelRadius);
         Refresh(refresh);
         if (epoch != BowCombatRuntime::Epoch()) return;
         if (!scene) {

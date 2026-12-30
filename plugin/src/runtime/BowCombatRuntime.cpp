@@ -712,6 +712,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             });
             impacts.swap(g_impacts);
         }
+        if (stats) ColdBowRuntime::ShowDraw(player, draw, *g_pack, *stats);
         if (fullDraw && stats) ColdBowRuntime::SignalFullDraw(player, *g_pack, *stats);
         if (debit.magicka > 0.0 || debit.health > 0.0) {
             if (debit.magicka > 0.0) CombatHooks::SpendMagicka(*values, debit.magicka);

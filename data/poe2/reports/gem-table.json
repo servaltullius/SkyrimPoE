@@ -12837,7 +12837,7 @@
     },
     {
       "contentId": "gem.Cyclone",
-      "name": "사이클론",
+      "name": "회오리바람",
       "acquisition": {
         "dropCandidate": true,
         "readyDrop": true

@@ -796,7 +796,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 fields.erase(std::ranges::find_if(fields, isBlade));
             blade.visual = ++g_state.visual;
             fields.push_back(blade);
-            ModelEffects::Play(ModelEffects::kSlamAfter, at, static_cast<float>(rules.eruptionRadius / 140), 0.8f);
+            ModelEffects::Play(ModelEffects::kRendBlades, at, static_cast<float>(rules.eruptionRadius / ModelEffects::kModelRadius), Core::kRendBladesSec);
             for (const auto& target : Targets(plan.scene, at, static_cast<float>(rules.eruptionRadius)))
                 Hit(plan, target.get(), Part::Pillar, data.pillarDamage);
         }
@@ -830,6 +830,19 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (pos.GetDistance(nearest) <= radius)
                     Hit(plan, t.get(), Part::Main, ready ? data.readiedAttack : data.attack);
             }
+            // 땅이 갈라지며 나아간 길. 경로는 35유닛보다 촘촘하므로 100유닛쯤마다 한 토막씩 비탈을 따라 놓는다.
+            const auto tiles = std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(length / ModelEffects::kModelRadius)));
+            auto start = from;
+            start.z = ProjectileRuntime::GroundZ(Player::GetSingleton(), from);
+            if (!std::isfinite(start.z)) start.z = from.z;
+            for (std::size_t i = 1; i <= tiles; ++i) {
+                const auto end = path[path.size() * i / tiles - 1];
+                const auto way = end - start;
+                if (const auto reach = Core::ReachTo(way.x, way.y, way.z))
+                    ModelEffects::Play(ModelEffects::kRendCrack, start, static_cast<float>(reach->length) / ModelEffects::kModelRadius,
+                        Core::kRendCrackSec, way, reach->up);
+                start = end;
+            }
             Point last = from;
             for (const auto& p : path) {
                 if (!Valid(plan)) return;
@@ -850,7 +863,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto id = 0x5357000000000000ULL | e.visual;
             if (data.kind == Action::Conduit) {
                 const auto radius = e.plan.Radius(data.radius);
-                ModelEffects::Hold(owner, id, ModelEffects::kStormScar, e.at, radius / ModelEffects::kModelRadius);
+                ModelEffects::Hold(owner, id, ModelEffects::kStormGround, e.at, radius / ModelEffects::kModelRadius);
                 if ((e.pulse -= dt) <= 0) {
                     e.pulse = 0.15;
                     for (const auto& t : Targets(scene, e.at, radius)) {
@@ -865,7 +878,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 return (e.remaining -= dt) > 0;
             }
             if (data.kind == Action::Earthrend) {
-                ModelEffects::Hold(owner, id, ModelEffects::kOfferingSpike, e.at, 0.9f);
+                ModelEffects::Hold(owner, id, ModelEffects::kBuriedBlade, e.at, 1.0f, static_cast<float>(e.visual % 7) * 0.9f);
                 const auto pulses = e.pillar.Advance(dt * 1000, e.rules);
                 for (unsigned i = 0; i < pulses; ++i) {
                     const auto candidates = Targets(scene, e.at, static_cast<float>(e.rules.zapRadius));

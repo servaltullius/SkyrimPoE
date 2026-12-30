@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/TotemCommands.h"
 #include "runtime/BladePillarRuntime.h"
+#include "core/BuffShow.h"
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
@@ -545,6 +546,15 @@ namespace SkyrimPoE::Runtime
 
         // ---- P4b-2: 세대 1 피해원 적중 ----
 
+        // 한 번 재생하는 모델은 모양이 정해져 있다. 부를 때마다 황금각만큼 돌려 연달아 나와도 같은 모양이 이어지지 않게 한다.
+        RE::NiPoint3 NextModelFacing()
+        {
+            constexpr float kGoldenAngle = 2.39996f;
+            static float turn = 0.0f;
+            turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
+            return { std::sin(turn), std::cos(turn), 0.0f };
+        }
+
         // 범위·폭발 연출은 피해원의 주 피해 유형으로 고른다(젬 이름을 보지 않음).
         RE::FormID VfxForDamageType(Core::DamageType type) noexcept
         {
@@ -675,7 +685,13 @@ namespace SkyrimPoE::Runtime
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
                 return out;
             }
-            SkillExecution::SpawnAreaVfx(center, vfxId, radius);
+            if (cast.gemId == "gem.FrostBolt" && vfxId == FormIds::kVfxIceNova && std::isfinite(radius) && radius > 0.0f) {
+                // 서리 구체는 공중에서 터진다. 바닥에서 돋는 얼음 파동은 소리와 빛만 얻을 만큼 작게 겹친다.
+                ModelEffects::Play(ModelEffects::kFrostBurst, center, radius / ModelEffects::kModelRadius, Core::kFrostBurstSec, NextModelFacing());
+                SkillExecution::SpawnHarmlessVfx(center, vfxId, {}, 0.2f, 1.15f);
+            } else {
+                SkillExecution::SpawnAreaVfx(center, vfxId, radius);
+            }
             if (!std::isfinite(radius) || radius <= 0.0f) {
                 return out;
             }
@@ -1226,9 +1242,7 @@ namespace SkyrimPoE::Runtime
             SkillExecution::SpawnHarmlessVfx(at, sound, RE::NiPoint3{}, 0.2f, 1.15f);
         }
 
-        // 연쇄 번개(Arc)의 시전자→표적·표적→표적 사이를 잇는 방향성 지그재그 번개 줄기 연출(SPOE_Vfx_ArcBolt, arc_bolt.nif, +Y 0..200u).
-        // AlwaysUsesWorldOrientation이 꺼진 EXPL에 두 지점 방향(pitch, roll, yaw)과 구간 길이 배율을 넣어
-        // 근거리·장거리 모두 끊김 없이 0.36초간 지지직거리는 번개 줄기를 그린다.
+        // 두 점을 잇는 번개 줄기. 200유닛짜리 모델을 이어 붙이고, 토막마다 모양을 바꾸고 줄기를 축으로 아무렇게나 돌려 같은 무늬가 보이지 않게 한다.
         void SpawnArcBoltBetween(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& from,
@@ -1242,22 +1256,24 @@ namespace SkyrimPoE::Runtime
             if (dist < 16.0f) {
                 return;
             }
-            if (!FormIds::Lookup<RE::BGSExplosion>(FormIds::kVfxArcBolt)) {
-                return;
-            }
             SoundEffects::Play(SoundEffects::SoundCue::Beam, to);
-            const auto ndir = NormalizeVec(delta);
-            const float pitch = -std::asin(std::clamp(ndir.z, -1.0f, 1.0f));
-            const float yaw = std::atan2(ndir.x, ndir.y);
-            constexpr float kBoltBaseLen = 200.0f;
-            const int segCount = std::clamp(static_cast<int>(std::ceil(dist / 260.0f)), 1, 6);
-            const float segLen = dist / static_cast<float>(segCount);
-            const float segScale = std::clamp(segLen / kBoltBaseLen, 0.25f, 1.50f);
-            const RE::NiPoint3 rot{ pitch, 0.0f, yaw };
-            for (int i = 0; i < segCount; ++i) {
-                const RE::NiPoint3 segOrigin = from + ndir * (static_cast<float>(i) * segLen);
-                SkillExecution::SpawnHarmlessVfx(segOrigin, FormIds::kVfxArcBolt, rot, segScale, 0.55f);
+            constexpr float kModelLength = 200.0f, kBoltSec = 0.65f;
+            const int segments = std::clamp(static_cast<int>(std::ceil(dist / 260.0f)), 1, 6);
+            std::uniform_int_distribution<std::size_t> shape(0, std::size(ModelEffects::kArcBolt) - 1);
+            std::uniform_real_distribution<float> turn(0.0f, 2.0f * std::numbers::pi_v<float>);
+            const auto step = delta / static_cast<float>(segments);
+            for (int i = 0; i < segments; ++i) {
+                const auto start = from + step * static_cast<float>(i);
+                ModelEffects::PlayAlong(ModelEffects::kArcBolt[shape(ProjRng())], start, start + step, kModelLength, kBoltSec, turn(ProjRng()));
             }
+        }
+
+        // 연쇄 번개를 맞은 몸. 모델에는 소리와 빛이 없어 기존 번개 폭발을 작게 겹친다.
+        void DrawArcHit(const RE::NiPoint3& at, float scale = 1.0f)
+        {
+            if (g_testHitTargetAtomic.load(std::memory_order_acquire) == 0)
+                ModelEffects::Play(ModelEffects::kArcHit, at, scale, Core::kArcHitSec, NextModelFacing());
+            SkillExecution::SpawnHarmlessVfx(at, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.25f, 0.80f);
         }
 
         // Split은 첫 충돌에서 한 번만 판정하고 이미 맞힌 대상과 겹치지 않게 6m 안에서 고른다.
@@ -1285,7 +1301,7 @@ namespace SkyrimPoE::Runtime
             if (directPool.empty()) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
                 SpawnArcBoltBetween(player, aimOrigin, missPoint);
-                SkillExecution::SpawnHarmlessVfx(missPoint, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                DrawArcHit(missPoint, 0.7f);
                 return;
             }
 
@@ -1325,7 +1341,7 @@ namespace SkyrimPoE::Runtime
             if (!firstTarget) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
                 SpawnArcBoltBetween(player, aimOrigin, missPoint);
-                SkillExecution::SpawnHarmlessVfx(missPoint, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                DrawArcHit(missPoint, 0.7f);
                 return;
             }
 
@@ -1358,7 +1374,7 @@ namespace SkyrimPoE::Runtime
 
                 if (gen1Primary) {
                     const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore, chainTravel, hop != 0);
-                    SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                    DrawArcHit(targetCenter, target->GetScale());
                     const bool dealt = DealGen1RolledHit(target, rolled, hop == 0, cast.gemId).dealt;
                     TraceGen1("arc {} hop {}/{} target {} dealt={}", cast.gemId, hop, totalChains,
                         DescribeGen1Ref(target, player), dealt);
@@ -1410,7 +1426,7 @@ namespace SkyrimPoE::Runtime
                 } else {
                     Core::TargetAilmentHitDamage targetHit;
                     const auto hit = RollProjectileSpellHit(cast, arcMore, targetHit);
-                    SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                    DrawArcHit(targetCenter, target->GetScale());
                     if (DealSpellHit(target, hit, domType, hop == 0, targetHit) &&
                         hit.isCrit && Core::HasElementalHitDamage(hit.poeDamage)) {
                         CombatHooks::NotifyPlayerElementalCrit();
@@ -2479,15 +2495,6 @@ namespace SkyrimPoE::Runtime
         static_assert(std::is_same_v<decltype(&MissileAddImpactHook::Thunk), decltype(MemberFnToThunk(&RE::MissileProjectile::AddImpact))>);
         static_assert(std::is_same_v<decltype(&MissileProcessImpactsHook::Thunk),
             decltype(MemberFnToThunk(&RE::MissileProjectile::ProcessImpacts))>);
-
-        // 한 번 재생하는 모델은 모양이 정해져 있다. 부를 때마다 황금각만큼 돌려 연달아 나와도 같은 모양이 이어지지 않게 한다.
-        RE::NiPoint3 NextModelFacing()
-        {
-            constexpr float kGoldenAngle = 2.39996f;
-            static float turn = 0.0f;
-            turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
-            return { std::sin(turn), std::cos(turn), 0.0f };
-        }
     }
 
 
@@ -3502,7 +3509,7 @@ namespace SkyrimPoE::Runtime
                                 if (!victim || drawn >= 6) break;
                                 const auto targetCenter = ActorAimCenter(victim.get());
                                 SpawnArcBoltBetween(player, at, targetCenter);
-                                SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.30f, 0.45f);
+                                DrawArcHit(targetCenter, 0.6f * victim->GetScale());
                                 ++drawn;
                             }
                         }

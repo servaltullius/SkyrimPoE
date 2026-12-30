@@ -81,6 +81,7 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             Cast cast;
             Point start{}, end{};
             double left{};
+            Serial visual{};
         };
 
         struct State
@@ -146,9 +147,9 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             const auto& slot = snap->slotStats[cast.index];
             const auto radius = static_cast<float>(mortar ? skill.mortarRadius : skill.waveRadius);
             const auto strength = mortar ? skill.mortarAttack : skill.waveAttack;
-            ModelEffects::Play(skill.Ancestral() ? ModelEffects::kSnapFire : ModelEffects::kSlamAfter,
-                pulse.center, radius / ModelEffects::kModelRadius, 0.5f);
-            SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::GroundFire : Core::SoundCue::IronNova, pulse.center);
+            if (skill.Ancestral()) ModelEffects::Play(ModelEffects::kSnapFire, pulse.center, radius / ModelEffects::kModelRadius, 1.0f);
+            else ModelEffects::Play(ModelEffects::kShockRing, pulse.center, radius / ModelEffects::kModelRadius, Core::kShockRingSec);
+            SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::IronNova, pulse.center);
             auto attack = Core::RollGrantedAttack(strength * slot.supportAreaDamageMult, *snap, Roll(), Roll());
             if (skill.Ancestral()) Core::ConvertCombust(attack.base, 0, 0);
             const auto extra = WarcryRuntime::TakeAttack(false, scene.generation);
@@ -212,7 +213,8 @@ namespace SkyrimPoE::Runtime::RallyRuntime
                     static_cast<float>(std::sin(angle) * radius), 0 };
                 to.z = ProjectileRuntime::GroundZ(player, to);
                 if (!std::isfinite(to.z) || std::abs(to.z - pulse.center.z) > 96 || !Visible(pulse.center, to)) continue;
-                batch.push_back({ pulse.cast, pulse.center + Point{ 0, 0, 38 }, to, kFlight });
+                static Serial visual{};  // 갱신 스레드에서만 쓴다
+                batch.push_back({ pulse.cast, pulse.center + Point{ 0, 0, 38 }, to, kFlight, ++visual });
             }
         }
     }
@@ -346,8 +348,8 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             }
         }
         CrushRuntime::OnWarcry(skill.cry.radius);
-        ModelEffects::Play(skill.Ancestral() ? ModelEffects::kFireSmoke : ModelEffects::kIntimidate, at,
-            static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius, skill.Ancestral() ? 0.8f : Core::kIntimidateSec);
+        ModelEffects::Play(skill.Ancestral() ? ModelEffects::kFireCry : ModelEffects::kIntimidate, at,
+            static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius, skill.Ancestral() ? Core::kFireCrySec : Core::kIntimidateSec);
         SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::Intimidate, at);
         return {};
     }
@@ -468,12 +470,13 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             if (epoch != g_epoch.load()) return;
             m.left -= dt;
             if (m.left <= 0) {
+                ModelEffects::Drop(ModelEffects::Owner::Rally, m.visual);
                 Burst({ m.cast, m.end, true }, *scene, epoch);
             } else {
                 const auto t = static_cast<float>(1 - m.left / kFlight);
                 auto pos = m.start + (m.end - m.start) * t;
                 pos.z += 240 * t * (1 - t);
-                ModelEffects::Play(ModelEffects::kFireEmbers, pos, 0.12f, 0.12f);
+                ModelEffects::Hold(ModelEffects::Owner::Rally, m.visual, ModelEffects::kEmberRock, pos, 1.0f);
             }
         }
         std::erase_if(meteors, [](const auto& m) { return m.left <= 0; });

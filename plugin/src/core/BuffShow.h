@@ -48,6 +48,16 @@ namespace SkyrimPoE::Core
     inline constexpr float kCurseHitSec = 0.9f;
     inline constexpr float kWindDanceSec = 1.0f;
     inline constexpr float kGhostDanceSec = 1.4f;
+    inline constexpr float kFrostBurstSec = 1.6f;
+    inline constexpr float kArcHitSec = 1.3f;
+    inline constexpr float kCometBurstSec = 2.8f;
+    inline constexpr float kRendBladesSec = 1.3f;
+    inline constexpr float kRendCrackSec = 1.5f;
+    inline constexpr float kEarthBurstSec = 1.7f;
+    inline constexpr float kShockRingSec = 0.8f;
+    inline constexpr float kFireCrySec = 1.3f;
+    inline constexpr float kFireStreakSec = 0.45f;
+    inline constexpr float kBreakerHitSec = 0.9f;
 
     // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
     // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.

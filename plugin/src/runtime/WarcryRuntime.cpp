@@ -4,6 +4,7 @@
 #include "runtime/CrushRuntime.h"
 #include "runtime/BowExpansionRuntime.h"
 
+#include "core/BuffShow.h"
 #include "core/DamageConversion.h"
 #include "core/GrantedSkills.h"
 #include "core/PowerSkills.h"
@@ -255,8 +256,8 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
         }
         CrushRuntime::OnWarcry(skill->radius);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
-        ModelEffects::Play(skill->infernal ? ModelEffects::kBannerPlant : ModelEffects::kOfferingAura, at,
-            static_cast<float>(skill->radius) / ModelEffects::kModelRadius, 0.8f);
+        ModelEffects::Play(skill->infernal ? ModelEffects::kFireCry : ModelEffects::kOfferingAura, at,
+            static_cast<float>(skill->radius) / ModelEffects::kModelRadius, skill->infernal ? Core::kFireCrySec : 0.8f);
         SoundEffects::Play(skill->infernal ? Core::SoundCue::BannerPlant : Core::SoundCue::OfferingRaise, at);
         return {};
     }

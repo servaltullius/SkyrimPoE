@@ -460,7 +460,13 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "whirling_daggers.nif", "dagger_dash.nif", "leap_launch.nif", "leap_land.nif", "intimidate.nif",
               "barrage_ready.nif", "gas_cloud.nif", "gas_burst.nif", "snipe_ready.nif", "snipe_burst.nif", "ice_mark.nif",
               "ice_mark_burst.nif", "frost_bomb.nif", "frost_pulse.nif", "frost_bomb_burst.nif", "weakness_circle.nif",
-              "despair_circle.nif", "weakness_hit.nif", "despair_hit.nif", "wind_dance.nif", "ghost_dance.nif")
+              "despair_circle.nif", "weakness_hit.nif", "despair_hit.nif", "wind_dance.nif", "ghost_dance.nif",
+              "comet_fall.nif", "comet_burst.nif", "storm_orb.nif", "storm_ground.nif", "vine.nif", "vine_bind.nif",
+              "rend_blades.nif", "buried_blade.nif", "rend_crack.nif", "mana_tempest.nif", "tornado.nif", "contagion.nif",
+              "earth_burst.nif", "shock_ring.nif", "fire_cry.nif", "ember_rock.nif", "fire_streak.nif", "snipe_draw.nif",
+              "breaker_hit.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
+              "conflux_fire.nif", "conflux_cold.nif", "conflux_lightning.nif", "ice_wall_a.nif", "ice_wall_b.nif",
+              "ice_wall_c.nif")
 
 
 def install_rain_assets(package):
