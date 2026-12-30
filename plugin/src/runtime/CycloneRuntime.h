@@ -49,6 +49,8 @@ namespace SkyrimPoE::Runtime
         static void StopNowOnMainThread(RE::PlayerCharacter* player);
 
         [[nodiscard]] static bool IsActive() noexcept;
+        // 몸을 돌리는 중이거나 멈춘 몸을 아직 되돌리지 못했다. 다른 동작은 그동안 몸을 건드리지 않는다(주 갱신 스레드).
+        [[nodiscard]] static bool HoldsBody() noexcept;
         [[nodiscard]] static bool IsYieldingToFrenzy() noexcept;
         [[nodiscard]] static CycloneTelemetry GetTelemetry() noexcept;
 

@@ -48,8 +48,11 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
         const auto state = SaveLoad::GetStateCopy();
         const auto input = Core::ResolveBowRelease(state.inputAssignments, state.slots, false, player->IsSneaking(),
             [&](const auto& slot) { return BowCombatRuntime::Readiness(slot, &stats); }, pack);
-        if (input.gemId == "gem.Snipe" && input.disabledReason == Core::InputDisabledReason::None)
-            SoundEffects::Play(Core::SoundCue::DartCharge, player->GetPosition());
+        if (input.gemId != "gem.Snipe" || input.disabledReason != Core::InputDisabledReason::None) return;
+        const auto yaw = player->GetAngleZ();
+        ModelEffects::PlayOnPlayer(ModelEffects::kSnipeReady, ModelEffects::ChestHeight(*player), player->GetScale(),
+            Core::kSnipeReadySec, { std::sin(yaw), std::cos(yaw), 0.0f });
+        SoundEffects::Play(Core::SoundCue::SnipeReady, player->GetPosition());
     }
 
     void Explode(const Core::BowArrowHit& hit, RE::Actor* target, const RE::NiPoint3& point,
@@ -71,8 +74,9 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
             ModelEffects::Play(ModelEffects::kFragmentShatter, point, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, point);
         } else {
-            ModelEffects::Play(ModelEffects::kIronNova, point, radius / ModelEffects::kModelRadius, Core::kIronNovaSec);
-            SoundEffects::Play(Core::SoundCue::ArrowHit, point);
+            ModelEffects::Play(ModelEffects::kSnipeBurst, point, radius / ModelEffects::kModelRadius, Core::kSnipeBurstSec,
+                point - player->GetPosition());
+            SoundEffects::Play(Core::SoundCue::SnipeBurst, point);
         }
         const auto epoch = BowCombatRuntime::Epoch();
         const auto strike = [&](RE::Actor* actor, bool aimed) {

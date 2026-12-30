@@ -8,6 +8,7 @@
 #include "core/PowerSkills.h"
 #include "core/SwordSkills.h"
 #include "core/SwordActions.h"
+#include "core/BuffShow.h"
 #include "runtime/SwordActionRuntime.h"
 #include "runtime/RallyRuntime.h"
 #include "runtime/AilmentRuntime.h"
@@ -27,6 +28,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <algorithm>
 #include <array>
@@ -295,17 +297,6 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return length <= 1 || ProjectileRuntime::WallDistance(player, from, delta / length, length) >= length;
         }
 
-        // The parallel totem update returns a reason instead of a bool. Keep
-        // the stricter obstruction test for a moving player in either build.
-        template<class Terrain>
-        bool ClearLanding(Player* player, const Point& landing)
-        {
-            if constexpr (requires { Terrain::TotemGroundProblem(player, landing, 0, false); })
-                return Terrain::TotemGroundProblem(player, landing, 0, false).empty();
-            else
-                return Terrain::CheckTotemGround(player, landing, 0);
-        }
-
         std::optional<Point> Corridor(Player* player, Point from, Point dir, float travel)
         {
             if (!player || !player->GetParentCell() || !player->GetParentCell()->GetbhkWorld() ||
@@ -323,7 +314,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 prev = z;
             }
             Point landing{ dest.x, dest.y, prev + 2 };
-            if (!ClearLanding<ProjectileRuntime>(player, landing)) return {};
+            if (!ProjectileRuntime::CanLand(player, landing)) return {};
             for (float width : { -30.0f, 0.0f, 30.0f }) {
                 const auto shoulder = side * width;
                 for (float h : { 12.0f, 65.0f, height }) {
@@ -474,8 +465,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
             if (contact.explosion > 0) {
                 const auto radius = static_cast<float>(contact.radius);
-                ModelEffects::Play(ModelEffects::kIronNova, contact.center, radius / ModelEffects::kModelRadius, 0.6f);
-                SoundEffects::Play(Core::SoundCue::IronNovaStrong, contact.center);
+                ModelEffects::Play(ModelEffects::kEngageRiposte, contact.center, radius / ModelEffects::kModelRadius,
+                    Core::kEngageRiposteSec, contact.center - contact.from);
+                SoundEffects::Play(Core::SoundCue::EngageRiposte, contact.center);
                 Area(cast, player, contact.center, radius, contact.explosion, false);
             }
         }
@@ -511,6 +503,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                         actor->GetPosition().GetDistance(player->GetPosition()) > 160) return false;
                 }
                 if (!Pursuing(cast)) return false;
+                if (point->GetDistance(from) > 1.0f) SkillMotion::Trail(from, 0.10);
+                // The strong attack that opened the chain may still have its second blade to land.
+                SkillMotion::Strike(seq.interval, direction, seq.strikes > 1);
                 chain.lastPosition = player->GetPosition();
                 chain.previous = actor->GetFormID();
                 const double scale = seq.NextDamage();
@@ -518,9 +513,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit, true);
                 seq.Strike();
                 if (actor->IsDead()) seq.Kill(rarity, unique);
-                ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, chain.lastPosition + Point{0, 0, 48},
-                    1.15f, 0.18f, direction);
-                SoundEffects::Play(Core::SoundCue::CycloneWhoosh, chain.lastPosition);
+                // Every cut leans another way, so that a flurry does not read as one repeated mark.
+                constexpr std::array kTilts{ 0.55f, -0.75f, 0.15f, -0.40f, 0.95f, -0.20f };
+                const float tilt = kTilts[seq.strikes % kTilts.size()];
+                const float flat = std::max(1.0f, std::hypot(direction.x, direction.y));
+                ModelEffects::Play(ModelEffects::kEviscerate, chain.lastPosition + Point{ 0, 0, ModelEffects::ChestHeight(*player) },
+                    1.0f, Core::kEviscerateSec, direction,
+                    { direction.y / flat * std::sin(tilt), -direction.x / flat * std::sin(tilt), std::cos(tilt) });
+                SoundEffects::Play(Core::SoundCue::Eviscerate, chain.lastPosition);
                 return seq.remaining != 0;
             }
             return false;
@@ -542,9 +542,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto at = player->GetPosition();
             const auto radius = static_cast<float>(values.disk.RadiusSkyrim(values.disk.elapsedMs));
             if (!(radius > 0) || !std::isfinite(radius)) return;
-            ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0x53414E44, ModelEffects::kCycloneWind,
+            ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0x53414E44, ModelEffects::kSandDisc,
                 at, radius / ModelEffects::kModelRadius);
-            SoundEffects::Hold(Core::SoundCue::CycloneLoop, at);
+            SoundEffects::Hold(Core::SoundCue::SandLoop, at);
             for (unsigned i = 0; i < pulses; ++i)
                 Area(cast, player, at, radius, values.disk.attackMultiplier, cast.otherSword != 0);
         }
@@ -865,6 +865,15 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         return Corridor(Player::GetSingleton(), from, direction, travel);
     }
 
+    std::optional<Point> Actions::Reach(Point from, Point direction, float travel)
+    {
+        for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f }) {
+            if (travel * share < ProjectileGeometry::kShortestDash) break;
+            if (const auto to = Route(from, direction, travel * share)) return to;
+        }
+        return {};
+    }
+
     void Actions::InterruptSequence(Epoch generation)
     {
         std::scoped_lock lock(g_mutex);
@@ -940,7 +949,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 g_storm = std::move(storm);
             }
         }
-        SoundEffects::Play(Core::SoundCue::CycloneWhooshSlow, player->GetPosition());
+        ModelEffects::Play(ModelEffects::kSandBurst, player->GetPosition(),
+            static_cast<float>(radius * kScale) / ModelEffects::kModelRadius, Core::kSandBurstSec);
+        SoundEffects::Play(Core::SoundCue::SandBurst, player->GetPosition());
         return {};
     }
 

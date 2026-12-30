@@ -896,8 +896,9 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                 const auto amount = (aimed - from).Dot(forward);
                 if (amount > 0) distance = std::min(amount, kDash);
             }
-            const auto to = SwordSkillRuntime::Actions::Route(from, forward, distance);
-            if (!to || !Current(s)) return "SkyrimPoE: 안전하게 착지할 공간이 없습니다.";
+            // Boxed in, the leap goes straight up and slams where the player stands.
+            const auto to = SwordSkillRuntime::Actions::Reach(from, forward, distance).value_or(from);
+            if (!Current(s)) return "SkyrimPoE: 급습이 취소되었습니다.";
             const auto hands = Held(player);
             const auto gear = EquipmentSync::GetCurrentGearSnapshot();
             const auto snapshot = g_engine->GetSnapshot();
@@ -920,7 +921,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             const auto slam = R::Slam::Resolve(src.supports, stats, sequence, mace, RallyRuntime::AncestralActive(s.scene.generation),
                 bonus.firePct > 0 || bonus.chaosPct > 0, Roll() * 100);
             auto paid = std::make_shared<const PaidPounce>(PaidPounce{ snapshot, src, hands, slam, bonus });
-            s.jump = Session::Jump{ std::move(paid), from, *to, forward, s.now, s.now + period * .65 };
+            s.jump = Session::Jump{ std::move(paid), from, to, forward, s.now, s.now + period * .65 };
             s.nextJump = s.now + period;
             return {};
         }
@@ -948,11 +949,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             // shortens the leap. With no room left the slam lands where the player stands.
             const auto length = std::min(forward.Length(), kDash);
             forward = length >= ProjectileGeometry::kShortestDash ? forward / forward.Length() : action.facing;
-            std::optional<Point> to;
-            for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f }) {
-                if (length * share < ProjectileGeometry::kShortestDash) break;
-                if (to = SwordSkillRuntime::Actions::Route(from, forward, length * share); to) break;
-            }
+            const auto to = SwordSkillRuntime::Actions::Reach(from, forward, length);
             const auto& src = action.paid->source;
             if (to) player->SetPosition(*to, true);
             if (!Current(s)) return;

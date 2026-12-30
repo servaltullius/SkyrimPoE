@@ -93,6 +93,40 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kFragmentShot = "SkyrimPoE\\vfx\\fragment_shot.nif";    // 총구에서 퍼지는 쇳조각. +Y가 앞
     inline constexpr const char* kFragmentShatter = "SkyrimPoE\\vfx\\fragment_shatter.nif";  // 동결을 깨는 얼음 파편. 반경에 맞춘다
 
+    // 많이 쓰는 새 스킬의 전용 연출(결정 575). 한 번짜리의 길이는 core/BuffShow.h
+    inline constexpr const char* kEviscerate = "SkyrimPoE\\vfx\\eviscerate.nif";  // 내장 적출의 칼자국. 가슴, +Y가 적. up으로 벨 때마다 기울기를 바꾼다
+    inline constexpr const char* kEngageRiposte = "SkyrimPoE\\vfx\\engage_riposte.nif";  // 교전의 반격 폭발. 가슴. 반경에 맞춘다
+    inline constexpr const char* kSandDisc = "SkyrimPoE\\vfx\\sand_disc.nif";  // 모래돌풍. 반복. 발밑. 반경에 맞춘다
+    inline constexpr const char* kSandBurst = "SkyrimPoE\\vfx\\sand_burst.nif";  // 모래돌풍의 시작. 발밑. 반경에 맞춘다
+    inline constexpr const char* kShockAwe = "SkyrimPoE\\vfx\\shock_awe.nif";  // 충격과 경외를 켤 때. 가슴
+    inline constexpr const char* kRendDash = "SkyrimPoE\\vfx\\rend_dash.nif";  // 찢는 질주가 지나간 길. 가슴 높이 한가운데, +Y로 200
+    inline constexpr const char* kHeraldBlood = "SkyrimPoE\\vfx\\herald_blood.nif";  // 터진 시체의 피. 발밑. 반경에 맞춘다
+    inline constexpr const char* kSmokeScreen = "SkyrimPoE\\vfx\\smoke_screen.nif";  // 연막. 발밑. 반경에 맞춘다
+    inline constexpr const char* kSmokeCloak = "SkyrimPoE\\vfx\\smoke_cloak.nif";  // 숨은 동안 몸을 감는 연기. 반복. 발밑
+    inline constexpr const char* kEclipseOn = "SkyrimPoE\\vfx\\eclipse_on.nif";  // 일식을 켤 때. 발밑
+    inline constexpr const char* kEclipseSun = "SkyrimPoE\\vfx\\eclipse_sun.nif";  // 일식 동안 머리 위의 검은 해. 반복. 발밑
+    inline constexpr const char* kWhirlingDaggers = "SkyrimPoE\\vfx\\whirling_daggers.nif";  // 칼날 선회. 반복, 0.36초에 한 바퀴. 몸 가운데
+    inline constexpr const char* kDaggerDash = "SkyrimPoE\\vfx\\dagger_dash.nif";  // 단검 돌진. 몸 가운데, +Y가 앞
+    inline constexpr const char* kLeapLaunch = "SkyrimPoE\\vfx\\leap_launch.nif";  // 도약 강타의 이륙. 발밑
+    inline constexpr const char* kLeapLand = "SkyrimPoE\\vfx\\leap_land.nif";  // 도약 강타의 착지. 발밑. 반경에 맞춘다
+    inline constexpr const char* kIntimidate = "SkyrimPoE\\vfx\\intimidate.nif";  // 위협 함성. 발밑. 반경에 맞춘다
+    inline constexpr const char* kBarrageReady = "SkyrimPoE\\vfx\\barrage_ready.nif";  // 연발 사격의 준비. 가슴, +Y가 앞
+    inline constexpr const char* kGasCloud = "SkyrimPoE\\vfx\\gas_cloud.nif";  // 가스 구름. 반복. 바닥. 반경에 맞춘다
+    inline constexpr const char* kGasBurst = "SkyrimPoE\\vfx\\gas_burst.nif";  // 가스 폭발. 바닥. 반경에 맞춘다
+    inline constexpr const char* kSnipeReady = "SkyrimPoE\\vfx\\snipe_ready.nif";  // 저격을 끝까지 당겼을 때. 가슴, +Y가 앞
+    inline constexpr const char* kSnipeBurst = "SkyrimPoE\\vfx\\snipe_burst.nif";  // 저격이 꽂힌 자리. 적중점, +Y가 나아가던 쪽. 반경에 맞춘다
+    inline constexpr const char* kIceMark = "SkyrimPoE\\vfx\\ice_mark.nif";  // 동결의 징표. 반복. 머리 위
+    inline constexpr const char* kIceMarkBurst = "SkyrimPoE\\vfx\\ice_mark_burst.nif";  // 동결의 징표가 발동할 때. 가슴
+    inline constexpr const char* kFrostBomb = "SkyrimPoE\\vfx\\frost_bomb.nif";  // 놓인 서리 폭탄. 반복. 바닥
+    inline constexpr const char* kFrostPulse = "SkyrimPoE\\vfx\\frost_pulse.nif";  // 서리 폭탄의 맥동. 바닥. 반경에 맞춘다
+    inline constexpr const char* kFrostBombBurst = "SkyrimPoE\\vfx\\frost_bomb_burst.nif";  // 서리 폭탄의 폭발. 바닥. 반경에 맞춘다
+    inline constexpr const char* kWeaknessCircle = "SkyrimPoE\\vfx\\weakness_circle.nif";  // 원소 약화의 저주 영역. 반복. 바닥. 반경에 맞춘다
+    inline constexpr const char* kDespairCircle = "SkyrimPoE\\vfx\\despair_circle.nif";  // 절망의 저주 영역. 반복. 바닥. 반경에 맞춘다
+    inline constexpr const char* kWeaknessHit = "SkyrimPoE\\vfx\\weakness_hit.nif";  // 원소 약화에 걸린 적. 가슴
+    inline constexpr const char* kDespairHit = "SkyrimPoE\\vfx\\despair_hit.nif";  // 절망에 걸린 적. 가슴
+    inline constexpr const char* kWindDance = "SkyrimPoE\\vfx\\wind_dance.nif";  // 바람의 무희 돌풍. 발밑. 반경에 맞춘다
+    inline constexpr const char* kGhostDance = "SkyrimPoE\\vfx\\ghost_dance.nif";  // 혼의 춤이 보호막을 채울 때. 발밑
+
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }

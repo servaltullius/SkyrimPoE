@@ -11,6 +11,7 @@ import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_oar
+import skill_motions
 import stamp
 import check_client_ids as ids
 import client_trial
@@ -453,7 +454,13 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "banner_ground.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
               "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif",
               "ravenous_swarm.nif", "skeletal_storm_mage.nif", "pounce_wolf.nif", "pain_offering_spike.nif",
-              "forge_hammer.nif", "earthen_pillar.nif")
+              "forge_hammer.nif", "earthen_pillar.nif",
+              "eviscerate.nif", "engage_riposte.nif", "sand_disc.nif", "sand_burst.nif", "shock_awe.nif", "rend_dash.nif",
+              "herald_blood.nif", "smoke_screen.nif", "smoke_cloak.nif", "eclipse_on.nif", "eclipse_sun.nif",
+              "whirling_daggers.nif", "dagger_dash.nif", "leap_launch.nif", "leap_land.nif", "intimidate.nif",
+              "barrage_ready.nif", "gas_cloud.nif", "gas_burst.nif", "snipe_ready.nif", "snipe_burst.nif", "ice_mark.nif",
+              "ice_mark_burst.nif", "frost_bomb.nif", "frost_pulse.nif", "frost_bomb_burst.nif", "weakness_circle.nif",
+              "despair_circle.nif", "weakness_hit.nif", "despair_hit.nif", "wind_dance.nif", "ghost_dance.nif")
 
 
 def install_rain_assets(package):
@@ -494,6 +501,7 @@ def materialize(work, tests, raw):
     verify_binaries(package, tests)
     verify_cyclone_poses(package)
     install_rain_assets(package)
+    skill_motions.install(package / "meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE")
     sounds = sound_records()
     install_sounds(package, sounds)
     esp_sha = compile_esp(work, package, report["gemForms"], sounds)

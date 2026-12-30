@@ -2508,8 +2508,11 @@ namespace SkyrimPoE::Runtime
         return true;  // Check the footprint after the ledger has identified any replacement.
     }
 
-    std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
-        RE::FormID replacing, bool skipLoose)
+    namespace
+    {
+    // passBodies면 플레이어와 자리 사이에 선 액터를 막힌 것으로 보지 않는다. 자리에 겹쳐 선 액터는 언제나 막는다.
+    std::string_view GroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+        RE::FormID replacing, bool skipLoose, bool passBodies)
     {
         constexpr std::string_view kNear = "SkyrimPoE: 너무 가까운 자리에는 토템을 설치할 수 없습니다.";
         constexpr std::string_view kBlocked = "SkyrimPoE: 토템을 설치할 자리가 막혀 있습니다. 빈 땅을 겨누세요.";
@@ -2523,8 +2526,8 @@ namespace SkyrimPoE::Runtime
         const auto up = RE::NiPoint3{0, 0, 1};
         const auto start = player->GetPosition() + up * 54.0f;
         const auto eye = point + up * 36.0f;
-        const auto cast = [&](const RE::NiPoint3& from, const RE::NiPoint3& to) {
-            return CastWorldAimRay(player, from, to, false, false, replacing, skipLoose);
+        const auto cast = [&](const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipActors = false) {
+            return CastWorldAimRay(player, from, to, false, skipActors, replacing, skipLoose);
         };
         if (player->GetPosition().GetDistance(point) < Core::kTotemRadius + 24.0f) return kNear;
         for (const auto& handle : lists->highActorHandles) {
@@ -2532,7 +2535,7 @@ namespace SkyrimPoE::Runtime
             if (!actor || actor->GetFormID() == replacing || actor->IsDisabled() || actor->IsDead()) continue;
             if (ProjectileGeometry::DistanceToBody(eye, actor.get()) < Core::kTotemRadius) return kBlocked;
         }
-        const auto sight = cast(start, eye);
+        const auto sight = cast(start, eye, passBodies);
         if (sight.hit && sight.position.GetDistance(eye) > 2.0f) return refuse(kBlocked, "시야", sight);
         const auto floor = cast(eye, point - up * 10.0f);
         if (!floor.hit || floor.hitActor || !(floor.normalZ >= 0.7071f) ||
@@ -2548,6 +2551,18 @@ namespace SkyrimPoE::Runtime
                 return refuse(kUneven, "발밑", foot);
         }
         return {};
+    }
+    }
+
+    std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+        RE::FormID replacing, bool skipLoose)
+    {
+        return GroundProblem(player, point, replacing, skipLoose, false);
+    }
+
+    bool ProjectileRuntime::CanLand(RE::PlayerCharacter* player, const RE::NiPoint3& point)
+    {
+        return GroundProblem(player, point, 0, false, true).empty();
     }
 
     RE::NiPoint3 ProjectileRuntime::TotemAimPoint(RE::Actor* target)

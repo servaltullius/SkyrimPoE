@@ -30,5 +30,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime::Actions
     bool Guarded(std::uint32_t target, std::uint64_t generation, bool consume, bool left = false);
     bool MayMove(bool allowBlock);
     std::optional<RE::NiPoint3> Route(RE::NiPoint3 from, RE::NiPoint3 direction, float travel);
+    // The farthest open spot on the way, down to 40% of travel. Empty when every try is blocked.
+    std::optional<RE::NiPoint3> Reach(RE::NiPoint3 from, RE::NiPoint3 direction, float travel);
     void InterruptSequence(std::uint64_t generation);
 }

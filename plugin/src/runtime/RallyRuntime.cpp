@@ -7,6 +7,7 @@
 #include "core/Gen1SpellDelivery.h"
 #include "core/GrantedSkills.h"
 #include "core/PowerSkills.h"
+#include "core/BuffShow.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CrushRuntime.h"
 #include "runtime/FieldScene.h"
@@ -345,9 +346,9 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             }
         }
         CrushRuntime::OnWarcry(skill.cry.radius);
-        ModelEffects::Play(skill.Ancestral() ? ModelEffects::kFireSmoke : ModelEffects::kBannerPlant, at,
-            static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius, 0.8f);
-        SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::BannerPlant, at);
+        ModelEffects::Play(skill.Ancestral() ? ModelEffects::kFireSmoke : ModelEffects::kIntimidate, at,
+            static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius, skill.Ancestral() ? 0.8f : Core::kIntimidateSec);
+        SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::Intimidate, at);
         return {};
     }
 

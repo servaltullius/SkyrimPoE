@@ -5,6 +5,7 @@
 #include "core/ElementalFields.h"
 #include "core/MapSystem.h"
 #include "core/RulesPack.h"
+#include "core/BuffShow.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowGemRuntime.h"
@@ -40,6 +41,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             double damage{}, travel{}, age{}, nextPulse{}, nextVisual{};
             float radius{};
             unsigned captures{};
+            std::uint64_t serial{};
             bool burning{}, justStarted{true};
             [[nodiscard]] Effect Kind() const { return shot->gemStats->effect; }
             [[nodiscard]] const Core::BowFieldStats& Values() const { return *shot->gemStats->field; }
@@ -221,15 +223,16 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 AilmentRuntime::OverlappingGround(field.at, radius, field.scene.generation).fire.TotalAverage() > 0)
                 IgniteArea(field.at, 0, field.scene.generation);
             if (pulse.visual) {
-                if (gas) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
-                else if (!field.burning) ModelEffects::Play(tornado ? ModelEffects::kCycloneWind : ModelEffects::kPoisonRing,
+                if (gas) {
+                    if (field.justStarted) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
+                } else if (!field.burning) ModelEffects::Play(tornado ? ModelEffects::kCycloneWind : ModelEffects::kPoisonRing,
                     field.at, radius / ModelEffects::kModelRadius, 1.05f);
                 if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::CycloneWhoosh, field.at);
             }
             if (pulse.lit && !gas) IgniteOil(field);
             if (pulse.lit && gas) {
-                ModelEffects::Play(ModelEffects::kSnapFire, field.at, radius / ModelEffects::kModelRadius, 0.7f);
-                SoundEffects::Play(Core::SoundCue::CastFire, field.at);
+                ModelEffects::Play(ModelEffects::kGasBurst, field.at, radius / ModelEffects::kModelRadius, Core::kGasBurstSec);
+                SoundEffects::Play(Core::SoundCue::GasBurst, field.at);
                 IgniteArea(field.at, radius, field.scene.generation);
             }
             auto targets = field.scene.Collect(field.at, radius);
@@ -433,7 +436,12 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             }
         }
         Refresh(refresh);
-        SoundEffects::Play(barrage ? Core::SoundCue::VolleyArrows : Core::SoundCue::CastCold, player->GetPosition());
+        if (barrage) {
+            const auto yaw = player->GetAngleZ();
+            ModelEffects::PlayOnPlayer(ModelEffects::kBarrageReady, ModelEffects::ChestHeight(*player), player->GetScale(),
+                Core::kBarrageReadySec, { std::sin(yaw), std::cos(yaw), 0.0f });
+        }
+        SoundEffects::Play(barrage ? Core::SoundCue::BarrageReady : Core::SoundCue::CastCold, player->GetPosition());
         return {};
     }
 
@@ -544,6 +552,8 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             if (std::ranges::count_if(g.fields, same) >= static_cast<std::ptrdiff_t>(values.limit))
                 g.fields.erase(std::ranges::find_if(g.fields, same));
         }
+        static std::uint64_t serial = 0;  // guard를 쥐고 있을 때만 센다
+        field.serial = ++serial;
         g.fields.push_back(std::move(field));
     }
 
@@ -651,6 +661,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         std::vector<RE::ActorHandle> refresh;
         std::vector<std::uint32_t> arrows;
         std::vector<Contact> contacts;
+        std::vector<std::pair<std::uint64_t, Contact>> clouds;
         std::vector<std::pair<Id, RE::ActorHandle>> coated;
         {
             std::scoped_lock lock(guard);
@@ -700,12 +711,17 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 }
                 return ended || (lit && kind == Effect::GasArrow);
             });
+            for (const auto& field : g.fields)
+                if (field.Kind() == Effect::GasArrow && field.age >= 0) clouds.push_back({ field.serial, { field.at, field.Radius(), 0 } });
             contacts.swap(g.fire);
             novas.swap(g.novas);
             if (std::ranges::none_of(g.fields, [](const auto& f) { return f.Kind() == Effect::TornadoShot; }))
                 g.tracked.clear();
             arrows.assign(g.tracked.begin(), g.tracked.end());
         }
+        for (const auto& [serial, cloud] : clouds)  // 원소 지대의 번호와 겹치지 않게 맨 윗자리를 세운다
+            ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 63) | serial, ModelEffects::kGasCloud, cloud.at,
+                cloud.radius / ModelEffects::kModelRadius);
         Refresh(refresh);
         if (epoch != BowCombatRuntime::Epoch()) return;
         if (!scene) {

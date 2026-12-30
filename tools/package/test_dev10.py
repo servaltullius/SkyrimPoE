@@ -267,9 +267,9 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
 
 def test_repository_sounds_fill_every_form():
     rows = dev10.sound_records()
-    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0xA00, 0xA39))
+    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0xA00, 0xA51))
     built = dev10.add_sounds(dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()), rows)
-    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 144
+    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 205
 
 
 def test_sound_table_rejects_missing_extra_and_unplayable_files(sound_source):

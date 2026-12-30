@@ -25,6 +25,7 @@
 #include "runtime/RetinueRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TotemRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <random>
 
@@ -532,6 +533,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         SpiritRuntime::Reset(playerDied);
         RallyRuntime::Reset();
         RetinueRuntime::Reset();
+        SkillMotion::Reset();
         {
             std::scoped_lock lock(historyMutex);
             history = {};

@@ -97,7 +97,22 @@ const auto demoMirage = [&](std::uint8_t slot) {
     const auto appeared = [=] { return BowMirageRuntime::Status(*source).remaining > 0; };
     list.push_back({ .kind = K::Wait, .value = 0.75f,
         .run = [=](RE::PlayerCharacter*) { movement(1, 1, 0.2f); }, .until = appeared });
-    custom([=](RE::PlayerCharacter*) { movement(0, 0, 0.3f); g_showcase.facing.reset(); });
+    // 흉내 낸 키로 질주가 시작되지 않으면 까닭을 남기고 질주 상태만 켜서 소환을 확인한다. 진짜 키는 따로 확인한다.
+    custom([=](RE::PlayerCharacter* p) {
+        const auto* state = p->AsActorState();
+        const auto* controls = RE::PlayerControls::GetSingleton();
+        LogInfo(std::format("showcase 질주 입력: 소환 {}, 질주 {}, 걸음 입력 {:.1f}, 이동 중 {}, 활 {}, 지구력 {:.0f}.", appeared(),
+            state && state->IsSprinting(), controls ? controls->data.moveInputVec.y : 0.0f, p->IsMoving(), state && state->IsWeaponDrawn(),
+            p->AsActorValueOwner()->GetActorValue(RE::ActorValue::kStamina)));
+    });
+    list.push_back({ .kind = K::Wait, .value = 0.5f, .run = [=](RE::PlayerCharacter* p) {
+        if (auto* state = p->AsActorState(); state && !appeared()) state->actorState1.sprinting = 1;
+    }, .until = appeared });
+    custom([=](RE::PlayerCharacter* p) {
+        if (auto* state = p->AsActorState()) state->actorState1.sprinting = 0;
+        movement(0, 0, 0.3f);
+        g_showcase.facing.reset();
+    });
     expect("질주로 신기루 소환", 1.0f, appeared);
     expect("신기루가 쏜 가스 화살의 중독", 5.5f, [=] {
         return BowExpansionRuntime::Counts().mirageGasPoisons > *before;

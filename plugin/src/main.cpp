@@ -75,6 +75,7 @@
 #include "runtime/UserSettingsStore.h"
 #include "runtime/SettingsMenu.h"
 #include "runtime/WorldDropTracker.h"
+#include "runtime/SkillMotion.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 #include <nlohmann/json.hpp>
@@ -555,6 +556,7 @@ namespace
             Runtime::RunicWardRuntime::Reset();
             Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
+            Runtime::SkillMotion::Reset();
             Runtime::SoundEffects::Reset();
         });
 
@@ -615,7 +617,9 @@ namespace
                 Runtime::RunicWardRuntime::Reset();
                 Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
+                Runtime::SkillMotion::Reset();
             }
+            if (!paused) Runtime::SkillMotion::Update(dt);
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
             // Previously reserved damage and bow costs have priority over a new placement.

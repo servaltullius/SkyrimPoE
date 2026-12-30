@@ -256,6 +256,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/BreachRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneClip.cpp
+        src/runtime/SkillMotion.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
         src/runtime/BowShotRuntime.cpp
@@ -387,6 +388,7 @@ add_executable(skyrimpoe_tests
     tests/test_camera_shake.cpp
     tests/test_buff_cyclone_show.cpp
     tests/test_cyclone_spin.cpp
+    tests/test_skill_motion.cpp
     tests/test_head_tracking_hold.cpp
     tests/test_content_features.cpp
     tests/test_stage6.cpp

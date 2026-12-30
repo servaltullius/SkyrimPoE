@@ -2,6 +2,7 @@
 #include "runtime/ElementalFieldRuntime.h"
 
 #include "core/SkillSystem.h"
+#include "core/BuffShow.h"
 #include "runtime/FieldScene.h"
 #include "runtime/FieldSpellRuntime.h"
 #include "runtime/BowExpansionRuntime.h"
@@ -49,11 +50,10 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
         {
             const float scale = static_cast<float>(pending.field.radius) / ModelEffects::kModelRadius;
             if (pending.field.bomb) {
-                ModelEffects::Hold(ModelEffects::Owner::ElementalField, pending.visual, ModelEffects::kRemnantCold,
-                    pending.at + RE::NiPoint3{ 0, 0, 22 }, 1.4f);
+                ModelEffects::Hold(ModelEffects::Owner::ElementalField, pending.visual, ModelEffects::kFrostBomb, pending.at, 1.0f);
             } else {
-                ModelEffects::Hold(ModelEffects::Owner::ElementalField, pending.visual, ModelEffects::kBannerGround,
-                    pending.at, scale);
+                ModelEffects::Hold(ModelEffects::Owner::ElementalField, pending.visual,
+                    pending.field.chaosCurse ? ModelEffects::kDespairCircle : ModelEffects::kWeaknessCircle, pending.at, scale);
             }
         }
 
@@ -119,8 +119,8 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
                     if (current.actor != handle) current = { handle, {} };
                     current.debuffs.Apply(field, count, rarity, unique);
                 }
-                if (!field.bomb) ModelEffects::Play(ModelEffects::kMarkBurst, actor->GetPosition() +
-                    RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(), 0.55f);
+                if (!field.bomb) ModelEffects::Play(field.chaosCurse ? ModelEffects::kDespairHit : ModelEffects::kWeaknessHit,
+                    actor->GetPosition() + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(), Core::kCurseHitSec);
             }
         }
     }
@@ -256,11 +256,11 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
         Hold(pending);
         if (field->bomb) {
             Pulse(*scene, pending, 1, epoch);
-            ModelEffects::Play(ModelEffects::kSnapCold, center,
-                static_cast<float>(field->radius) / ModelEffects::kModelRadius, 0.5f);
+            ModelEffects::Play(ModelEffects::kFrostPulse, center,
+                static_cast<float>(field->radius) / ModelEffects::kModelRadius, Core::kFrostPulseSec);
             SoundEffects::Play(Core::SoundCue::CastCold, center);
         } else {
-            SoundEffects::Play(Core::SoundCue::MarkCast, center);
+            SoundEffects::Play(field->chaosCurse ? Core::SoundCue::CurseDespair : Core::SoundCue::CurseWeakness, center);
         }
         return true;
     }
@@ -311,10 +311,13 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
             }
             if (step.pulses) {
                 Pulse(*scene, p, step.pulses, epoch, step.overflow);
-                ModelEffects::Play(ModelEffects::kSnapCold, p.at, static_cast<float>(p.field.radius) / ModelEffects::kModelRadius, 0.25f);
+                ModelEffects::Play(ModelEffects::kFrostPulse, p.at, static_cast<float>(p.field.radius) / ModelEffects::kModelRadius, Core::kFrostPulseSec);
+                SoundEffects::Play(Core::SoundCue::FrostPulse, p.at);
             }
             if (step.finish && epoch == g_epoch.load() && p.explode(*p.cast, p.at, *scene, nullptr)) {
-                SoundEffects::Play(Core::SoundCue::NovaCold, p.at);
+                ModelEffects::Play(ModelEffects::kFrostBombBurst, p.at, static_cast<float>(p.field.radius) / ModelEffects::kModelRadius,
+                    Core::kFrostBombBurstSec);
+                SoundEffects::Play(Core::SoundCue::FrostBomb, p.at);
                 // infusions_have_infinite_pickup_range. 가득 찬 동안에는 폭발 지점에 남는다.
                 if (epoch == g_epoch.load() && scene == FieldScene::Current())
                     InfusionRuntime::LeaveRemnants(Core::InfusionKind::Cold, 1, p.at, scene->generation, true,

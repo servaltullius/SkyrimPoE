@@ -26,6 +26,7 @@
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <random>
 
@@ -1355,6 +1356,7 @@ namespace SkyrimPoE::Runtime
         if (out.startOar) {
             g_activeRightWeaponId = currentRightWeaponId;
             g_needVisualCleanup.store(false, std::memory_order_release);
+            SkillMotion::Cancel(player);  // 다른 스킬이 옮기던 몸을 되돌린 뒤에 돌린다
             SetOarGate(player, 1.0f);
             // 프로토타입 2 검증: 길게 누르기 직전 먼저 시작된 일반 공격을 즉시 끊어 OAR 이동(사이클론) 자세로 전환한다.
             {
@@ -1453,6 +1455,11 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_mutex);
         return g_machine.IsActive();
+    }
+
+    bool CycloneRuntime::HoldsBody() noexcept
+    {
+        return g_spinActive || g_spinRestorePending || g_needVisualCleanup.load(std::memory_order_acquire) || IsActive();
     }
 
     bool CycloneRuntime::IsYieldingToFrenzy() noexcept

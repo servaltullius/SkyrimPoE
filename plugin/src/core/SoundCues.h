@@ -20,7 +20,10 @@ namespace SkyrimPoE::Core
         AuraSilver, AuraBlue, AuraCold, AuraFire, AuraLightning, AuraGreen, AuraPlague, AuraGold, AuraElemental,
         MetaTrigger, IronNova, IronNovaStrong, ArcticShield, TimeOfNeed,
         CycloneWhoosh, CycloneWhooshSlow, CycloneLoop, CycloneFire, CycloneCold, CycloneLightning,
-        BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter, Count
+        BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter,
+        Eviscerate, EngageRiposte, SandBurst, SandLoop, ShockAwe, RendDash, BloodBurst, SmokeScreen,
+        Eclipse, WhirlingDaggers, LeapLaunch, LeapLand, Intimidate, BarrageReady, GasBurst, SnipeReady,
+        SnipeBurst, IceMarkBurst, FrostPulse, FrostBomb, CurseWeakness, CurseDespair, WindDance, GhostDance, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -45,6 +48,11 @@ namespace SkyrimPoE::Core
         { "cyclone_loop" }, { "cyclone_fire" }, { "cyclone_cold" }, { "cyclone_lightning" },
         { "banner_plant", 0.20 }, { "banner_loop" }, { "mark_cast", 0.10 }, { "mark_activate", 0.08 },
         { "offering_raise", 0.20 }, { "offering_break", 0.20 }, { "tailwind", 0.20 }, { "fragment_shot", 0.06 }, { "fragment_shatter", 0.08 },
+        { "eviscerate", 0.05 }, { "engage_riposte", 0.10 }, { "sand_burst", 0.20 }, { "sand_loop" }, { "shock_awe", 0.20 },
+        { "rend_dash", 0.08 }, { "blood_burst", 0.08 }, { "smoke_screen", 0.20 }, { "eclipse", 0.30 }, { "whirling_daggers", 0.10 },
+        { "leap_launch", 0.15 }, { "leap_land", 0.10 }, { "intimidate", 0.30 }, { "barrage_ready", 0.15 }, { "gas_burst", 0.08 },
+        { "snipe_ready", 0.15 }, { "snipe_burst", 0.08 }, { "ice_mark_burst", 0.08 }, { "frost_pulse", 0.08 }, { "frost_bomb", 0.08 },
+        { "curse_weakness", 0.15 }, { "curse_despair", 0.15 }, { "wind_dance", 0.15 }, { "ghost_dance", 0.20 },
     } };
 
     struct SoundPoint

@@ -25,6 +25,29 @@ namespace SkyrimPoE::Core
     inline constexpr float kTailwindSec = 1.2f;
     inline constexpr float kFragmentShotSec = 0.7f;
     inline constexpr float kFragmentShatterSec = 0.9f;
+    // 새 스킬(결정 575)
+    inline constexpr float kEviscerateSec = 0.85f;
+    inline constexpr float kEngageRiposteSec = 1.1f;
+    inline constexpr float kSandBurstSec = 1.3f;
+    inline constexpr float kShockAweSec = 0.9f;
+    inline constexpr float kRendDashSec = 1.1f;
+    inline constexpr float kHeraldBloodSec = 1.6f;
+    inline constexpr float kSmokeScreenSec = 1.9f;
+    inline constexpr float kEclipseOnSec = 2.0f;
+    inline constexpr float kDaggerDashSec = 0.7f;
+    inline constexpr float kLeapLaunchSec = 0.9f;
+    inline constexpr float kLeapLandSec = 2.4f;
+    inline constexpr float kIntimidateSec = 1.2f;
+    inline constexpr float kBarrageReadySec = 0.6f;
+    inline constexpr float kGasBurstSec = 1.5f;
+    inline constexpr float kSnipeReadySec = 0.6f;
+    inline constexpr float kSnipeBurstSec = 0.9f;
+    inline constexpr float kIceMarkBurstSec = 1.0f;
+    inline constexpr float kFrostPulseSec = 0.85f;
+    inline constexpr float kFrostBombBurstSec = 2.6f;
+    inline constexpr float kCurseHitSec = 0.9f;
+    inline constexpr float kWindDanceSec = 1.0f;
+    inline constexpr float kGhostDanceSec = 1.4f;
 
     // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
     // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.

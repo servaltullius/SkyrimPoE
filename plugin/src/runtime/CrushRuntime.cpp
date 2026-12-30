@@ -9,6 +9,7 @@
 #include "core/NativeBinding.h"
 #include "core/PowerSkills.h"
 #include "core/SkillSystem.h"
+#include "core/BuffShow.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/CycloneRuntime.h"
@@ -25,6 +26,7 @@
 #include "runtime/RallyRuntime.h"
 #include "runtime/SpiritRuntime.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <algorithm>
 #include <array>
@@ -116,7 +118,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             double due{}, start{};
             RE::ActorHandle target;
             Epoch visual{};
-            bool returning{}, repeat{}, directAim{}, directional{};
+            bool returning{}, repeat{}, directAim{}, directional{}, airborne{};
             unsigned step{}, echoes{};
             Crush::Wave wave;
         };
@@ -177,7 +179,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 state && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
                 !state->IsSwimming() && !state->IsBleedingOut() && !state->IsStaggered() &&
                 state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal && (shield || !player->IsBlocking()) &&
-                !player->IsOnMount() && !player->IsInMidair() && !player->IsInKillMove() &&
+                !player->IsOnMount() && (SkillMotion::Gliding() || !player->IsInMidair()) && !player->IsInKillMove() &&
                 !player->IsInRagdollState() && !player->IsStaggering() && !CycloneRuntime::IsActive();
         }
 
@@ -285,7 +287,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 prev = z;
             }
             Point landing{ to.x, to.y, prev + 2 };
-            if (!ProjectileRuntime::TotemGroundProblem(player, landing, 0, false).empty()) return {};
+            if (!ProjectileRuntime::CanLand(player, landing)) return {};
             for (float width : { -30.0f, 0.0f, 30.0f }) {
                 const auto shoulder = side * width;
                 for (float h : { 12.0f, 65.0f, height }) {
@@ -781,9 +783,12 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         {
             const auto radius = c.Radius();
             const bool fiery = c.data.kind == Kind::ForgeHammer;
+            const bool leap = c.data.kind == Kind::LeapSlam;
             if (fiery) Flame(center, radius);
+            else if (leap) ModelEffects::Play(ModelEffects::kLeapLand, center,
+                static_cast<float>(radius / ModelEffects::kModelRadius), Core::kLeapLandSec);
             else Dust(center, radius);
-            SoundEffects::Play(fiery ? Cue::CastFire : Cue::IronNovaStrong, center);
+            SoundEffects::Play(fiery ? Cue::CastFire : leap ? Cue::LeapLand : Cue::IronNovaStrong, center);
             bool notified = false;
             Area(s, c, center, radius, [&](Actor* actor) {
                 if (Strike(s, c, actor, center, Effect::Attack, 1) && !notified) {
@@ -792,6 +797,23 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 }
             });
             SignalSlam(s, center, radius, nullptr);
+        }
+
+        // The cost is paid when the skill starts. Walking off or an enemy stepping onto the spot
+        // shortens the leap. With no room left the player jumps and slams in place.
+        void TakeOff(Session& s, Job& job)
+        {
+            job.airborne = true;
+            auto* player = Player::GetSingleton();
+            if (!CanMove(player, false)) return;
+            const auto here = player->GetPosition();
+            std::optional<Point> at;
+            for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f })
+                if (at = Landing(player, here, here + (job.to - here) * share); at) break;
+            const auto to = at.value_or(here);
+            SkillMotion::Glide(to, job.due - s.now, Core::LeapPeak(here.GetDistance(to)));
+            ModelEffects::Play(ModelEffects::kLeapLaunch, here, player->GetScale(), Core::kLeapLaunchSec);
+            SoundEffects::Play(Cue::LeapLaunch, here);
         }
 
         bool Advance(Session& s, Job& job)
@@ -823,6 +845,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     }
                 }
             }
+            if (kind == Kind::LeapSlam && !job.repeat && !job.airborne && s.now >= job.start) TakeOff(s, job);
             if (s.now < job.due) return false;
             if (job.visual) ModelEffects::Drop(Owner::Crush, job.visual);
             if (kind == Kind::Sunder || kind == Kind::Earthshatter) return WaveStep(s, job);
@@ -836,13 +859,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             }
             if (!job.repeat && kind == Kind::LeapSlam) {
                 if (!CanMove(player, false)) return true;
-                // The cost is paid at takeoff. Walking off or an enemy stepping onto the spot
-                // shortens the leap. With no room left the slam lands where the player stands.
-                const auto here = player->GetPosition();
-                std::optional<Point> at;
-                for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f })
-                    if (at = Landing(player, here, here + (job.to - here) * share); at) break;
-                if (at) player->SetPosition(*at, true);
+                // The slam lands where the flight really ended.
+                SkillMotion::Arrive();
                 if (!Current(s, c)) return true;
                 job.to = player->GetPosition();
             }
@@ -1182,8 +1200,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         if (strikeReady && !SpiritRuntime::TakeAncestral(c->Skill(), generation))
             return "SkyrimPoE: 선대 강화 상태가 바뀌었습니다. 다시 조준하세요.";
         const double duration = period / (job.returning ? c->data.recallSpeed : 1);
-        job.start = s->now + duration * 0.38;
-        job.due = s->now + duration * 0.65;
+        job.start = s->now + duration * (kind == Kind::LeapSlam ? Core::kLeapTakeoff : 0.38);
+        job.due = s->now + duration * Core::kLeapImpact;
         if (kind == Kind::ForgeHammer) {
             job.due = job.start + std::max(0.045, distance / (c->data.hammerSpeed * kScale));
             if (job.returning) {
@@ -1195,10 +1213,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             s->flying = c->Gem();
             job.visual = ++s->serial;
         }
-        if (kind == Kind::LeapSlam) {
-            Dust(job.from, 80);
-            SoundEffects::Play(Cue::CycloneWhoosh, job.from);
-        }
+        if (kind == Kind::LeapSlam) SkillMotion::Play(Core::SkillMotion::Leap, duration);
         if (kind == Kind::ArmourBreaker && c->hands.Dual()) {
             c->left = s->left;
             s->left = !s->left;

@@ -12,6 +12,7 @@
 #include "core/PowerSkills.h"
 #include "core/RulesPack.h"
 #include "core/SwordActions.h"
+#include "core/BuffShow.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/BloodLossRuntime.h"
@@ -27,6 +28,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SoundEffects.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <algorithm>
 #include <array>
@@ -541,8 +543,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         {
             const bool herald = plan.data.kind == Action::Herald;
             const auto radius = plan.Radius(herald ? plan.data.radius : plan.data.burstRadius);
-            ModelEffects::Play(ModelEffects::kOfferingBreak, center, radius / ModelEffects::kModelRadius, 0.55f);
-            SoundEffects::Play(Core::SoundCue::OfferingBreak, center);
+            ModelEffects::Play(ModelEffects::kHeraldBlood, center, radius / ModelEffects::kModelRadius, Core::kHeraldBloodSec);
+            SoundEffects::Play(Core::SoundCue::BloodBurst, center);
             struct Scope
             {
                 bool previous{ g_heraldHit };
@@ -681,8 +683,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto direction = path / length;
             const auto center = from + path * 0.5f;
             const auto generation = plan.scene.generation;
-            ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, center + kChest, length / 200, 0.32f, direction);
-            SoundEffects::Play(Core::SoundCue::CycloneWhoosh, to);
+            ModelEffects::Play(ModelEffects::kRendDash, center + kChest, length / 200, Core::kRendDashSec, direction);
+            SoundEffects::Play(Core::SoundCue::RendDash, to);
             for (const auto& target : plan.scene.Collect(center, length * 0.5f + radius)) {
                 if (!Valid(plan)) return;
                 auto* actor = target.get();
@@ -1153,8 +1155,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_state.shock.plan = plan;
             g_state.shock.effect.Activate(data, 0);
             g_state.bolts = {};
-            ModelEffects::Play(ModelEffects::kSnapLightning, at + kChest, 1, 0.4f);
-            SoundEffects::Play(Core::SoundCue::CastLightning, at);
+            SkillMotion::Play(Core::SkillMotion::Raise, 1.0);
+            ModelEffects::PlayOnPlayer(ModelEffects::kShockAwe, ModelEffects::ChestHeight(*player), player->GetScale(), Core::kShockAweSec);
+            SoundEffects::Play(Core::SoundCue::ShockAwe, at);
             return {};
         }
         if (kind == Action::Winds || kind == Action::Echo) {
@@ -1178,22 +1181,27 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (path.empty()) return "SkyrimPoE: 검을 솟구치게 할 지면이 없습니다.";
         }
         if (kind == Action::Dash) {
-            auto travel = static_cast<float>(data.range) * kScale;
+            const auto full = static_cast<float>(data.range) * kScale;
+            auto travel = full;
             Point aim{};
-            if (ProjectileRuntime::FindTotemGround(origin, dir, travel, aim)) {
+            if (ProjectileRuntime::FindTotemGround(origin, dir, full, aim)) {
                 const float projected = (aim - at).Dot(direction);
-                if (projected > 0) travel = std::clamp(projected, ProjectileGeometry::kShortestDash, travel);
+                if (projected > 0) travel = std::clamp(projected, ProjectileGeometry::kShortestDash, full);
             }
-            // 끝자리에 적이 서 있거나 벽이 있으면 그 앞까지만 질주한다.
-            for (const float share : { 1.0f, 0.66f, 0.33f })
-                if (destination = Route(at, direction, std::max(ProjectileGeometry::kShortestDash, travel * share)); destination) break;
+            // 겨눈 자리에 적이 서 있거나 벽이 있으면 그 앞의 빈 자리로, 그것도 없으면 적을 베며 지나 끝까지 간다.
+            destination = Reach(at, direction, travel);
+            if (!destination && travel < full) destination = Reach(at, direction, full);
             if (!destination) return "SkyrimPoE: 질주 경로나 착지할 지면이 안전하지 않습니다.";
         } else if (kind == Action::Bloodied) {
             // Preserve the stationary strike if a short lunge is obstructed.
             destination = Route(at, direction, static_cast<float>(data.range) * kScale);
         }
         if (!Valid(plan) || (Melee(kind) && !MayMove(true))) return "SkyrimPoE: 검 스킬이 취소되었습니다.";
-        if (destination) {
+        if (kind == Action::Dash) {
+            constexpr double kDashSeconds = 0.16;
+            SkillMotion::Glide(*destination, kDashSeconds, 0.0f, true);
+            SkillMotion::Play(Core::SkillMotion::Rend, std::clamp(UseSeconds(plan), 0.35, 0.8));
+        } else if (destination) {
             player->SetPosition(*destination, true);
             if (player->GetPosition().GetDistance(*destination) > 16 || !Valid(plan))
                 return "SkyrimPoE: 검 스킬의 이동이 취소되었습니다.";

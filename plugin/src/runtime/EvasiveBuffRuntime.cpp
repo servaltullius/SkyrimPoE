@@ -92,9 +92,8 @@ namespace SkyrimPoE::Runtime
             const auto radius = static_cast<float>(gale.radiusPoe * stats.areaMult * Core::kPoe2ToSkyrimDistanceScale);
             if (!(radius > 0.0f && multiplier > 0.0) || !std::isfinite(radius) || !std::isfinite(multiplier)) return;
             const auto origin = player.GetPosition();
-            ModelEffects::Play(ModelEffects::kCycloneWindEnd, origin, radius / ModelEffects::kModelRadius, Core::kCycloneFadeSec);
-            ModelEffects::PlayOnPlayer(ModelEffects::kTailwind, 0.0f, player.GetScale(), Core::kTailwindSec);
-            SoundEffects::Play(Core::SoundCue::CycloneWhoosh, origin);
+            ModelEffects::Play(ModelEffects::kWindDance, origin, radius / ModelEffects::kModelRadius, Core::kWindDanceSec);
+            SoundEffects::Play(Core::SoundCue::WindDance, origin);
             const auto extra = WarcryRuntime::TakeAttack(false, scene.generation);
             for (const auto& target : scene.Collect(origin, radius)) {
                 if (scene != FieldScene::Current()) break;
@@ -188,8 +187,8 @@ namespace SkyrimPoE::Runtime
             pool.Recover(points * pool.Snapshot().max / snap.poeMaxEnergyShield);
         }
         if (actions.shroud) {
-            ModelEffects::PlayOnPlayer(ModelEffects::kRenewal, 0.0f, player.GetScale(), Core::kRenewalSec);
-            SoundEffects::Play(Core::SoundCue::AuraBlue, player.GetPosition());
+            ModelEffects::PlayOnPlayer(ModelEffects::kGhostDance, 0.0f, player.GetScale(), Core::kGhostDanceSec);
+            SoundEffects::Play(Core::SoundCue::GhostDance, player.GetPosition());
         }
         if (wind && actions.gale.attackMultiplier > 0.0) ReleaseGale(player, snap, pack, config, *scene, actions.gale);
     }

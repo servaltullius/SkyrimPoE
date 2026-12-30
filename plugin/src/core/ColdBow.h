@@ -36,6 +36,7 @@ namespace SkyrimPoE::Core
         void Remove(std::uint32_t actor);
         [[nodiscard]] bool ConsumeCrit(std::uint32_t actor);
         [[nodiscard]] FreezeMarkHit BeforeFreeze(std::uint32_t actor) const noexcept;
+        [[nodiscard]] bool Freezing(std::uint32_t actor) const noexcept { return BeforeFreeze(actor).serial != 0; }
         [[nodiscard]] bool ConsumeFreeze(std::uint32_t actor, FreezeMarkHit hit);
         [[nodiscard]] double ColdRemaining() const noexcept { return buff_.seconds; }
         [[nodiscard]] double ColdGainPct() const noexcept { return buff_.gainColdPct; }

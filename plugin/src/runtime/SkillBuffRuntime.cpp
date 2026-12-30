@@ -89,6 +89,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             RE::FormID actor = 0;
             RE::NiPoint3 at;
             float scale = 1.0f;
+            bool freezing = false;
         };
 
         struct State
@@ -395,7 +396,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 auto* target = RE::TESForm::LookupByID<RE::Actor>(mark.actor);
                 if (!target || !target->Is3DLoaded()) continue;
                 const auto sigil = SigilOver(target);
-                ModelEffects::Hold(Owner::Mark, mark.actor, ModelEffects::kMarkSigil, sigil.at, sigil.scale * Core::MarkScale(mark.elapsed, mark.remaining));
+                ModelEffects::Hold(Owner::Mark, mark.actor,
+                    state.marks.Freezing(mark.actor) ? ModelEffects::kIceMark : ModelEffects::kMarkSigil, sigil.at, sigil.scale * Core::MarkScale(mark.elapsed, mark.remaining));
             }
             if (state.offering.remaining > 0.0) {
                 const float buried = Core::OfferingBuried(state.offering.elapsed) * state.offering.size;
@@ -557,7 +559,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         }
         for (const auto& mark : shown.spentMarks) {
             ModelEffects::Drop(ModelEffects::Owner::Mark, mark.actor);
-            ModelEffects::Play(ModelEffects::kMarkBurst, InFrontOfBody(mark.at, mark.scale), mark.scale, Core::kMarkBurstSec);
+            ModelEffects::Play(mark.freezing ? ModelEffects::kIceMarkBurst : ModelEffects::kMarkBurst, InFrontOfBody(mark.at, mark.scale),
+                mark.scale, mark.freezing ? Core::kIceMarkBurstSec : Core::kMarkBurstSec);
         }
         Draw(shown);
     }
@@ -577,9 +580,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             std::scoped_lock lock(g_mutex);
             if (generation != CombatHooks::CombatGeneration() || !g_state.marks.ConsumeFreeze(id, hit)) return;
-            g_state.spentMarks.push_back({id, chest, scale});
+            g_state.spentMarks.push_back({ id, chest, scale, true });
         }
-        SoundEffects::Play(SoundEffects::SoundCue::MarkActivate, chest);
+        SoundEffects::Play(SoundEffects::SoundCue::IceMarkBurst, chest);
     }
 
     void OnHit(const PassiveRuntime::HitReport& hit)

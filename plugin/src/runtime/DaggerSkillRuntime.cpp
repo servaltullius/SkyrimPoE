@@ -9,6 +9,7 @@
 #include "core/Impale.h"
 #include "core/SkillSystem.h"
 #include "core/TotemCommands.h"
+#include "core/BuffShow.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -27,6 +28,7 @@
 #include "runtime/SoundEffects.h"
 #include "runtime/SpiritRuntime.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <algorithm>
 #include <array>
@@ -298,7 +300,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 state && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
                 !state->IsSwimming() && !state->IsBleedingOut() && !state->IsStaggered() &&
                 state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal &&
-                !player->IsInKillMove() && !player->IsBlocking() && !player->IsOnMount() && !player->IsInMidair() &&
+                !player->IsInKillMove() && !player->IsBlocking() && !player->IsOnMount() &&
+                (SkillMotion::Gliding() || !player->IsInMidair()) &&
                 !player->IsInRagdollState() && !player->IsStaggering() && (cancel || !CycloneRuntime::IsActive());
         }
 
@@ -325,7 +328,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 last = z;
             }
             const Point end{ dest.x, dest.y, last + 2 };
-            if (!ProjectileRuntime::TotemGroundProblem(player, end, 0, false).empty()) return {};
+            if (!ProjectileRuntime::CanLand(player, end)) return {};
             for (const float w : { -30.0f, 0.0f, 30.0f }) {
                 const Point side{ -dir.y * w, dir.x * w, 0 };
                 for (const float h : { 12.0f, 65.0f, height }) {
@@ -811,8 +814,9 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 Hold(0x200000000ULL + shade.serial, Fx::kMarkSigil, at + Point{ 0, 0, 114 }, 0.7f);
             }
             const bool hidden = scene.hidden.load();
-            if (hidden) Hold(0x300000000ULL, Fx::kCycloneWind, player->GetPosition(), 0.5f);
-            else scene.detection.clear();
+            if (hidden) Hold(0x300000000ULL, Fx::kSmokeCloak, player->GetPosition(), player->GetScale());
+            if (scene.eclipse.load()) Hold(0x700000000ULL, Fx::kEclipseSun, player->GetPosition(), player->GetScale());
+            if (!hidden) scene.detection.clear();
             if (!hidden && !alive) return;
             const bool sprint = hidden && player->AsActorState() && player->AsActorState()->IsSprinting();
             scene.scanIn -= dt;
@@ -869,8 +873,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             const auto at = action.from;
             const auto inner = cast.Radius(cast.data.radius);
             const auto outer = cast.Radius(cast.data.secondaryRadius);
-            Fx::Play(Fx::kCycloneWindEnd, at, inner / Fx::kModelRadius, 0.5f);
-            SoundEffects::Play(Core::SoundCue::Tailwind, at);
+            Fx::Play(Fx::kSmokeScreen, at, inner / Fx::kModelRadius, Core::kSmokeScreenSec);
+            SoundEffects::Play(Core::SoundCue::SmokeScreen, at);
             for (const auto& actor : SkillExecution::CollectHostileTargets(player, at, std::max(outer, 14 * kMetre))) {
                 auto* target = actor.get();
                 if (!Enemy(scene, player, target)) continue;
@@ -1004,11 +1008,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 const double progress = whirl ? std::min(1.0, action.time / cast.period) : 1.0;
                 const auto due = std::min(action.count, static_cast<unsigned>(std::ceil(progress * action.count)));
                 if (action.next == 0) {
-                    const auto from = player->GetPosition();
-                    Fx::Play(whirl ? Fx::kCycloneSteel.lowTurning : Fx::kFragmentShot, G::ActorAimCenter(player), 1.0f,
-                        whirl ? static_cast<float>(cast.period) : 0.3f, action.aim);
-                    SoundEffects::Play(whirl ? Core::SoundCue::CycloneWhoosh : Core::SoundCue::FragmentShot, from);
+                    if (!whirl) Fx::Play(Fx::kFragmentShot, G::ActorAimCenter(player), 1.0f, 0.3f, action.aim);
+                    SoundEffects::Play(whirl ? Core::SoundCue::WhirlingDaggers : Core::SoundCue::FragmentShot, player->GetPosition());
                 }
+                if (whirl) Hold(0x600000000ULL, Fx::kWhirlingDaggers, G::ActorAimCenter(player), player->GetScale());
                 while (action.next < due && Current(scene, player)) {
                     if (action.segments) {
                         const auto segment = ((action.next + 1) * action.segments + action.count / 2) / action.count;
@@ -1026,7 +1029,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                                 const auto landing = Route(player, here, line / length, advance);
                                 if (!landing || std::abs(landing->z - action.from.z) > 42) action.segments = 0;
                                 else {
-                                    player->SetPosition(*landing, true);
+                                    SkillMotion::Glide(*landing, cast.period / action.segments);
                                     action.completed = segment;
                                 }
                             }
@@ -1298,8 +1301,9 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 }
                 scene.hidden.store(false);
                 Interrupt(scene);
-                Fx::Play(Fx::kMarkBurst, player->GetPosition(), 1.8f, 0.7f);
-                SoundEffects::Play(Core::SoundCue::MarkCast, player->GetPosition());
+                SkillMotion::Play(Core::SkillMotion::Raise, 1.0);
+                Fx::PlayOnPlayer(Fx::kEclipseOn, 0.0f, player->GetScale(), Core::kEclipseOnSec);
+                SoundEffects::Play(Core::SoundCue::Eclipse, player->GetPosition());
                 return {};
             }
             const auto from = player->GetPosition();
@@ -1332,8 +1336,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             std::optional<Point> end;
             if (shroud || whirl) {
                 if (std::hypot(direction.x, direction.y) < 0.01f) return "SkyrimPoE: 이동할 방향을 바라보세요.";
+                // Surrounded or cornered, both still work where the player stands.
                 end = Travel(player, flat, static_cast<float>(cast.data.range) * kScale);
-                if (!end && shroud) return "SkyrimPoE: 연막으로 이동할 안전한 바닥이 없습니다.";
             } else if (knives && !ambush && std::hypot(direction.x, direction.y) > 0.01f) {
                 end = Travel(player, flat * -1.0f, 1.8f * kMetre);
             } else if (melee) {
@@ -1387,10 +1391,18 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     action.end = *end;
                     action.segments = D::DashSegments(std::hypot(end->x - from.x, end->y - from.y), action.count, kMinimumDash);
                 } else {
-                    player->SetPosition(*end, true);
-                    Fx::Play(Fx::kTailwind, from, 0.8f, 0.4f, flat);
+                    const auto way = G::NormalizeVec({ end->x - from.x, end->y - from.y, 0 });
+                    Fx::Play(Fx::kDaggerDash, G::ActorAimCenter(player), player->GetScale(), Core::kDaggerDashSec, way);
+                    constexpr double kSlide = 0.18;
+                    if (melee) {
+                        // The combo measures its reach from where the player already stands.
+                        player->SetPosition(*end, true);
+                        SkillMotion::Trail(from, 0.12);
+                    } else SkillMotion::Glide(*end, kSlide, shroud ? 0.0f : 16.0f, true);
                 }
             }
+            if (whirl) SkillMotion::Whirl(cast.period, std::max(1, static_cast<int>(std::lround(cast.period / 0.36))));
+            else if (shroud) SkillMotion::Play(Core::SkillMotion::Throw, 0.7);
             // Shroud is a cancel. It never locks out the attack that should break stealth.
             scene.busy = shroud ? 0.0 : cast.period * (kind == Kind::Assault ? action.count : 1);
             action.cast = std::move(cast);
