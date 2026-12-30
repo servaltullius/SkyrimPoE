@@ -62,7 +62,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
         using Hand = Core::AttackHand;
         constexpr float kScale = static_cast<float>(Core::kPoe2ToSkyrimDistanceScale);
         constexpr float kMetre = kScale * 10;
-        constexpr float kMinimumDash = Core::kTotemRadius + 24.0f;
+        constexpr float kMinimumDash = ProjectileGeometry::kShortestDash;
         constexpr float kRad = std::numbers::pi_v<float> / 180;
         constexpr Epoch kArt = 0xDA66000000000000ULL;
         constexpr std::size_t kMaxFlights = 384;
@@ -302,7 +302,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 !player->IsInRagdollState() && !player->IsStaggering() && (cancel || !CycloneRuntime::IsActive());
         }
 
-        // Reject unloaded grid edges, wide steps, ledges and gaps. The player may be
+        // Reject unloaded grid edges (loaded neighbours are fine), wide steps, ledges and gaps. The player may be
         // taller and wider than the centre-line aimed from the camera.
         std::optional<Point> Route(Player* player, Point from, Point dir, float length)
         {
@@ -313,7 +313,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             const Point dest = from + dir * length;
             if (cell->IsExteriorCell()) {
                 auto* tes = RE::TES::GetSingleton();
-                if (!tes || tes->GetCell(dest) != cell) return {};
+                const auto* next = tes ? tes->GetCell(dest) : nullptr;
+                if (!next || !next->IsAttached()) return {};
             }
             float last = from.z;
             const auto samples = static_cast<unsigned>(std::ceil(length / 32.0f));
@@ -1012,18 +1013,22 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     if (action.segments) {
                         const auto segment = ((action.next + 1) * action.segments + action.count / 2) / action.count;
                         if (segment > action.completed) {
-                            const auto stride = (action.end - action.from) / static_cast<float>(action.segments);
-                            const auto previous = action.from + stride * static_cast<float>(action.completed);
-                            const auto next = action.from + stride * static_cast<float>(segment);
+                            // Movement input stays live during the dash. Keep any sidestep and
+                            // add only what is still missing along the dash line.
                             const auto here = player->GetPosition();
-                            auto delta = next - here;
-                            delta.z = 0;
-                            const auto landing = here.GetDistance(previous) <= 35 ?
-                                Route(player, here, G::NormalizeVec(delta), delta.Length()) : std::nullopt;
-                            if (!landing || std::abs(landing->z - action.from.z) > 42) action.segments = 0;
-                            else {
-                                player->SetPosition(*landing, true);
-                                action.completed = segment;
+                            Point line = action.end - action.from;
+                            line.z = 0;
+                            const auto length = line.Length();
+                            const auto along = (here - action.from).Dot(line) / length;
+                            const auto advance = static_cast<float>(D::DashAdvance(length, action.segments, segment, along));
+                            if (advance <= 0) action.completed = segment;
+                            else if (advance >= kMinimumDash) {
+                                const auto landing = Route(player, here, line / length, advance);
+                                if (!landing || std::abs(landing->z - action.from.z) > 42) action.segments = 0;
+                                else {
+                                    player->SetPosition(*landing, true);
+                                    action.completed = segment;
+                                }
                             }
                         }
                     }
@@ -1177,6 +1182,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 return;
             }
             if (cloud.channel && !CanAct(player, false)) cloud.channel = false;
+            // A cry empowers the uses it was spent on. Leftover blades keep none.
+            if (!cloud.channel) cast.bonus = {};
             // Stopping the channel returns the equipped blade. Extracted blades last until their durability is used up.
             cloud.next -= dt;
             if (cloud.channel && cloud.next <= 0) {
@@ -1186,7 +1193,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     if (const auto why = PayPeriod(player, cast, true); !why.empty()) {
                         RE::SendHUDMessage::ShowHUDMessage(why.c_str());
                         cloud.channel = false;
-                    }
+                        cast.bonus = {};
+                    } else cast.bonus = WarcryRuntime::TakeAttack(false, scene.generation);
                 }
                 if (cloud.channel) {
                     cloud.prepaid = false;
@@ -1250,10 +1258,11 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             scene.view = view;
         }
 
+        // The attack time already spent stays spent. Otherwise alternating with a weapon
+        // swing or another skill would remove the attack speed limit.
         void Interrupt(Scene& scene)
         {
             scene.action.reset();
-            scene.busy = 0;
             if (scene.cloud) scene.cloud->channel = false;
             scene.interrupt.store(false);
         }
@@ -1339,9 +1348,9 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 auto delta = target->GetPosition() - from;
                 delta.z = 0;
                 if (ambush && delta.Length() > 165) {
-                    if (target->GetParentCell() == player->GetParentCell())
-                        end = Route(player, from, G::NormalizeVec(delta), delta.Length() - 96);
-                    if (!end) return "SkyrimPoE: 매복할 곳까지 안전한 경로가 없습니다.";
+                    const auto travel = G::ApproachDistance(from, target.get(), delta.Length());
+                    if (travel >= kMinimumDash) end = Route(player, from, G::NormalizeVec(delta), travel);
+                    if (!end && travel >= kMinimumDash) return "SkyrimPoE: 매복할 곳까지 안전한 경로가 없습니다.";
                 }
             }
             if (!Valid(scene, player, cast)) return "SkyrimPoE: 단검 또는 젬이 바뀌었습니다.";

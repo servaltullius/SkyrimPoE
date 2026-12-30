@@ -425,6 +425,12 @@ namespace SkyrimPoE::Core::DaggerSkills
         return static_cast<unsigned>(std::clamp(std::floor(length / (minimum + 36)), 1.0, std::min(10.0, double(shots))));
     }
 
+    double DashAdvance(double length, unsigned segments, unsigned segment, double along) noexcept
+    {
+        if (!segments || !Positive(length) || !std::isfinite(along)) return 0.0;
+        return std::clamp(length * std::min(segment, segments) / segments - along, 0.0, length);
+    }
+
     unsigned Contacts(double oldAngle, double newAngle, double angle) noexcept
     {
         if (!(newAngle > oldAngle) || !std::isfinite(newAngle) || !std::isfinite(oldAngle) || !std::isfinite(angle)) return 0;

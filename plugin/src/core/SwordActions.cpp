@@ -48,6 +48,7 @@ namespace SkyrimPoE::Core::SwordSkills
         a.radius = radiusOf(main);
         a.duration = stat("base_skill_effect_duration") * durationMult / 1000;
         a.cooldown = row->cooldown;
+        a.addedTime = stat("additional_weapon_base_attack_time_ms") / 1000;
         switch (a.kind) {
         case Action::Dash:
             a.range = stat("base_melee_dash_range");
@@ -161,6 +162,12 @@ namespace SkyrimPoE::Core::SwordSkills
         default: return {};
         }
         return a;
+    }
+
+    double ActionData::UseSeconds(double weaponRate, double speed) const noexcept
+    {
+        const double base = 1.0 / (PositiveValues(weaponRate) ? weaponRate : 1.0) + addedTime;
+        return std::clamp(base / (PositiveValues(speed) ? speed : 1.0), 0.08, 5.0);
     }
 
     double CullThreshold(MonsterRarity rarity, bool unique) noexcept

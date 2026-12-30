@@ -115,7 +115,6 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             Point from{}, to{};
             double due{}, start{};
             RE::ActorHandle target;
-            ID cell{};
             Epoch visual{};
             bool returning{}, repeat{}, directAim{}, directional{};
             unsigned step{}, echoes{};
@@ -836,12 +835,16 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 return true;
             }
             if (!job.repeat && kind == Kind::LeapSlam) {
-                if (player->GetParentCell()->GetFormID() != job.cell || !CanMove(player, false) ||
-                    player->GetPosition().GetDistance(job.from) > 60) return true;
-                const auto at = Landing(player, player->GetPosition(), job.to);
-                if (!at || at->GetDistance(job.to) > 12) return true;
-                player->SetPosition(*at, true);
-                if (!Current(s, c) || player->GetPosition().GetDistance(*at) > 36) return true;
+                if (!CanMove(player, false)) return true;
+                // The cost is paid at takeoff. Walking off or an enemy stepping onto the spot
+                // shortens the leap. With no room left the slam lands where the player stands.
+                const auto here = player->GetPosition();
+                std::optional<Point> at;
+                for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f })
+                    if (at = Landing(player, here, here + (job.to - here) * share); at) break;
+                if (at) player->SetPosition(*at, true);
+                if (!Current(s, c)) return true;
+                job.to = player->GetPosition();
             }
             if (!job.repeat && kind == Kind::ForgeHammer) {
                 s.flying = 0;
@@ -1019,8 +1022,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     at = enemy->GetPosition();
                     if (kind == Kind::LeapSlam) {
                         const Point delta{ at.x - job.from.x, at.y - job.from.y, 0 };
-                        if (delta.Length() < 164) return "SkyrimPoE: 착지할 공간이 부족합니다.";
-                        at -= delta * (96.0f / delta.Length());
+                        const auto length = delta.Length();
+                        const auto travel = ProjectileGeometry::ApproachDistance(job.from, enemy.get(), length);
+                        if (travel < ProjectileGeometry::kShortestDash) return "SkyrimPoE: 착지할 공간이 부족합니다.";
+                        at -= delta * ((length - travel) / length);
                     }
                 } else if (!ProjectileRuntime::FindTotemGround(origin, direction, range, at)) {
                     at = job.from + dir * range;
@@ -1029,7 +1034,6 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     const auto to = Landing(player, job.from, at);
                     if (!to) return "SkyrimPoE: 안전하게 도약할 평탄하고 트인 지면을 조준하세요.";
                     job.to = *to;
-                    job.cell = player->GetParentCell()->GetFormID();
                 } else {
                     const auto to = Ground(player, job.from, at);
                     if (!to || job.from.GetDistance(*to) > range + 1)

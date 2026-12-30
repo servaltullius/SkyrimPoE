@@ -1236,7 +1236,11 @@ namespace SkyrimPoE::Runtime
                         if (link.splashRadius > 0)
                             NativeAttackRuntime::QueueSplash(target, link, weaponScale.Split(attackDamage), bowCritical, maceWeapon,
                                 hit->flags.any(RE::HitData::Flag::kLeftHand), current, generation);
-                        NativeAttackRuntime::NoteWeaponHit(target, attackDamage, heraldLifeBefore,
+                        // 전령의 기반은 물리 보조 배율까지 곱한 엔진 피해다(결정 396). 위에서 미뤄 둔 배율을 여기서 넣는다.
+                        auto heraldScale = weaponScale;
+                        heraldScale.byType[static_cast<std::size_t>(Core::DamageType::Physical)] *= link.physicalDamageMult;
+                        const double heraldDamage = weaponScale.Damage() > 0.0 ? attackDamage * heraldScale.Damage() / weaponScale.Damage() : attackDamage;
+                        NativeAttackRuntime::NoteWeaponHit(target, heraldDamage, heraldLifeBefore,
                             monRes.remainingHealthDamage * SkillExecution::GetDifficultyMultiplier(false),
                             bow ? bow->shot->weaponId : nativeShot ? nativeShot->weaponId : !isCycloneHit && hitWeapon ? hitWeapon->GetFormID() : 0, skillElements,
                             bow || (hitWeapon && hitWeapon->IsBow()) ? sourceHandle : 0, bowEpoch,

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/ReachGeometry.h"
+#include "core/TotemCommands.h"
 
 #include <algorithm>
 #include <array>
@@ -60,6 +61,15 @@ namespace SkyrimPoE::Runtime::ProjectileGeometry
         const auto lo = actor->GetBoundMin() * scale;
         const auto hi = actor->GetBoundMax() * scale;
         return std::hypot(x - std::max(lo.x, std::min(x, hi.x)), y - std::max(lo.y, std::min(y, hi.y)));
+    }
+
+    // 착지 검사는 제 몸에서 이만큼 떨어진 자리부터 받는다. 더 짧은 이동은 하지 않는다.
+    inline constexpr float kShortestDash = Core::kTotemRadius + 24.0f;
+
+    // 적의 앞에 설 때까지 갈 거리. 96은 보통 몸의 기준이다. 몸이 크면 착지 검사가 액터와 벌려 두게 하는 간격만큼 덜 간다.
+    inline float ApproachDistance(const RE::NiPoint3& from, RE::Actor* target, float distance) noexcept
+    {
+        return std::min(distance - 96.0f, DistanceToBody(from, target) - (Core::kTotemRadius + 8.0f));
     }
 
     // 액터의 몸을 세운 원기둥. 팔을 벌린 폭까지 재는 경계 상자는 반폭을 60으로 묶어 옆을 지나간 것을 맞은 것으로 치지 않는다.

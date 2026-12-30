@@ -334,6 +334,12 @@ POE_TEST("Knife volleys preserve 360 degree and tight fan angles, terrain fails 
     }
     POE_CHECK(D::DashSegments(67, 20, 68) == 0);
     POE_CHECK(D::DashSegments(600, 1, 68) == 1);
+    // 이동 키로 앞서 간 만큼은 덜 옮기고, 이미 지난 구간은 옮기지 않는다.
+    POE_CHECK_NEAR(D::DashAdvance(600, 5, 1, 0), 120, 1e-9);
+    POE_CHECK_NEAR(D::DashAdvance(600, 5, 2, 200), 40, 1e-9);
+    POE_CHECK(D::DashAdvance(600, 5, 2, 250) == 0);
+    POE_CHECK_NEAR(D::DashAdvance(600, 5, 5, -900), 600, 1e-9);
+    POE_CHECK(D::DashAdvance(600, 0, 1, 0) == 0 && D::DashAdvance(600, 5, 1, std::numeric_limits<double>::quiet_NaN()) == 0);
     POE_CHECK(D::Walkable(40, 0, 28));
     POE_CHECK(!D::Walkable(41, 0, 39));
     POE_CHECK(!D::Walkable(20, 0, 7));

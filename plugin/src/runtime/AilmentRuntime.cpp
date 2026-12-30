@@ -15,6 +15,7 @@
 #include "runtime/FieldSpellRuntime.h"
 #include "runtime/BowExpansionRuntime.h"
 #include "runtime/FieldScene.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/HitReaction.h"
 #include "runtime/InfusionRuntime.h"
 #include "runtime/MetaRuntime.h"
@@ -829,6 +830,7 @@ namespace SkyrimPoE::Runtime
                 const double skDmg = Core::ConvertOffenseHit(dot.minionPoisonPoe, exileLevel, *g_dataPack, *g_config);
                 const bool bypassesEs = !snap || !snap->poe2Passives || Core::ActiveRuleValues().energyShield.poisonBypasses;
                 // Same proxy attribution as the swarm's direct hit. No player kill or chaos-link proc.
+                const RetinueRuntime::CompanionDamage scope;
                 (void)SkillExecution::DealDirectSkillDamage(actor, skDmg, Core::DamageType::Chaos, false, bypassesEs, true,
                     std::nullopt, nullptr, nullptr, nullptr, false, nullptr, SkillExecution::Origin::Totem,
                     dot.holyMinionPoison / dot.minionPoisonPoe);

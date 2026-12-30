@@ -160,6 +160,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Sword::BoltPool bolts;
             bool blood{}, sand{};
             double stanceGrace{}, highlight{};
+            double recovery{};  // 앞선 검 공격이 끝날 때까지 남은 시간
             std::optional<Plan> stance;
             std::unordered_map<ID, Blades> blades;
             std::vector<Loss> losses;
@@ -359,6 +360,25 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         bool Melee(Action action)
         {
             return action == Action::Dash || action == Action::Bloodied || action == Action::Gladiator || action == Action::Earthrend;
+        }
+
+        bool Attacks(Action action) { return Melee(action) || action == Action::Conduit; }
+
+        // 보조 젬의 공격 속도는 Hit가 피해로 바꿔 곱한다. 시간에서도 줄이면 두 번 받으므로 뺀다.
+        double UseSeconds(const Plan& plan)
+        {
+            const auto gear = EquipmentSync::GetCurrentGearSnapshot();
+            const auto local = [&](std::size_t hand) {
+                return std::max(0.1, 1.0 + gear[hand].stats.localIncAttackSpeedPct / 100.0);
+            };
+            double rate = gear[0].baseWeaponAttackRate, own = local(0);
+            if (plan.paired) {
+                rate = (rate + gear[1].baseWeaponAttackRate) / 2;
+                own = (own + local(1)) / 2;
+            }
+            const auto& skill = plan.Skill();
+            const double supports = skill.swordSpeedMult * std::max(0.1, 1.0 + skill.supportDamage.attackSpeedIncPct / 100.0);
+            return plan.data.UseSeconds(rate, skill.attackSpeedMult / (own * supports));
         }
 
         Impact Hit(const Plan& plan, Actor* target, Part part, double multiplier, double loss = 0, bool offHand = false,
@@ -1104,6 +1124,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             !PassiveRuntime::ReadTotemResources(CombatHooks::CombatGeneration()).frenzy)
             return "SkyrimPoE: 격분 충전이 필요합니다.";
         if (Melee(kind) && !MayMove(true)) return "SkyrimPoE: 지상에서 검을 꺼내고 사용하세요.";
+        if (Attacks(kind) && g_state.recovery > 0) return "SkyrimPoE: 진행 중인 검 공격이 끝나면 다시 사용하세요.";
         return {};
     }
 
@@ -1161,9 +1182,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Point aim{};
             if (ProjectileRuntime::FindTotemGround(origin, dir, travel, aim)) {
                 const float projected = (aim - at).Dot(direction);
-                if (projected > 0) travel = std::min(travel, projected);
+                if (projected > 0) travel = std::clamp(projected, ProjectileGeometry::kShortestDash, travel);
             }
-            destination = Route(at, direction, travel);
+            // 끝자리에 적이 서 있거나 벽이 있으면 그 앞까지만 질주한다.
+            for (const float share : { 1.0f, 0.66f, 0.33f })
+                if (destination = Route(at, direction, std::max(ProjectileGeometry::kShortestDash, travel * share)); destination) break;
             if (!destination) return "SkyrimPoE: 질주 경로나 착지할 지면이 안전하지 않습니다.";
         } else if (kind == Action::Bloodied) {
             // Preserve the stationary strike if a short lunge is obstructed.
@@ -1179,6 +1202,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         if (kind != Action::Dash) g_state.stance.reset();
         plan.warcry = WarcryRuntime::TakeAttack(Melee(kind), generation);
         plan.action = ++g_action;
+        g_state.recovery = UseSeconds(plan);
         if (kind == Action::Dash) {
             Dash(plan, at, *destination);
         } else if (kind == Action::Bloodied || kind == Action::Gladiator) {
@@ -1218,6 +1242,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         }
         auto& s = g_state;
         auto* player = Player::GetSingleton();
+        s.recovery = std::max(0.0, s.recovery - dt);
         if (s.stance) {
             s.stanceGrace -= dt;
             if (s.stanceSwing != g_nextSwing.load() || !Valid(*s.stance) ||

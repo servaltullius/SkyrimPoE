@@ -49,6 +49,17 @@ POE_TEST("Rending Dash only consumes accumulated blood and the remaining life lo
     POE_CHECK(Sword::DashCharges(data, MonsterRarity::Rare, true) == 3);
 }
 
+POE_TEST("Sword powers take as long as the swing they stand for")
+{
+    Sword::ActionData data;
+    data.addedTime = 0.5;
+    POE_CHECK_NEAR(data.UseSeconds(1.0, 0.9), 1.5 / 0.9, 1e-12);  // 피 묻은 칼날, 초당 1회 무기
+    POE_CHECK_NEAR(data.UseSeconds(2.0, 1.8), 1.0 / 1.8, 1e-12);
+    data.addedTime = 0;
+    POE_CHECK(data.UseSeconds(0, 1) == 1 && data.UseSeconds(1, 0) == 1);
+    POE_CHECK(data.UseSeconds(100, 100) == 0.08 && data.UseSeconds(0.01, 1) == 5);
+}
+
 POE_TEST("Wind blades cap at ten, reset the fuse together, release once and keep the strongest")
 {
     Sword::WindBlades blades;

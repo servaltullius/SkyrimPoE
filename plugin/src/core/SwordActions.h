@@ -30,7 +30,7 @@ namespace SkyrimPoE::Core::SwordSkills
         Action kind{};
         double attack{}, radius{}, range{}, duration{}, minimum{}, maximum{}, bleedMore{}, stunMore{};
         double burst{}, burstRadius{}, lossPct{}, consumePct{}, lossPerSecondPct{}, windMorePct{};
-        double glory{}, gloryGain{}, cooldown{}, angle{}, width{}, critChance{};
+        double glory{}, gloryGain{}, cooldown{}, addedTime{}, angle{}, width{}, critChance{};
         double pillarDamage{}, zapDamage{}, pillarRadius{}, chargedSeconds{}, chargedRadius{}, interval{};
         double readiedAttack{}, readiedRadius{};
         unsigned count{}, perCharge{}, extraHandHits{}, chains{}, limit{}, windStacks{};
@@ -38,6 +38,8 @@ namespace SkyrimPoE::Core::SwordSkills
         SandDisk disk{};
         [[nodiscard]] unsigned StrikeHits(bool paired) const noexcept;
         [[nodiscard]] unsigned StrikePortion(unsigned hitIndex) const noexcept;
+        // 파워는 엔진의 휘두르는 시간을 쓰지 않으므로, 다음 공격까지 비워 둘 시간을 여기서 잰다.
+        [[nodiscard]] double UseSeconds(double weaponRate, double speed) const noexcept;
         [[nodiscard]] static std::optional<ActionData> Read(const SkillEffectDefinition& def,
             std::uint8_t level, double area, double duration);
     };

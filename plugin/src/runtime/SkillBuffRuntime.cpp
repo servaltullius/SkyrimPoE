@@ -191,7 +191,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             }
             std::scoped_lock lock(g_mutex);
             if (generation != CombatHooks::CombatGeneration()) return;
-            if (!retry) g_gloryVersion = stats.version;
+            if (retry) return;  // 못 읽은 젬을 빠진 것으로 보면 꽂아 둔 깃발이 사라진다. 다음 갱신에 다시 읽는다
+            g_gloryVersion = stats.version;
             g_bannerGlory = found;
         }
 

@@ -81,7 +81,7 @@ HELP = {
         "전염의 대상이 {contagion_number_of_additional_targets}명 늘어납니다."),
     "gem.Earthshatter": (
         "땅을 강타해 균열 끝에 흙 기둥을 세웁니다. 기둥은 최대 {spike_slam_max_spikes}개까지 남고 "
-        "5m 안에서 함성이나 용언을 사용하면 터집니다.",
+        "함성이 닿거나 4m 안에서 용언을 사용하면 터집니다.",
         "기둥 하나당 피해가 {earthshatter_damage_+%_final_per_spike}% 증폭됩니다."),
     "gem.ShadowAssault": (
         "세 번 연속으로 타격합니다. 마지막 타격으로 음영을 불러 적을 관통하고, 매복하면 즉시 마지막 타격을 가합니다.",

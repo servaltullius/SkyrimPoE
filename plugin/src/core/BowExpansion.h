@@ -121,8 +121,9 @@ namespace SkyrimPoE::Core
             cooldown = carry;
         }
         // A sprint already in progress at equip/load is not a new dodge.
+        // Without a target nearby the sprint is just travel and does not spend the cooldown.
         [[nodiscard]] bool Step(std::uint64_t item, std::uint64_t equipped, bool sprinting, double elapsed,
-            const MirageStats& stats) noexcept;
+            const MirageStats& stats, bool targets = true) noexcept;
     };
 
     // Squared distance to a finite projectile segment. Reject points behind the muzzle.

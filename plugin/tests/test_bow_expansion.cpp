@@ -133,6 +133,17 @@ POE_TEST("Projected Mirage needs a fresh sprint with the same equipped weapon an
     POE_CHECK(!trigger.Step(2, 5, true, 20, link) && !trigger.remaining);
 }
 
+POE_TEST("Sprinting away from any enemy keeps the mirage and its cooldown for the next fight")
+{
+    MirageTrigger trigger;
+    const MirageStats link{6, 10, 0.7};
+    POE_CHECK(!trigger.Step(1, 4, false, 0, link, false));
+    POE_CHECK(!trigger.Step(1, 4, true, 0, link, false) && !trigger.cooldown && !trigger.remaining);
+    POE_CHECK(!trigger.Step(1, 4, true, 1, link, true));  // 달리던 중에 적을 만난 것은 새 질주가 아니다
+    POE_CHECK(!trigger.Step(1, 4, false, 0, link, false) && trigger.Step(1, 4, true, 0, link, true));
+    POE_CHECK(trigger.cooldown == 10);
+}
+
 POE_TEST("Gas necrotic poison has one independent slot and never spreads")
 {
     AilmentSystem ailments;

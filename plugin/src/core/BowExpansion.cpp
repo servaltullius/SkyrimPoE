@@ -108,7 +108,7 @@ namespace SkyrimPoE::Core
     }
 
     bool MirageTrigger::Step(std::uint64_t item, std::uint64_t equipped, bool sprinting, double elapsed,
-        const MirageStats& stats) noexcept
+        const MirageStats& stats, bool targets) noexcept
     {
         const bool changed = !item || !equipped || item != source || equipped != weapon;
         source = item;
@@ -116,7 +116,7 @@ namespace SkyrimPoE::Core
         cooldown = std::max(0.0, cooldown - elapsed);
         remaining = changed ? 0 : std::max(0.0, remaining - elapsed);
         untilNext = std::max(0.0, untilNext - elapsed);
-        const bool trigger = !changed && sprinting && !wasSprinting && cooldown == 0 && stats.duration > 0 && stats.cooldown > 0;
+        const bool trigger = !changed && sprinting && !wasSprinting && targets && cooldown == 0 && stats.duration > 0 && stats.cooldown > 0;
         wasSprinting = sprinting;
         if (trigger) {
             remaining = stats.duration;

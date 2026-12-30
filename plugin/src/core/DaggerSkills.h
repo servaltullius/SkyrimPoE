@@ -168,6 +168,8 @@ namespace SkyrimPoE::Core
         [[nodiscard]] double AttackSeconds(Kind kind, double weaponSpeed, double speedMult) noexcept;
         [[nodiscard]] double DirectionDegrees(Kind kind, unsigned shot, unsigned count, double spread) noexcept;
         [[nodiscard]] unsigned DashSegments(double length, unsigned shots, double minimum) noexcept;
+        // 돌진 선에서 지금까지 나아간 거리(along)를 뺀, 이번에 더 옮길 거리. 스스로 걸어서 이미 지났으면 0이다.
+        [[nodiscard]] double DashAdvance(double length, unsigned segments, unsigned segment, double along) noexcept;
         [[nodiscard]] unsigned Contacts(double oldAngle, double newAngle, double angle) noexcept;
         [[nodiscard]] bool Walkable(double z, double start, double last) noexcept;
     }

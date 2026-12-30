@@ -370,12 +370,6 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             (void)AilmentRuntime::ApplySpreadShock(target, instance);
         }
 
-        struct CompanionDamage
-        {
-            bool before{ std::exchange(g_dealing, true) };
-            ~CompanionDamage() { g_dealing = before; }
-        };
-
         bool Hit(Session& s, const Stats& stats, const Body& body, Actor* target, R::CompanionHit mode = R::CompanionHit::Basic)
         {
             const bool command = mode == R::CompanionHit::Storm;
@@ -939,7 +933,6 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             auto* player = Player::GetSingleton();
             if (!LiveLeap(s, *action.paid) || !SwordSkillRuntime::Actions::MayMove(false)) return;
             const auto from = player->GetPosition();
-            if (from.GetDistance(action.from) > 95) return;
             if (s.now < action.land) {
                 const auto t = static_cast<float>((s.now - action.start) / (action.land - action.start));
                 auto at = from + (action.to - from) * t;
@@ -951,13 +944,17 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
             }
             auto forward = action.to - from;
             forward.z = 0;
-            const auto length = forward.Length();
-            if (length < 68 || length > kDash + 5) return;
-            forward = forward / length;
-            const auto to = SwordSkillRuntime::Actions::Route(from, forward, length);
-            if (!to || to->GetDistance(action.to) > 35) return;
+            // The cost is paid at takeoff. Walking off or an enemy stepping onto the spot
+            // shortens the leap. With no room left the slam lands where the player stands.
+            const auto length = std::min(forward.Length(), kDash);
+            forward = length >= ProjectileGeometry::kShortestDash ? forward / forward.Length() : action.facing;
+            std::optional<Point> to;
+            for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f }) {
+                if (length * share < ProjectileGeometry::kShortestDash) break;
+                if (to = SwordSkillRuntime::Actions::Route(from, forward, length * share); to) break;
+            }
             const auto& src = action.paid->source;
-            player->SetPosition(*to, true);
+            if (to) player->SetPosition(*to, true);
             if (!Current(s)) return;
             const auto center = player->GetPosition();
             const auto& slam = action.paid->slam;
@@ -1107,6 +1104,8 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
     }
 
     bool IsDealingDamage() noexcept { return g_dealing; }
+    CompanionDamage::CompanionDamage() noexcept : before(std::exchange(g_dealing, true)) {}
+    CompanionDamage::~CompanionDamage() { g_dealing = before; }
 
     void ClearPredatorMark(std::uint32_t actor, ID generation)
     {

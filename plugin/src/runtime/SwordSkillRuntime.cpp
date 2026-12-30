@@ -13,6 +13,7 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/FieldScene.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
@@ -311,7 +312,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 !std::isfinite(travel) || !(travel > 0) || !std::isfinite(dir.Length())) return {};
             const Point side{ -dir.y, dir.x, 0 };
             const float height = std::max(140.0f, player->GetHeight() + 8.0f);
-            if (!std::isfinite(height) || height > 240 || travel < 68 || travel > 2400) return {};
+            if (!std::isfinite(height) || height > 240 || travel < ProjectileGeometry::kShortestDash || travel > 2400) return {};
             const auto dest = from + dir * travel;
             float prev = from.z;
             const auto steps = static_cast<unsigned>(std::ceil(travel / 32.0f));
@@ -335,12 +336,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return landing;
         }
 
-        // Stay in the current cell. Check a continuous corridor at foot, torso and head
+        // Stay in the current space. Exterior cells share one, so an enemy across a cell
+        // border is reachable. Check a continuous corridor at foot, torso and head
         // height, then the centre and eight edges of the landing footprint. A ray miss
         // below the route is never a fallback to the target's Z coordinate.
         std::optional<Point> Landing(Player* player, Actor* target, Delivery delivery)
         {
-            if (!Eligible(player, target, delivery) || !player->GetParentCell() || player->GetParentCell() != target->GetParentCell() ||
+            if (!Eligible(player, target, delivery) || !player->GetParentCell() || FieldScene::World(player) != FieldScene::World(target) ||
                 !player->GetParentCell()->GetbhkWorld()) return {};
             auto from = player->GetPosition();
             const auto at = target->GetPosition();
@@ -349,8 +351,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!std::isfinite(distance) || std::abs(at.z - from.z) > 40 ||
                 !Clear(player, ProjectileGeometry::ActorAimCenter(player), ProjectileGeometry::ActorAimCenter(target))) return {};
             if (distance <= 165) return from;  // Already in reach. Do not move the player for a stationary combo.
-            const Point dir = delta / distance;
-            return Corridor(player, from, dir, distance - 96);
+            const float travel = ProjectileGeometry::ApproachDistance(from, target, distance);
+            if (travel < ProjectileGeometry::kShortestDash) return from;
+            return Corridor(player, from, delta / distance, travel);
         }
 
         // Follow the normal computed attack path for derived hits. Their damage already

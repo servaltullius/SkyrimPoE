@@ -15,6 +15,8 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
 {
     namespace
     {
+        constexpr float kSight = 2400;  // 신기루가 적을 찾는 거리. 이 안에 적이 있을 때만 나타난다
+
         struct Mirage
         {
             Core::MirageTrigger clock;
@@ -150,7 +152,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             source.range = Core::ArrowRange(shot.weapon.projectileRangeIncPct);
             source.speedMultiplier = static_cast<float>(std::max(0.1, 1.0 + (p.projectileSpeedIncPct +
                 (bolt ? p.boltSpeedIncPct : 0.0)) / 100.0));
-            float nearest = 2400;
+            float nearest = kSight;
             bool aimed{};
             for (const auto& target : current.scene.Collect(current.origin, nearest)) {
                 const auto center = ProjectileGeometry::ActorAimCenter(target.get());
@@ -234,7 +236,8 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         const bool edge = key && !current.clock.wasSprinting && sprint;
         const bool due = current.clock.remaining > 0 && current.clock.untilNext <= seconds;
         if (index && (edge || due) && !Resolve(current, *stats, *index, weapon->IsCrossbow())) index.reset();
-        const bool spawned = current.clock.Step(index ? key : 0, index ? equipped : 0, sprint, seconds, current.data);
+        const bool targets = index && edge && !scene.Collect(player->GetPosition(), kSight).empty();
+        const bool spawned = current.clock.Step(index ? key : 0, index ? equipped : 0, sprint, seconds, current.data, targets);
         if (spawned) {
             current.magazine.Reset();
             current.grenades = {};

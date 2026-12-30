@@ -24,6 +24,18 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
     void OnDeath(RE::Actor* actor, std::uint64_t generation);
     [[nodiscard]] bool Intercept(RE::Actor* attacker, double incoming, std::uint64_t generation);
     [[nodiscard]] bool IsDealingDamage() noexcept;
+    // 이 범위의 피해는 소환수가 준 것이다. 타격 뒤에 남은 중독도 여기에 든다.
+    class CompanionDamage
+    {
+    public:
+        CompanionDamage() noexcept;
+        ~CompanionDamage();
+        CompanionDamage(const CompanionDamage&) = delete;
+        CompanionDamage& operator=(const CompanionDamage&) = delete;
+
+    private:
+        bool before;
+    };
     void ClearPredatorMark(std::uint32_t actor, std::uint64_t generation);
     [[nodiscard]] bool HasPredatorMark(std::uint32_t actor = 0) noexcept;
     [[nodiscard]] double MarkedTakenPct(std::uint32_t actor) noexcept;
