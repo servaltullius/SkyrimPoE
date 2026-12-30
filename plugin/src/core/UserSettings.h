@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-// 게임 안에서 바꾸는 설정(결정 555·556): 패널 단축키, 게임 중 표시(HUD)의 조각 배치, 화면 배율.
+// 게임 안에서 바꾸는 설정(결정 555·556·572): 패널 단축키, 게임 중 표시(HUD)의 조각 배치, 화면 배율, 전투 배율.
 // INI가 처음 값이고, 사용자가 처음 값과 다르게 바꾼 것만 따로 된 파일에 남긴다. 스카이림 API를 쓰지 않는다.
 namespace SkyrimPoE::Core
 {
@@ -29,6 +29,8 @@ namespace SkyrimPoE::Core
     inline constexpr double kHudMaxScale = 2.0;
     inline constexpr double kUiMinMultiplier = 0.5;
     inline constexpr double kUiMaxMultiplier = 3.0;
+    inline constexpr double kMinCritEnergyMult = 1.0;   // 원작 식 그대로
+    inline constexpr double kMaxCritEnergyMult = 20.0;  // 보스와 같은 에너지
 
     // x, y는 1920×1080에서 본 조각 가운데의 자리다. 다른 화면에서는 가로와 세로에 비례해 옮긴다.
     struct HudPlacement
@@ -71,6 +73,7 @@ namespace SkyrimPoE::Core
         HudLayout hud{};
         bool autoScale = true;
         double scaleMultiplier = 1.0;
+        double critEnergyNormalMult = 1.0;  // 치명타 시 시전이 일반 적에게서 얻는 에너지의 배율
 
         [[nodiscard]] std::uint32_t Key(PanelAction action) const noexcept { return keys[static_cast<std::size_t>(action)]; }
         [[nodiscard]] bool operator==(const UserSettings&) const noexcept = default;

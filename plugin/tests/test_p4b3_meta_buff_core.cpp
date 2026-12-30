@@ -3,6 +3,7 @@
 #include "core/DataPack.h"
 #include "core/MetaBuffCore.h"
 #include "core/Types.h"
+#include "core/UserSettings.h"
 
 #include <nlohmann/json.hpp>
 
@@ -100,7 +101,7 @@ POE_TEST("P4b-3 meta energy matches the independent ratio and native maximum ans
             CheckAnswer(entry, "baseCentienergyPerPower", centienergy);
             CheckAnswer(entry, "baseEnergyPerPower", centienergy / 100.0);
             CheckAnswer(entry, "energyGained", ComputeMetaEnergyGain(values, trigger, isBossOrDragon,
-                input.value("damagePoe", 1.0), input.value("ailmentThresholdPoe", 1.0)));
+                input.value("damagePoe", 1.0), input.value("ailmentThresholdPoe", 1.0), 1.0));
             ratioCases += input.contains("ailmentThresholdPoe");
         } else {
             CheckAnswer(entry, "msPerEnergy", coc.millisecondsPerEnergy);
@@ -189,17 +190,37 @@ POE_TEST("P4b-3 level readers reject missing gems and out-of-range levels")
     }
 }
 
+POE_TEST("Only Cast on Critical against normal enemies takes the energy multiplier")
+{
+    const auto pack = LoadGen1Pack();
+    const auto coc = ReadMetaGemValues(pack, "gem.CastOnCriticalStrike", 1).value();
+    const auto coea = ReadMetaGemValues(pack, "gem.CastOnElementalAilment", 1).value();
+    using enum MetaEnergyTrigger;
+    // 임계값의 절반을 주는 치명타: 일반 적 0.5, 보스 10
+    POE_CHECK(ComputeMetaEnergyGain(coc, CriticalHit, false, 50.0, 100.0, 1.0) == 0.5);
+    POE_CHECK(ComputeMetaEnergyGain(coc, CriticalHit, false, 50.0, 100.0, 10.0) == 5.0);
+    for (const double mult : { 1.0, 10.0, 20.0 }) {
+        POE_CHECK(ComputeMetaEnergyGain(coc, CriticalHit, true, 50.0, 100.0, mult) == 10.0);
+        POE_CHECK(ComputeMetaEnergyGain(coea, Ignite, false, 50.0, 100.0, mult) == 0.5);
+        POE_CHECK(ComputeMetaEnergyGain(coea, Shock, false, 0.0, 0.0, mult) == 1.0);
+        POE_CHECK(ComputeMetaEnergyGain(coea, Freeze, false, 0.0, 0.0, mult) == 10.0);
+    }
+    // 가장 크게 올려도 일반 적이 보스보다 많이 주지 않는다
+    POE_CHECK(ComputeMetaEnergyGain(coc, CriticalHit, false, 50.0, 100.0, kMaxCritEnergyMult) ==
+        ComputeMetaEnergyGain(coc, CriticalHit, true, 50.0, 100.0, kMaxCritEnergyMult));
+}
+
 POE_TEST("P4b-3 meta energy handles invalid hits, unrounded accumulation, trigger and reset")
 {
     const auto pack = LoadGen1Pack();
     const auto coc = ReadMetaGemValues(pack, "gem.CastOnCriticalStrike", 1).value();
     const auto coea = ReadMetaGemValues(pack, "gem.CastOnElementalAilment", 1).value();
     for (const double invalid : {0.0, -1.0, kNaN}) {
-        POE_CHECK(ComputeMetaEnergyGain(coc, MetaEnergyTrigger::CriticalHit, false, invalid, 100.0) == 0.0);
-        POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Ignite, false, 100.0, invalid) == 0.0);
+        POE_CHECK(ComputeMetaEnergyGain(coc, MetaEnergyTrigger::CriticalHit, false, invalid, 100.0, 1.0) == 0.0);
+        POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Ignite, false, 100.0, invalid, 1.0) == 0.0);
     }
-    POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Shock, false, kNaN, 0.0) == 1.0);
-    POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Freeze, true, kNaN, -1.0) == 200.0);
+    POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Shock, false, kNaN, 0.0, 1.0) == 1.0);
+    POE_CHECK(ComputeMetaEnergyGain(coea, MetaEnergyTrigger::Freeze, true, kNaN, -1.0, 1.0) == 200.0);
     POE_CHECK(ComputeNativeMetaMaxEnergy(coc, {}) == 0.0);
     POE_CHECK(ComputeNativeMetaMaxEnergy(coc, std::array{kNaN, -0.5}) == 65.0);
     POE_CHECK(ComputeNativeMetaMaxEnergy({}, std::array{1.0}) == 0.0);

@@ -215,7 +215,7 @@ namespace SkyrimPoE::Core
 
     double ComputeMetaEnergyGain(
         const MetaGemValues& values, MetaEnergyTrigger trigger, bool isBossOrDragon,
-        double damagePoe, double ailmentThresholdPoe) noexcept
+        double damagePoe, double ailmentThresholdPoe, double critNormalMult) noexcept
     {
         double centienergy = 0.0;
         switch (trigger) {
@@ -235,7 +235,8 @@ namespace SkyrimPoE::Core
             }
             ratio = damagePoe / ailmentThresholdPoe;
         }
-        const double gained = centienergy / 100.0 * MetaMonsterPower(isBossOrDragon) * ratio * multiplier;
+        const double balance = trigger == MetaEnergyTrigger::CriticalHit && !isBossOrDragon ? critNormalMult : 1.0;
+        const double gained = centienergy / 100.0 * MetaMonsterPower(isBossOrDragon) * ratio * multiplier * balance;
         return IsPositive(gained) ? gained : 0.0;
     }
 

@@ -1042,7 +1042,8 @@ void TickPassive4Scenes(RE::PlayerCharacter* player)
                 const auto map = MapDeviceRuntime::GetMapKillContext(target->GetFormID(), cell ? cell->GetFormID() : 0);
                 const auto threshold = Core::MapSystem::AilmentThreshold(map.rewardMonsterLevel ? map.rewardMonsterLevel : snap->exileLevel);
                 const double hit = threshold * 0.5;  // 표시 에너지는 0.01 단위로 내림하므로 크게 준다.
-                const double base = Core::ComputeMetaEnergyGain(*values, Core::MetaEnergyTrigger::CriticalHit, false, hit, threshold);
+                const double base = Core::ComputeMetaEnergyGain(*values, Core::MetaEnergyTrigger::CriticalHit, false, hit, threshold,
+                    UserSettingsStore::Get()->critEnergyNormalMult);
                 scene.expected = base * 1.15;
                 scene.measured = view.energy;
                 MetaRuntime::ReportCrit(target.get(), hit, false);

@@ -77,9 +77,10 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] unsigned MetaMonsterPower(bool isBossOrDragon) noexcept;
     // damagePoe는 완화 전 치명타 피해 또는 점화 총 피해다. 감전과 동결은 피해와 임계값을 쓰지 않는다.
+    // critNormalMult는 치명타 시 시전이 보스와 드래곤이 아닌 적에게서 얻는 에너지에만 곱한다(결정 572). 1이면 원작 식이다.
     [[nodiscard]] double ComputeMetaEnergyGain(
         const MetaGemValues& values, MetaEnergyTrigger trigger, bool isBossOrDragon,
-        double damagePoe, double ailmentThresholdPoe) noexcept;
+        double damagePoe, double ailmentThresholdPoe, double critNormalMult) noexcept;
     // 실행할 수 있는 원본 주문의 시전 시간만 받는다. 유한한 비양수 값은 기본 시전 시간을 쓴다.
     [[nodiscard]] double ComputeNativeMetaMaxEnergy(
         const MetaGemValues& values, std::span<const double> chargeTimesSeconds) noexcept;

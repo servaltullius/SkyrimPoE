@@ -25,6 +25,7 @@ namespace
         At(settings, HudPiece::Xp).when = HudWhen::Need;
         settings.autoScale = false;
         settings.scaleMultiplier = 1.25;
+        settings.critEnergyNormalMult = 4.5;
         return settings;
     }
 }
@@ -36,11 +37,13 @@ POE_TEST("User settings start from the INI keys and the minimal HUD")
     config.layoutKey = 0x44;
     config.uiAutoScale = false;
     config.uiScaleMultiplier = 1.4;
+    config.critEnergyNormalMult = 7.0;
     const auto settings = DefaultUserSettings(config);
     POE_CHECK(settings.Key(PanelAction::Skills) == 0x25 && settings.Key(PanelAction::Tree) == 0x26);
     POE_CHECK(settings.Key(PanelAction::Gear) == 0x22 && settings.Key(PanelAction::Maps) == 0x16);
     POE_CHECK(settings.Key(PanelAction::Layout) == 0x44);
     POE_CHECK(!settings.autoScale && settings.scaleMultiplier == 1.4);
+    POE_CHECK(settings.critEnergyNormalMult == 7.0);
     POE_CHECK(MatchingPreset(settings.hud) == HudPreset::Minimal);
     for (std::size_t i = 0; i < kHudPieceCount; ++i) {
         const auto piece = static_cast<HudPiece>(i);
@@ -61,6 +64,7 @@ POE_TEST("User settings survive a save and load and store only what differs")
     const auto root = json::parse(text);
     POE_CHECK(root["keys"].size() == 3 && !root["keys"].contains("tree"));
     POE_CHECK(root["hud"].size() == 2 && root["hud"].contains("charge") && root["hud"].contains("xp"));
+    POE_CHECK(root["combat"] == json({ { "critEnergyNormalMult", 4.5 } }));
     POE_CHECK(json::parse(SerializeUserSettings(defaults, defaults)) == json({ { "version", 1 } }));
 
     // 저장하지 않은 단축키는 나중에 바뀐 INI를 따른다
@@ -95,8 +99,27 @@ POE_TEST("User settings keep the default for every value they cannot use")
     POE_CHECK(finite.settings == expected);
     POE_CHECK(finite.warnings.size() == 14);
 
-    const auto sections = ParseUserSettings(R"({"version":1,"keys":[],"hud":"none","scale":7})", defaults);
-    POE_CHECK(sections.settings == defaults && sections.warnings.size() == 3);
+    const auto sections = ParseUserSettings(R"({"version":1,"keys":[],"hud":"none","scale":7,"combat":10})", defaults);
+    POE_CHECK(sections.settings == defaults && sections.warnings.size() == 4);
+}
+
+POE_TEST("The Cast on Critical energy multiplier takes 1 to 20 and nothing else")
+{
+    const auto defaults = DefaultUserSettings({});
+    POE_CHECK(defaults.critEnergyNormalMult == 10.0);
+    for (const char* good : { "1", "2.5", "20" }) {
+        const auto ini = LoadConfigFromString("[Meta]\nCritEnergyNormalMult = " + std::string(good) + "\n");
+        const auto user = ParseUserSettings(R"({"version":1,"combat":{"critEnergyNormalMult":)" + std::string(good) + "}}", defaults);
+        POE_CHECK(ini.warnings.empty() && ini.config.critEnergyNormalMult == std::stod(good));
+        POE_CHECK(user.warnings.empty() && user.settings.critEnergyNormalMult == std::stod(good));
+    }
+    for (const char* bad : { "0", "0.99", "20.5", "-3", "\"many\"" }) {
+        const auto ini = LoadConfigFromString("[Meta]\nCritEnergyNormalMult = " + std::string(bad) + "\n");
+        const auto user = ParseUserSettings(R"({"version":1,"combat":{"critEnergyNormalMult":)" + std::string(bad) + "}}", defaults);
+        POE_CHECK(ini.warnings.size() == 1 && ini.config.critEnergyNormalMult == 10.0);
+        POE_CHECK(user.warnings.size() == 1 && user.settings == defaults);
+    }
+    POE_CHECK(LoadConfigFromString("[Meta]\nCritEnergyMult = 5\n").warnings.size() == 1);
 }
 
 POE_TEST("A hotkey cannot be Escape and one key opens one thing")

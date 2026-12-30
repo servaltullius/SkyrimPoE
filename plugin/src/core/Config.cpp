@@ -1,5 +1,6 @@
 #include "core/Config.h"
 #include "core/RulesPack.h"
+#include "core/UserSettings.h"
 
 #include <algorithm>
 #include <array>
@@ -410,6 +411,13 @@ namespace SkyrimPoE::Core
                 double d = 0.0;
                 if (key == "ShakeScale") {
                     if (ParseDouble(val, d) && d >= 0.0 && d <= 2.0) c.cameraShakeScale = d; else warnInvalid();
+                } else {
+                    warnInvalid();
+                }
+            } else if (section == "Meta") {
+                double d = 0.0;
+                if (key == "CritEnergyNormalMult") {
+                    if (ParseDouble(val, d) && d >= kMinCritEnergyMult && d <= kMaxCritEnergyMult) c.critEnergyNormalMult = d; else warnInvalid();
                 } else {
                     warnInvalid();
                 }

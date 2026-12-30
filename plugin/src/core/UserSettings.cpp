@@ -144,6 +144,7 @@ namespace SkyrimPoE::Core
         }
         settings.autoScale = config.uiAutoScale;
         settings.scaleMultiplier = config.uiScaleMultiplier;
+        settings.critEnergyNormalMult = config.critEnergyNormalMult;
         return settings;
     }
 
@@ -275,6 +276,12 @@ namespace SkyrimPoE::Core
                 result.warnings.emplace_back("Ignored user scale 'multiplier'.");
             }
         }
+        if (const auto* combat = section("combat")) {
+            if (const auto field = combat->find("critEnergyNormalMult"); field != combat->end() &&
+                !ReadNumber(*field, kMinCritEnergyMult, kMaxCritEnergyMult, settings.critEnergyNormalMult)) {
+                result.warnings.emplace_back("Ignored user combat 'critEnergyNormalMult'.");
+            }
+        }
         return result;
     }
 
@@ -296,6 +303,9 @@ namespace SkyrimPoE::Core
         }
         if (settings.scaleMultiplier != defaults.scaleMultiplier) {
             root["scale"]["multiplier"] = settings.scaleMultiplier;
+        }
+        if (settings.critEnergyNormalMult != defaults.critEnergyNormalMult) {
+            root["combat"]["critEnergyNormalMult"] = settings.critEnergyNormalMult;
         }
         return root.dump(2) + "\n";
     }

@@ -274,25 +274,31 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             Im::EndDisabled();
         }
 
-        // 끄는 동안에는 막대만 움직이고, 놓을 때 한 번 저장한다. 놓은 값이 있으면 그 값(배율)을 돌려준다.
-        std::optional<double> PercentSlider(const char* id, double current, double low, double high)
+        // 끄는 동안에는 막대만 움직이고, 놓을 때 한 번 저장한다. 놓은 값이 있으면 돌려준다.
+        // 막대에는 값에 shown을 곱해 보이고, 놓은 값은 보이는 단위의 step에 맞춘다.
+        std::optional<double> Slider(const char* id, double current, double low, double high, double step, double shown, const char* format)
         {
             static Im::ImGuiID editing = 0;
             static float edited = 0.0f;
             const auto self = Im::GetID(id);
-            float value = editing == self ? edited : static_cast<float>(current * 100.0);
+            float value = editing == self ? edited : static_cast<float>(current * shown);
             Im::SetNextItemWidth(Im::GetFontSize() * 9.0f);
-            if (Im::SliderFloat(id, &value, static_cast<float>(low * 100.0), static_cast<float>(high * 100.0), "%.0f%%",
+            if (Im::SliderFloat(id, &value, static_cast<float>(low * shown), static_cast<float>(high * shown), format,
                     Im::ImGuiSliderFlags_AlwaysClamp)) {
                 editing = self;
                 edited = value;
             }
             if (Im::IsItemDeactivatedAfterEdit()) {
                 editing = 0;
-                return std::clamp(std::round(value / 5.0) * 5.0 / 100.0, low, high);
+                return std::clamp(std::round(value / step) * step / shown, low, high);
             }
             if (editing == self && !Im::IsItemActive()) editing = 0;
             return std::nullopt;
+        }
+
+        std::optional<double> PercentSlider(const char* id, double current, double low, double high)
+        {
+            return Slider(id, current, low, high, 5.0, 100.0, "%.0f%%");
         }
 
         void __stdcall RenderDisplay()
@@ -392,6 +398,30 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             }
             Im::EndDisabled();
         }
+
+        void __stdcall RenderCombat()
+        {
+            const Language t;
+            const auto settings = Store::Get();
+            const auto defaults = Store::Defaults();
+
+            Im::SeparatorText(t("치명타 시 시전", "Cast on Critical"));
+            if (const auto mult = Slider(t("일반 적에게서 얻는 에너지", "Energy from normal enemies"), settings->critEnergyNormalMult,
+                    Core::kMinCritEnergyMult, Core::kMaxCritEnergyMult, 0.5, 1.0, t("%.1f배", "%.1fx"))) {
+                Store::Update([&](Core::UserSettings& s) { s.critEnergyNormalMult = *mult; });
+            }
+            Note(t("보스와 드래곤이 아닌 적을 치명타로 맞힐 때 차는 에너지에 곱합니다. 올리면 담은 주문이 더 자주 나갑니다. 1배는 원작과 같은 식이고, 20배면 일반 적에게서도 보스만큼 찹니다.",
+                "Multiplies the energy gained from critical hits on enemies other than bosses and dragons. Higher values cast the socketed spells more often. 1x is the original formula, and 20x gives as much energy as a boss."));
+            Note(t("보스와 드래곤에게서 얻는 에너지와 주문의 매지카 비용은 바뀌지 않습니다. 바꾸면 바로 쓰입니다.",
+                "Energy from bosses and dragons and the magicka cost of the spells stay the same. Changes apply at once."));
+
+            WriteFailureNote(t);
+            Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult);
+            if (Im::Button(t("전투 설정을 처음대로", "Reset combat settings"))) {
+                Store::Update([&](Core::UserSettings& s) { s.critEnergyNormalMult = defaults->critEnergyNormalMult; });
+            }
+            Im::EndDisabled();
+        }
     }
 
     void Install()
@@ -400,13 +430,14 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             return;
         }
         if (!GetMenuFrameworkModule()) {
-            SKSE::log::info("SettingsMenu: SKSE Menu Framework not loaded; hotkeys and display settings come from the INI.");
+            SKSE::log::info("SettingsMenu: SKSE Menu Framework not loaded; hotkeys, display and combat settings come from SkyrimPoE_User.json if present, then the INI.");
             return;
         }
         const bool korean = FrameworkEnablesKorean();
         SKSEMenuFramework::SetSection("Skyrim PoE");
         SKSEMenuFramework::AddSectionItem(korean ? "단축키" : "Hotkeys", RenderKeys);
         SKSEMenuFramework::AddSectionItem(korean ? "화면 표시" : "Display", RenderDisplay);
+        SKSEMenuFramework::AddSectionItem(korean ? "전투" : "Combat", RenderCombat);
         // 게임이 끝날 때까지 쓰는 입력 연결이라 놓지 않는다.
         static const auto* input = SKSEMenuFramework::AddInputEvent(OnInput);
         g_installed.store(input != nullptr, std::memory_order_release);

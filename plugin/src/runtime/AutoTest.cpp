@@ -8264,7 +8264,7 @@ namespace SkyrimPoE::Runtime
             const auto level = mapActor.rewardMonsterLevel != 0 ? mapActor.rewardMonsterLevel : snap->exileLevel;
             const double damagePoe = Core::MapSystem::EstimateVanillaHitPoe(vanillaRaw, snap->exileLevel, *g_dataPack);
             return Core::ComputeMetaEnergyGain(*values, trigger, SkillExecution::IsBossOrDragon(target), damagePoe,
-                Core::MapSystem::AilmentThreshold(level));
+                Core::MapSystem::AilmentThreshold(level), UserSettingsStore::Get()->critEnergyNormalMult);
         }
 
         void JudgeExtraNativeMetaProbe(RE::PlayerCharacter* player, const NativeProbeCase& c,

@@ -14,6 +14,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/UserSettingsStore.h"
 
 #include <algorithm>
 #include <atomic>
@@ -373,6 +374,7 @@ namespace SkyrimPoE::Runtime
             }
             auto* player = RE::PlayerCharacter::GetSingleton();
             const RE::FormID cellId = player && player->GetParentCell() ? player->GetParentCell()->GetFormID() : 0;
+            const double critNormalMult = UserSettingsStore::Get()->critEnergyNormalMult;
             for (const auto& ev : events) {
                 const auto ptr = ev.target.get();
                 auto* target = ptr.get();
@@ -392,7 +394,7 @@ namespace SkyrimPoE::Runtime
                         continue;
                     }
                     const auto& passives = snap->passiveAilments;
-                    const double gain = Core::ComputeMetaEnergyGain(*s.values, ToTrigger(ev.kind), boss, damagePoe, threshold) *
+                    const double gain = Core::ComputeMetaEnergyGain(*s.values, ToTrigger(ev.kind), boss, damagePoe, threshold, critNormalMult) *
                         std::max(0.0, 1.0 + passives.metaEnergyGainIncPct / 100.0);
                     if (gain > 0.0 && s.energy.AddEnergy(gain, s.maxEnergy)) {
                         const double spent = s.maxEnergy;
