@@ -13,7 +13,7 @@
 
 ## 다시 만들기
 
-sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 129개가 같은 파일로 나온다. [따로 만든 118개](#made-elsewhere)는 건드리지 않는다.
+sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 129개가 같은 파일로 나온다. [따로 만든 128개](#made-elsewhere)는 건드리지 않는다.
 
 ```powershell
 python tools/sound/build_sounds.py $sfx "$work/project.json"
@@ -55,9 +55,9 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | `sand_burst_1~2.wav`, `shock_awe_1~2.wav`, `smoke_screen_1~2.wav`, `eclipse_1~2.wav`, `intimidate_1~2.wav`, `gas_burst_1~3.wav`, `snipe_burst_1~3.wav`, `curse_weakness_1~2.wav`, `curse_despair_1~2.wav`, `wind_dance_1~3.wav`, `ghost_dance_1~2.wav` | Claude Opus. 17개는 GPT-6.3 Astra가 듣고 다시 섞음 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
 | `evis_open_1~3.wav`, `evis_finish_1~3.wav`, `shadow_strike_1~3.wav`, `echo_strike_1~3.wav`, `vine_bind_1~3.wav`, `infernal_cry_1~2.wav`, `blade_burst_1~3.wav` | GPT-6.3 Astra | sfx-skill의 합성과 CC0 녹음 |
 | `charge_spend_1~3.wav`, `infuse_spend_1~3.wav`, `glory_ready_1~2.wav`, `parry_open_1~2.wav`, `armour_break_1~3.wav`, `comet_fall_1~2.wav`, `collect_mana_1~3.wav`, `mana_tempest_1~2.wav`, `avatar_rise_1~2.wav` | Claude Opus. 17개는 GPT-6.3 Astra가 듣고 고침 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
-| `evis_end_1~3.wav` | Claude Opus. 내장 적출의 연타가 끝나 칼을 거둘 때 | sfx-skill의 합성과 CC0 녹음 |
-| `knife_throw_1~3.wav` | Claude Opus. 천상의 단도를 던질 때 | sfx-skill의 합성과 CC0 녹음 |
-| `frost_hit_1~4.wav` | Claude Opus. 냉기 투사체가 맞을 때. `hail_hit_1~4.wav`를 ffmpeg로 11dB 키워 정점을 0.7로 누르고 0.85초로 잘랐다. 2번은 4dB 낮췄다 | `hail_hit`와 같음 |
+| `evis_end_1~3.wav` | Claude Opus. 내장 적출의 연타가 끝나 칼을 거둘 때. 1번은 GPT-6.3 Astra가 듣고 뒤늦은 쇳소리를 줄였다 | sfx-skill의 합성과 CC0 녹음 |
+| `knife_throw_1~3.wav` | GPT-6.3 Astra. Claude Opus가 만든 것을 듣고 칼날이 날아가는 소리를 살렸다. 천상의 단도를 던질 때 | sfx-skill의 합성과 CC0 녹음 |
+| `frost_hit_1~4.wav` | GPT-6.3 Astra. 냉기 투사체가 맞을 때. Claude Opus가 높은 울림을 줄이고 얼음 밟는 소리를 받쳤다 | sfx-skill의 합성과 CC0 녹음 |
 
 생성음을 섞은 47개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 35개는 `astra_v3`과 `astra_v4`에 있다. 파일은 −11 LUFS가 기준이다. 정점이 센 것은 −12나 −13으로 낮췄다. 듣고 다시 만든 것은 자주 나는 정도에 맞춰 −11~−15.5로 했고, 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20이다. 반복하는 `sand_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
 
@@ -97,11 +97,13 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [118795](https://freesound.org/s/118795/) | 4\_Knife\_Slash\_D.wav | lmbubec |
 | [118799](https://freesound.org/s/118799/) | 8\_Knife\_Slash\_H.wav | lmbubec |
 | [119452](https://freesound.org/s/119452/) | Ice Cube Tray Crack.wav | lmbubec |
+| [119917](https://freesound.org/s/119917/) | Ice Cubes Dropped in a Glass.aif | ftpalad |
 | [121800](https://freesound.org/s/121800/) | gong.WAV | BOSS MUSIC |
 | [125063](https://freesound.org/s/125063/) | Velcro.wav | EverydaySounds |
 | [126566](https://freesound.org/s/126566/) | firecracker tablet.aif | ikbenraar |
 | [127555](https://freesound.org/s/127555/) | Leather.wav | romulofs |
 | [133440](https://freesound.org/s/133440/) | cloth\_ripping.wav | reg7783 |
+| [135445](https://freesound.org/s/135445/) | ice2.wav | jwb4 |
 | [137232](https://freesound.org/s/137232/) | Crayons in pot.wav | xenognosis |
 | [140710](https://freesound.org/s/140710/) | rope firecracker | j1987 |
 | [140717](https://freesound.org/s/140717/) | Firework Cluster | j1987 |
@@ -242,6 +244,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [376837](https://freesound.org/s/376837/) | 13GBernardD\_jiskry.wav | 13GPanska\_Bernard\_David |
 | [378568](https://freesound.org/s/378568/) | Glass Breaking | ToxicFilmzSRsounds |
 | [378639](https://freesound.org/s/378639/) | fire\_short.wav | 13FPanska\_Kolar\_Jan |
+| [380273](https://freesound.org/s/380273/) | Ice Cubes Drop Glass 04.wav | Glitchedtones |
 | [381954](https://freesound.org/s/381954/) | Flapping Foley | bbrocer |
 | [386111](https://freesound.org/s/386111/) | Anvil - Lokomo 125 kg - Hammer on 3mm steel 1 time | ldezem |
 | [386116](https://freesound.org/s/386116/) | Anvil - Lokomo A 100 kg - Forging hot steel 1 time | ldezem |
@@ -296,6 +299,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [405431](https://freesound.org/s/405431/) | open\_bottle\_gas\_3.wav | joseph.larralde |
 | [405432](https://freesound.org/s/405432/) | open\_bottle\_gas\_2.wav | joseph.larralde |
 | [405632](https://freesound.org/s/405632/) | footsteps - ice 03.wav | Anthousai |
+| [405633](https://freesound.org/s/405633/) | footsteps - ice 02.wav | Anthousai |
 | [405754](https://freesound.org/s/405754/) | sizzle3-water-into-hot-pan.wav | davidh4976 |
 | [406071](https://freesound.org/s/406071/) | water - ice - cooler - dropping a chunk of ice into cooler 03.wav | Anthousai |
 | [406073](https://freesound.org/s/406073/) | water - ice - cooler - dropping a chunk of ice into cooler 01.wav | Anthousai |
