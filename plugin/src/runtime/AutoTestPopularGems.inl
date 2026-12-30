@@ -388,8 +388,13 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
                 std::pair{ 400.0f, -30.0f }, std::pair{ 150.0f, 220.0f }, std::pair{ 440.0f, -210.0f }, std::pair{ 470.0f, 170.0f } };
             faint = step.action == DemoAction::Faint;
             if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
-            else if (step.action == DemoAction::Faint) crowd(kPack, kPackLife, 1.0f);
-            else crowd(kCrowd, kCrowdLife, kShowcaseRight);
+            else if (step.action == DemoAction::Faint) {
+                crowd(kPack, 0.0f, 1.0f);
+                custom([](RE::PlayerCharacter*) {
+                    for (const auto& handle : g_melee.targets)
+                        if (const auto actor = handle.get()) SetMeleeTargetLife(actor.get(), kPackLife, kPackLife);
+                });
+            } else crowd(kCrowd, kCrowdLife, kShowcaseRight);
             continue;
         }
         GemBuild build{ .gem = step.gem, .held = step.held };

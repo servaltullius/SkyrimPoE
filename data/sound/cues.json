@@ -100,6 +100,22 @@
   {"id": "blade_burst", "range": 3000, "slider": "effects", "pitchPct": 4},
   {"id": "frost_hit", "range": 3000, "pitchPct": 5},
   {"id": "evis_end", "range": 3000, "slider": "effects", "pitchPct": 4},
-  {"id": "knife_throw", "range": 3000, "slider": "effects", "pitchPct": 6}
+  {"id": "knife_throw", "range": 3000, "slider": "effects", "pitchPct": 6},
+  {"id": "frost_nock", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "fire_burst", "range": 6000, "pitchPct": 4},
+  {"id": "forge_slam", "range": 6000, "pitchPct": 3},
+  {"id": "oil_ignite", "range": 3000, "pitchPct": 4},
+  {"id": "fire_spray", "range": 3000, "pitchPct": 4},
+  {"id": "firestorm_hit", "range": 3000, "pitchPct": 6},
+  {"id": "bomb_burst", "range": 6000, "pitchPct": 3},
+  {"id": "contagion", "range": 3000, "pitchPct": 4},
+  {"id": "shadow_burst", "range": 3000, "pitchPct": 4},
+  {"id": "ground_break", "range": 6000, "slider": "effects", "pitchPct": 4},
+  {"id": "tornado_start", "range": 6000, "pitchPct": 3},
+  {"id": "tornado_loop", "range": 3000, "loop": true},
+  {"id": "blade_swing", "range": 3000, "slider": "effects", "pitchPct": 5},
+  {"id": "dagger_slash", "range": 3000, "slider": "effects", "pitchPct": 6},
+  {"id": "wall_rise", "range": 3000, "pitchPct": 3},
+  {"id": "wall_break", "range": 3000, "pitchPct": 4}
  ]
 }

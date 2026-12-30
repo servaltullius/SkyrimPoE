@@ -2828,7 +2828,7 @@ namespace SkyrimPoE::Runtime
         constexpr float kBodyWidth = 60.0f, kCorpseHeight = 30.0f;
         if (!g_lingering.Admit(Core::LingerKind::Plague, feet.x, feet.y, feet.z, kBodyWidth)) return;
         const auto from = corpse + RE::NiPoint3{ 0.0f, 0.0f, kCorpseHeight };
-        const auto chest = feet + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(target) };
+        const auto chest = ModelEffects::BodyCenter(target);
         if (const auto reach = Core::ReachTo(chest.x - from.x, chest.y - from.y, chest.z - from.z)) {
             ModelEffects::Play(ModelEffects::kPlagueStream, from, static_cast<float>(reach->length) / ModelEffects::kModelRadius, Core::kPlagueStreamSec,
                 { static_cast<float>(reach->x), static_cast<float>(reach->y), 0.0f }, reach->up);

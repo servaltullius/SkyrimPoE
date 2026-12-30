@@ -1009,7 +1009,7 @@ namespace SkyrimPoE::Runtime::RetinueRuntime
                 }
             }
             ModelEffects::Play(ModelEffects::kSlamAfter, center, static_cast<float>(radius) / 100, .6f);
-            SoundEffects::Play(Cue::IronNova, center);
+            SoundEffects::Play(Cue::GroundBreak, center);
             PassiveRuntime::Record(Core::PassiveCondition::Attacked, s.scene.generation);
             CrushRuntime::OnSlam(player, radius);
             RE::ActorHandle selected;

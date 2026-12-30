@@ -67,7 +67,6 @@ namespace SkyrimPoE::Runtime::SkillCues
             }
         }
 
-        // 부서진 판금이 세 쪽으로 튀어 나간다. 때릴 때마다 나는 방어구 파괴자의 한 방과 가려진다.
         void ShowShattered()
         {
             std::vector<RE::ActorHandle> shattered;
@@ -78,10 +77,7 @@ namespace SkyrimPoE::Runtime::SkillCues
             for (const auto& handle : shattered) {
                 const auto actor = handle.get();
                 if (!actor || !actor->Is3DLoaded()) continue;
-                const auto chest = actor->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(*actor) };
-                for (const float turn : { 0.0f, 2.1f, 4.2f })
-                    ModelEffects::Play(ModelEffects::kBreakerHit, chest, 1.15f * actor->GetScale(), Core::kBreakerHitSec,
-                        { std::sin(turn), std::cos(turn), 0.0f });
+                ModelEffects::Play(ModelEffects::kArmourShatter, ModelEffects::BodyCenter(*actor), actor->GetScale(), Core::kArmourShatterSec);
                 SoundEffects::Play(Core::SoundCue::ArmourBreak, actor->GetPosition());
                 g_shatteredCount.fetch_add(1, std::memory_order_relaxed);
             }
@@ -98,7 +94,7 @@ namespace SkyrimPoE::Runtime::SkillCues
             });
             for (const auto& [id, marked] : g_marked) {
                 const auto actor = marked.actor.get();
-                const auto at = actor->GetPosition();
+                const auto at = ModelEffects::BodyFeet(*actor);
                 if (at.GetDistance(player.GetPosition()) > kSignRange) continue;
                 float lift = actor->GetHeight() + kSignLift;
                 for (std::size_t i = 0; i < kSignCount; ++i) {
@@ -130,10 +126,11 @@ namespace SkyrimPoE::Runtime::SkillCues
 
     void Cover(Coat coat, const RE::Actor& enemy)
     {
-        if (coat >= Coat::Count) return;
+        // 자리를 비운 적의 발밑에 불이나 기름만 남지 않게 한다.
+        if (coat >= Coat::Count || enemy.IsDisabled() || !enemy.Is3DLoaded()) return;
         const auto index = static_cast<std::uint64_t>(coat);
         ModelEffects::Hold(ModelEffects::Owner::Status, 1ULL << 63 | index << 32 | enemy.GetFormID(), kCoatModels[index],
-            enemy.GetPosition(), enemy.GetScale());
+            ModelEffects::BodyFeet(enemy), enemy.GetScale());
     }
 
     void Mark(Sign sign, RE::Actor& enemy, float scale)

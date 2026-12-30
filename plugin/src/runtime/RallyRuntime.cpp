@@ -151,7 +151,7 @@ namespace SkyrimPoE::Runtime::RallyRuntime
             const auto strength = mortar ? skill.mortarAttack : skill.waveAttack;
             if (skill.Ancestral()) ModelEffects::Play(ModelEffects::kSnapFire, pulse.center, radius / ModelEffects::kModelRadius, 1.0f);
             else ModelEffects::Play(ModelEffects::kShockRing, pulse.center, radius / ModelEffects::kModelRadius, Core::kShockRingSec);
-            SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::CastFire : Core::SoundCue::IronNova, pulse.center);
+            SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::FireBurst : Core::SoundCue::GroundBreak, pulse.center);
             auto attack = Core::RollGrantedAttack(strength * slot.supportAreaDamageMult, *snap, Roll(), Roll());
             if (skill.Ancestral()) Core::ConvertCombust(attack.base, 0, 0);
             const auto extra = WarcryRuntime::TakeAttack(false, scene.generation);

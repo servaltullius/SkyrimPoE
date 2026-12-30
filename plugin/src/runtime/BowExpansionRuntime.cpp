@@ -206,7 +206,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
             if (SaveLoad::IsTestSessionOpen() && damage > 0 && field.age < field.Values().duration &&
                 AilmentRuntime::OverlappingGround(field.at, 0, field.scene.generation).fire.TotalAverage() > 0)
                 ++g_counts.oilIgnitions;
-            SoundEffects::Play(Core::SoundCue::CastFire, field.at);
+            SoundEffects::Play(Core::SoundCue::OilIgnite, field.at);
         }
 
         void Apply(const Pulse& pulse)
@@ -227,7 +227,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 if (gas) {
                     if (field.justStarted) ProjectileRuntime::DrawPoisonBurst(field.at, radius);
                 }
-                if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::CycloneWhoosh, field.at);
+                if (field.justStarted && tornado) SoundEffects::Play(Core::SoundCue::TornadoStart, field.at);
                 if (field.justStarted && kind == Effect::OilGrenade)
                     ModelEffects::Play(ModelEffects::kOilSplash, field.at, radius / ModelEffects::kModelRadius, Core::kOilSplashSec);
             }
@@ -448,7 +448,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         const auto more = 1.0f + 0.1f * static_cast<float>(std::min(spent, 6u));
         ModelEffects::PlayOnPlayer(barrage ? ModelEffects::kBarrageReady : ModelEffects::kFrostNock, ModelEffects::ChestHeight(*player),
             more * player->GetScale(), barrage ? Core::kBarrageReadySec : Core::kFrostNockSec, { std::sin(yaw), std::cos(yaw), 0.0f });
-        SoundEffects::Play(barrage ? Core::SoundCue::BarrageReady : Core::SoundCue::CastCold, player->GetPosition());
+        SoundEffects::Play(barrage ? Core::SoundCue::BarrageReady : Core::SoundCue::FrostNock, player->GetPosition());
         return {};
     }
 
@@ -609,7 +609,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         forward = ProjectileGeometry::NormalizeVec(forward);
         const float radius = static_cast<float>(gem.radiusSkyrim * shot.supports.AttackRadiusMultiplier(*shot.stats));
         ModelEffects::Play(ModelEffects::kFireSmoke, at, radius / ModelEffects::kModelRadius, 0.6f, forward);
-        SoundEffects::Play(Core::SoundCue::CastFire, at);
+        SoundEffects::Play(Core::SoundCue::FireSpray, at);
         for (const auto& enemy : scene->Collect(at, radius)) {
             if (enemy.get() == target) continue;
             const auto offset = enemy->GetPosition() - at;
@@ -734,9 +734,11 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         for (const auto& [serial, cloud] : clouds)  // 원소 지대의 번호와 겹치지 않게 맨 윗자리를 세운다
             ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 63) | serial, ModelEffects::kGasCloud, cloud.at,
                 cloud.radius / ModelEffects::kModelRadius);
-        for (const auto& [serial, twister] : twisters)
+        for (const auto& [serial, twister] : twisters) {
             ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 59) | serial, ModelEffects::kTornado, twister.at,
                 twister.radius / ModelEffects::kModelRadius);
+            SoundEffects::Hold(Core::SoundCue::TornadoLoop, twister.at);
+        }
         for (const auto& [serial, pool] : pools)
             ModelEffects::Hold(ModelEffects::Owner::FieldSpell, (1ULL << 58) | serial, ModelEffects::kOilPool, pool.at,
                 pool.radius / ModelEffects::kModelRadius);

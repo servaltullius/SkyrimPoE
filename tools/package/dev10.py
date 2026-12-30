@@ -529,7 +529,7 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "comet_fall.nif", "comet_burst.nif", "storm_orb.nif", "storm_ground.nif", "vine.nif", "vine_bind.nif",
               "rend_blades.nif", "buried_blade.nif", "rend_crack.nif", "mana_tempest.nif", "tornado.nif", "contagion.nif",
               "earth_burst.nif", "shock_ring.nif", "fire_cry.nif", "ember_rock.nif", "fire_streak.nif", "snipe_draw.nif",
-              "breaker_hit.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
+              "breaker_hit.nif", "armour_shatter.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
               "conflux_fire.nif", "conflux_cold.nif", "conflux_lightning.nif", "ice_wall_a.nif", "ice_wall_b.nif",
               "ice_wall_c.nif",
               "evis_open.nif", "evis_finish.nif", "evis_dash.nif", "evis_dust.nif", "evis_step.nif", "evis_zone.nif",

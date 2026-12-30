@@ -514,6 +514,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             }
             scene.scanIn = 0;
             Fx::Play(Fx::kShadeRise, at, player->GetScale(), Core::kShadeRiseSec);
+            SoundEffects::Play(Core::SoundCue::ShadowBurst, at);
         }
 
         void Hold(Epoch key, const char* model, Point pos, float scale = 1, float yaw = 0)
@@ -680,7 +681,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             const auto radius = 1.5f * kMetre;
             if (burst.poisoned) Fx::Play(Fx::kPlagueSplash, burst.point, radius / Fx::kModelRadius, 0.4f);
             else Fx::Play(Fx::kShadowBurst, burst.point, radius / Fx::kModelRadius, Core::kShadowBurstSec);
-            SoundEffects::Play(burst.poisoned ? Core::SoundCue::PoisonBurst : Core::SoundCue::ShadowStrike, burst.point);
+            SoundEffects::Play(burst.poisoned ? Core::SoundCue::PoisonBurst : Core::SoundCue::ShadowBurst, burst.point);
             for (const auto& actor : SkillExecution::CollectHostileTargets(player, burst.point, radius)) {
                 auto* target = actor.get();
                 if (!Current(scene, player) || !Enemy(scene, player, target) ||
@@ -703,7 +704,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             if (!Valid(scene, player, cast)) return;
             const auto radius = cast.Radius(cast.data.graspRadius);
             Fx::Play(Fx::kShadowBurst, at, radius / Fx::kModelRadius, Core::kShadowBurstSec);
-            SoundEffects::Play(Core::SoundCue::ShadowStrike, at);
+            SoundEffects::Play(Core::SoundCue::ShadowBurst, at);
             for (const auto& actor : SkillExecution::CollectHostileTargets(player, at, radius)) {
                 if (Enemy(scene, player, actor.get()) && Clear(player, at + Point{ 0, 0, 55 }, G::ActorAimCenter(actor.get())))
                     (void)Hit(scene, player, cast, actor.get(), Part::Grasp, Hand::Main, cast.data.graspFactor);
@@ -929,7 +930,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             };
             SkillMotion::Strike(std::clamp(cast.period, 0.08, 0.4), aim, step > 0,
                 night ? Core::SkillMotion::Flurry : Core::SkillMotion::Stabs);
-            SoundEffects::Play(cast.ambush.hidden ? Core::SoundCue::ShadowStrike : Core::SoundCue::CycloneWhoosh, at);
+            SoundEffects::Play(cast.ambush.hidden ? Core::SoundCue::ShadowStrike : Core::SoundCue::DaggerSlash, at);
             if (stage.spirits) SoundEffects::Play(Core::SoundCue::EchoStrike, at);
             sweep(at, false);
             // Echo the whole step, not each enemy or hand hit by the step.
@@ -1020,7 +1021,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     const bool dark = cast.spectral || cast.ambush.hidden || cast.ambush.expended > 0;
                     if (dark) {
                         if (whirl) Fx::PlayOnPlayer(Fx::kShadowSlash, 66.0f, 1.0f, Core::kShadowSlashSec, action.aim);
-                        SoundEffects::Play(Core::SoundCue::ShadowStrike, player->GetPosition());
+                        SoundEffects::Play(Core::SoundCue::ShadowBurst, player->GetPosition());
                     }
                     if (!whirl) Fx::Play(dark ? Fx::kKnifeThrowShadow : Fx::kKnifeThrow, G::ActorAimCenter(player), player->GetScale(), Core::kKnifeThrowSec, action.aim);
                     SoundEffects::Play(whirl ? Core::SoundCue::WhirlingDaggers : Core::SoundCue::KnifeThrow, player->GetPosition());

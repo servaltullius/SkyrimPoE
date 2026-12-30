@@ -115,18 +115,18 @@ def add(name,n,note,layers,low=48,high=12500,trim=0,pitch=86,time=4,cut=150,
     sheen={
         'aura_silver':.8,'aura_blue':1,'aura_cold':1.3,'aura_fire':1.5,
         'aura_lightning':.8,'aura_green':1.6,'aura_plague':1,'aura_gold':.3,
-        'aura_elemental':1.7,'iron_nova':1,'iron_nova_strong':1.6,'arctic_shield':2,
+        'aura_elemental':1.7,'iron_nova':1,'iron_nova_strong':1.6,
         'cyclone_whoosh':1.6,'cyclone_whoosh_slow':1.1,'cyclone_fire':1.3,
         'cyclone_cold':1.2,'cyclone_lightning':.7,
         'poison_burst':.6,
-        'cast_lightning':1.6,'cast_fire':1,'cast_cold':1.8,
+        'cast_lightning':1.6,'cast_cold':1.8,
         'nova_cold':1.8,'thunder':-.5,'beam':.5,'snap':-1,
-        'volley_arrows':2,'volley_hail':.8,'arrow_hit':-.6,'hail_hit':-2.7,
+        'volley_arrows':2,'volley_hail':.8,'arrow_hit':-.6,
         'idle_fire':2,'idle_cold':1.7,'idle_lightning':1,'ground_fire':2,
         'ground_cold':.3,'dart_charge':.7
     }
     eq=dict(low_cut_hz=low,high_cut_hz=high,high_shelf=dict(hz=4650,gain_db=sheen.get(name,-2)))
-    if name in ('cast_fire','ground_fire','idle_fire'):
+    if name in ('ground_fire','idle_fire'):
         eq['peak']=dict(hz=480,gain_db=-2.2,q=.85)
     chain=dict(eq=eq,saturation=dict(drive=sat,mix=.48))
     if name in ('cast_cold','nova_cold','volley_arrows'):
@@ -147,21 +147,6 @@ add('cast_lightning',3,'번개 주문을 쏠 때 (전기불꽃, 구형 번개, �
     air(.053,.325,7,[[0,3300],[.05,1050],[.14,1940],[.325,290]],3,.023,flutter=(54,.78)),
     wash(.15,1.19,-9,[[0,4100],[.42,1540],[1,630]],fl=(17,.49))
 ]+body(.081,.387,109,-1)+fork(.009,.521,15,1,41),crackle=True)
-
-add('cast_fire',3,'화염구를 던질 때',[
-    air(0,.395,3,[[0,840],[.034,4840],[.158,2020],[.36,630]],1.18,.042,color='white'),
-    play((181580,.196),.014,.546,-290,4,hp(1320)),
-    play((242721,2.953),.01,1.092,1244,9,hp(248),arc(1.092,.099,.645)),
-    play((237407,.103),.037,.595,-1033,2,hp(1750),arc(.56,.09,.46)),
-    air(.01,.556,2,[[0,450],[.079,2240],[.291,810],[.556,350]],.65,.071,flutter=(18,.45)),
-    edge(0,2700,-1,.06),rush(0,.25,310,1290,230,4,.185),
-    play((386380,0),.037,.43,-1150,-11,lp(3900)),
-    play(TORCH,0,.55,150,3,lp(1600)),
-    play((33943,3.115),.019,1.04,615,0,lp([[0,5600],[.68,1140]]),arc(1.04,.105,.46)),
-    air(.037,.65,5,[[0,1480],[.081,630],[.34,240],[.65,170]],.82,.061,flutter=(13,.42)),
-    play((418274,2.03),.137,.745,-421,-5,hp(1280)),
-    wash(.157,1.382,-7,430,.075,.74,(8,.34))
-]+body(.051,.47,94,.3),low=39,high=9600)
 
 add('cast_cold',3,'서리 구체를 밀어 낼 때',[
     edge(0,3400,-4,.047),rush(.029,.344,410,2580,360,4,.231),
@@ -286,20 +271,6 @@ add('hail_fall',4,'우박이 떨어질 때',[
     play((237407,.081),.185,.12,820,0,hp(3350),swell(.14,.51))
 ],low=380,trim=-13,pitch=273,cut=438,time=2.8,cat='foley')
 
-add('hail_hit',5,'우박이 땅에 부딪칠 때',[
-    edge(0,5100,0,.041),
-    play([(406073,.01),(166510,.029),(406073,.007),(401346,4.035),(406073,0)],0,.153,355,2,hp(238)),
-    play([(155620,1.078,4),(389804,.302,-3),(155620,6.72),(119452,.577),(155620,1.137,6)],
-         .003,.433,488,2,hp(770),arc(.433,.034,.41)),
-    play(SLUSH,.013,.188,-195,4,hp(784)),
-    play(CRACK,.024,.214,715,0,hp(530)),
-    play([(262634,.265,7),(262634,.838,3),(262634,.497,6),(119452,1.42,8),(390172,2.2)],
-         .092,.46,51,3,hp(1170),arc(.493,.06,.5)),
-    air(.005,.143,6,480,1,.007),
-    wash(.056,.979,-11,3280,.077,.7,(13,.41))
-]+chips(.049,.367,6,-27,941,True),low=247,high=10300,trim=-11,pitch=270,
-    gain=3.6,time=6.3,crackle=True,cat='impact')
-
 # Gathering pushes out from the ground. Absorption folds in much earlier.
 def bed(d,hz,db,q,mod=0):
     layer=noise(0,d,'pink',gain=db,filt=bp(hz,q))
@@ -376,7 +347,7 @@ add('dart_charge',2,'박힌 서리 화살침이 터지기 직전 0.5초',[
 ],time=0,pitch=71)
 
 if __name__=='__main__':
-    assert len(sounds)==19 and sum(s['variants'] for s in sounds)==54
+    assert len(sounds)==17 and sum(s['variants'] for s in sounds)==46
     add('poison_burst', 4, '독 폭발 화살의 폭발', [
         # Split the membrane, then push a short ring of pressure through the liquid.
         play([(361030,0),(402402,.038,2),(360942,0),(148972,.189,-1)],0,.36,-332,7,hp(168)),
@@ -548,17 +519,6 @@ if __name__=='__main__':
     add('iron_nova_strong',3,'철의 수호 · 완전 방출',nova(True),low=33,trim=0,
         time=3,cat='impact',crackle=True)
 
-    add('arctic_shield',3,'한기의 방어구 · 마른 얼음이 돋아 갈라짐',[
-        edge(0,5360,-4,.041), rush(.002,.291,710,4230,980,5,.372),
-        play(FIBRE,.016,.273,31,2,hp(630)),
-        play([(155620,1.092,4),(389804,.306,-3),(155620,6.71)],.073,.464,448,3,hp(1260)),
-        play(SLUSH,.039,.278,-182,3,hp(632)),
-        play((119452,.55),.086,.663,256,3,hp(1070)),
-        play((155620,1.228),.131,.536,354,7,hp(1750)),
-        play([(390172,1.92),(390172,2.47),(390172,2.8)],.223,.534,386,7,hp(676)),
-        wash(.094,1.128,-10,2950,.078,.93)
-    ]+chips(.124,.557,8,-22,49,True),low=197,high=12800,trim=-7,pitch=170,crackle=True)
-
     add('time_of_need',2,'긴요한 시기 · 회복의 빛',[
         rush(0,.731,152,1320,310,2,.421,1.47),
         wash(.046,1.301,2,[[0,360],[.231,1720],[.476,3290],[1.25,1750]],.268,1.8),
@@ -696,18 +656,6 @@ if __name__=='__main__':
                 play(SNAP,t-.009,.125,-535,g+3,hp(320)),
                 shard(t,966,g-11,.046),shard(t+.008,1634,g-16,.04),
                 play((255617,.004),t+.002,.349,-820,g-10,hp(430),arc(.349,.01,.38))]
-
-    add('mark_cast',2,'저격수의 징표 · 조준이 조여들어 걸림',[
-        rush(0,.235,620,3900,1500,2,.86,2.2),
-        play([(400653,.363),(400653,1.313)],0,.225,-240,2,hp(700),swell(.225,.92)),
-        play([(330963,.706),(330967,.405)],.015,.2,520,-3,hp(900),swell(.2,.85)),
-        edge(.216,5200,3,.026),
-        play([(364728,.712),(364724,.309)],.214,.13,-280,4,hp(420)),
-        play((363623,.118),.216,.12,-620,3,hp(300)),
-        shard(.218,1320,-9,.05),shard(.224,1980,-14,.06),
-        play((178178,.006),.218,.55,-520,-7,hp(900)),
-        wash(.22,.62,-9,[[0,3400],[.2,1700],[.6,900]],.02,1.2)
-    ],low=160,high=11500,trim=-5,pitch=45,time=2)
 
     add('mark_activate',3,'저격수의 징표 · 치명타가 징표를 소모함',[
         rush(0,.10,900,4000,2100,0,.85,1.8),

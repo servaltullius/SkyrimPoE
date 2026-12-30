@@ -120,7 +120,7 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
                     current.debuffs.Apply(field, count, rarity, unique);
                 }
                 if (!field.bomb) ModelEffects::Play(field.chaosCurse ? ModelEffects::kDespairHit : ModelEffects::kWeaknessHit,
-                    actor->GetPosition() + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(), Core::kCurseHitSec);
+                    ModelEffects::BodyCenter(*actor), actor->GetScale(), Core::kCurseHitSec);
             }
         }
     }

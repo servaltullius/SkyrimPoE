@@ -102,6 +102,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             bool fire{}, cold{}, lightning{};
             bool overgrown{};  // 비에 젖어 더 자란 덩굴
             double fed{};      // 살아있는 폭탄이 삼킨 피해의 비율
+            Point chest;       // 그 폭탄을 품은 가슴
             unsigned requested{};
             bool done{};
         };
@@ -294,8 +295,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 incoming.instance = instance;
                 current = incoming;
             }
-            ModelEffects::Play(ModelEffects::kDespairHit, actor->GetPosition() +
-                Point{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(), Core::kCurseHitSec);
+            ModelEffects::Play(ModelEffects::kDespairHit, ModelEffects::BodyCenter(*actor), actor->GetScale(), Core::kCurseHitSec);
         }
 
         void SpreadFrom(const FieldScene& scene, const Spread& death, double dt, std::uint64_t epoch)
@@ -307,7 +307,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             for (const auto& target : scene.Collect(death.at, rules.radius)) {
                 if (!Current(scene, epoch)) return;
                 if (target->GetFormID() == death.dead) continue;
-                if (!std::exchange(heard, true)) SoundEffects::Play(Core::SoundCue::PoisonBurst, death.at);
+                if (!std::exchange(heard, true)) SoundEffects::Play(Core::SoundCue::Contagion, death.at);
                 Infect(scene, target.get(), rules, death.infection.hops + 1, death.infection.instance);
                 if (curse && curse->duration > 0) ElementalFieldRuntime::ApplyCurse(scene, target.get(), *curse);
                 if (death.chaosIgnite > 0)
@@ -379,7 +379,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             for (std::size_t i = 0; i < std::min(infected.size(), kSmoking); ++i) {
                 const auto actor = infected[i].get();
                 if (!actor || !scene.Eligible(actor.get())) continue;
-                ModelEffects::Hold(kVisual, kOnBody | actor->GetFormID(), ModelEffects::kContagion, actor->GetPosition(), actor->GetScale());
+                ModelEffects::Hold(kVisual, kOnBody | actor->GetFormID(), ModelEffects::kContagion, ModelEffects::BodyFeet(*actor), actor->GetScale());
             }
             for (std::size_t i = 0; i < std::min(soaked.size(), kSmoking); ++i) {
                 const auto actor = soaked[i].get();
@@ -391,8 +391,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 const auto actor = handle.get();
                 if (!actor || !scene.Eligible(actor.get())) continue;
                 ModelEffects::Hold(kVisual, (std::uint64_t{ 1 } << 63) | actor->GetFormID(), ModelEffects::kDecayCoat,
-                    actor->GetPosition() + Point{ 0, 0, ModelEffects::ChestHeight(*actor) },
-                    actor->GetScale() * static_cast<float>(0.35 + 0.65 * fraction));
+                    ModelEffects::BodyCenter(*actor), actor->GetScale() * static_cast<float>(0.35 + 0.65 * fraction));
             }
             for (const auto& death : spreads) if (Current(scene, epoch)) SpreadFrom(scene, death, dt, epoch);
             for (const auto& hit : transfers) {
@@ -514,8 +513,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                         withered.push_back(actor);
                     }
                     for (std::size_t j = 0; j < std::min<std::size_t>(withered.size(), 8); ++j)
-                        ModelEffects::Play(ModelEffects::kDespairHit, withered[j]->GetPosition() +
-                            Point{ 0, 0, ModelEffects::ChestHeight(*withered[j]) }, withered[j]->GetScale() * 0.6f, Core::kCurseHitSec);
+                        ModelEffects::Play(ModelEffects::kDespairHit, ModelEffects::BodyCenter(*withered[j]), withered[j]->GetScale() * 0.6f, Core::kCurseHitSec);
                 } else if (s.kind == Kind::Conflux && !conflux) {
                     conflux = true;
                     bool changed{};
@@ -679,6 +677,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             switch (r.kind) {
             case Kind::Tornado:
                 hold(ModelEffects::kTornado, z.at, scale);
+                SoundEffects::Hold(Core::SoundCue::TornadoLoop, z.at);
                 // 삼킨 지면의 원소가 바람에 섞인다.
                 if (z.surface.fire.TotalAverage() > 0) hold(ModelEffects::kTornadoFire, z.at, scale, 1);
                 if (z.surface.cold) hold(ModelEffects::kTornadoCold, z.at, scale, 2);
@@ -701,7 +700,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
                 break;
             // 삼킨 피해만큼 부푼다.
-            case Kind::LivingBomb: hold(ModelEffects::kLivingBomb, z.at + Point{ 0, 0, 78 }, 0.7f + 0.6f * static_cast<float>(z.fed)); break;
+            case Kind::LivingBomb: hold(ModelEffects::kLivingBomb, z.chest, 0.7f + 0.6f * static_cast<float>(z.fed)); break;
             case Kind::Thunderstorm: hold(ModelEffects::kRainfall, z.at, scale); break;
             case Kind::Entangle:
                 for (std::size_t i = 0; i + 1 < z.floor.size() && i < 32; ++i) {
@@ -721,7 +720,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     const auto actor = vine.actor.get();
                     if (!actor || actor->IsDead() || !actor->Is3DLoaded() ||
                         std::ranges::none_of(vine.expiry, [&](double expiry) { return expiry > z.clock.elapsed; })) continue;
-                    ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind, actor->GetPosition(), actor->GetScale());
+                    ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind, ModelEffects::BodyFeet(*actor), actor->GetScale());
                 }
                 break;
             default: break;
@@ -845,7 +844,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 });
                 auto* target = best->get();
                 struck.insert(target->GetFormID());
-                auto to = target->GetPosition() + Point{ 0, 0, ModelEffects::ChestHeight(*target) };
+                const auto to = ModelEffects::BodyCenter(*target);
                 ProjectileRuntime::DrawArcBolt(from, to);
                 BladePillarRuntime::OnLightningBeam(from, to);
                 (void)Hit(z.cast, target, z.token);
@@ -895,6 +894,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 // 화염 주입을 쓴 폭풍은 불덩이가 더 크다.
                 else ModelEffects::Play(index == 2 ? ModelEffects::kFrostStreak : ModelEffects::kFireStreak, at,
                     index == 1 && z.fire ? 1.45f : 1.0f, Core::kFireStreakSec, z.direction);
+                // 번개는 벼락을 그릴 때 천둥이 난다.
+                if (index != 3) SoundEffects::Play(index == 2 ? Core::SoundCue::HailHit : Core::SoundCue::FirestormHit, at);
                 if (index == 1) ProjectileRuntime::DrawLinger(Core::LingerKind::Fire, at, static_cast<float>(src->radiusSkyrim));
                 Blast(z, at, scene, src, src->radiusSkyrim, z.fire ? 1 + s.fireDamagePct / 100.0 : 1.0);
             };
@@ -946,6 +947,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 if (ice.life > 0) continue;
                 const auto factor = s.CrystalMultiplier(z.clock.elapsed, manual);
                 ModelEffects::Play(ModelEffects::kWallBreak, ice.at, 1.0f, Core::kWallBreakSec, z.direction);
+                SoundEffects::Play(Core::SoundCue::WallBreak, ice.at);
                 Blast(z, ice.at, scene, Source(z.cast, 1), s.radius, factor);
                 if (z.lightning) {
                     const auto* extra = Source(z.cast, 2);
@@ -969,10 +971,12 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 const auto actor = seed.actor.get();
                 if (!actor || !scene.Eligible(actor.get())) { z.done = true; return; }
                 z.at = actor->GetPosition();
+                z.chest = ModelEffects::BodyCenter(*actor);
                 z.fed = seed.total > 0 ? std::clamp(1.0 - seed.remaining / seed.total, 0.0, 1.0) : 0.0;
                 return;
             }
             z.done = true;
+            SoundEffects::Play(Core::SoundCue::BombBurst, seed.at);
             Blast(z, seed.at, scene, Source(z.cast, 1), z.rules.radius);
             if (Current(scene, z.token)) InfusionRuntime::LeaveRemnants(Infusion::Fire, 1, seed.at, scene.generation, true,
                 z.cast.gen1.additionalRemnantChancePct, z.cast.gen1.remnantPickupRangeIncPct);
@@ -997,7 +1001,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (z.cast.gen1.infused) {
                         ModelEffects::Play(ModelEffects::kSnapFire, z.at, size * 0.8f, 1.0f);
                         ModelEffects::Play(ModelEffects::kFireEmbers, z.at, size, Core::kFireEmbersSec);
-                        SoundEffects::Play(Core::SoundCue::CastFire, z.at);
+                        SoundEffects::Play(Core::SoundCue::FireBurst, z.at);
                     }
                     Blast(z, z.at, scene, Core::FindGen1Source(z.cast.gen1, Core::DamageSourceRole::Primary), s.radius);
                 }
@@ -1177,7 +1181,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                         --left;
                     }
                 }
-                SoundEffects::Play(Core::SoundCue::PoisonBurst, point);
+                SoundEffects::Play(Core::SoundCue::Contagion, point);
                 return true;
             }
             const auto level = MapDeviceRuntime::GetMapKillContext(target->GetFormID(), 0).rewardMonsterLevel;
@@ -1247,9 +1251,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             }
         }
         const auto cue = s.kind == Kind::Orb || s.kind == Kind::Thunderstorm ? Core::SoundCue::CastLightning :
-            s.kind == Kind::Comet || s.kind == Kind::Wall ? Core::SoundCue::CastCold :
+            s.kind == Kind::Comet ? Core::SoundCue::CastCold :
+            s.kind == Kind::Wall ? Core::SoundCue::WallRise :
             s.kind == Kind::LivingBomb || s.kind == Kind::Firestorm ? Core::SoundCue::CastFire :
-            s.kind == Kind::Tornado ? Core::SoundCue::CycloneWhoosh :
+            s.kind == Kind::Tornado ? Core::SoundCue::TornadoStart :
             s.kind == Kind::Entangle ? Core::SoundCue::VineBind : Core::SoundCue::OfferingRaise;
         SoundEffects::Play(cue, z->at);
         if (s.kind == Kind::Comet) SoundEffects::Play(Core::SoundCue::CometFall, z->at);

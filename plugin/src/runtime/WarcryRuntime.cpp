@@ -92,11 +92,6 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
         constexpr double kLinkEverySec = 1.2;
         double g_linkWait{};
 
-        RE::NiPoint3 Chest(const RE::Actor& actor)
-        {
-            return actor.GetPosition() + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(actor) };
-        }
-
         void ShowLink(const RE::NiPoint3& from, const RE::NiPoint3& to)
         {
             ModelEffects::PlayAlong(ModelEffects::kWhisperLink, from, to, 200.0f, Core::kWhisperLinkSec, 0.0f);
@@ -112,8 +107,8 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             RE::NiPointer<RE::Actor> last;
             for (std::size_t i = 0; i < std::min(linked.size(), kMostLinksShown + 1); ++i) {
                 auto actor = linked[i].get();
-                if (!actor || actor->IsDead()) continue;
-                if (last) ShowLink(Chest(*last), Chest(*actor));
+                if (!actor || actor->IsDead() || !actor->Is3DLoaded()) continue;
+                if (last) ShowLink(ModelEffects::BodyCenter(*last), ModelEffects::BodyCenter(*actor));
                 last = std::move(actor);
             }
         }
@@ -134,7 +129,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             const double radius = skill.explosionRadius;
             BowExpansionRuntime::IgniteArea(burst.at, static_cast<float>(radius), scene.generation);
             SkillExecution::SpawnAreaVfx(burst.at, FormIds::kVfxFireBurst, static_cast<float>(radius));
-            SoundEffects::Play(Core::SoundCue::CastFire, burst.at);
+            SoundEffects::Play(Core::SoundCue::FireBurst, burst.at);
             static thread_local std::mt19937_64 rng{ std::random_device{}() };
             std::uniform_real_distribution<double> roll(0.0, 1.0);
             auto attack = Core::RollGrantedAttack(skill.explosionMultiplier * slot.supportAreaDamageMult, stats, roll(rng), roll(rng));
@@ -299,7 +294,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             const auto mouth = at + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(player) };
             ModelEffects::PlayOnPlayer(ModelEffects::kDespairHit, ModelEffects::ChestHeight(player), player.GetScale(), Core::kCurseHitSec);
             for (std::size_t i = 0; i < std::min(targets.size(), kMostLinksShown); ++i)
-                if (const auto target = targets[i].actor.get()) ShowLink(mouth, Chest(*target));
+                if (const auto target = targets[i].actor.get()) ShowLink(mouth, ModelEffects::BodyCenter(*target));
             SoundEffects::Play(Core::SoundCue::CurseDespair, at);
         }
         return {};

@@ -89,6 +89,27 @@ namespace SkyrimPoE::Runtime::ModelEffects
         }
     }
 
+    RE::NiPoint3 BodyCenter(const RE::Actor& actor)
+    {
+        const auto chest = actor.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ChestHeight(actor) };
+        const auto* root = actor.Is3DLoaded() ? actor.Get3D(false) : nullptr;
+        const auto* race = actor.GetRace();
+        const auto* parts = race ? race->bodyPartData : nullptr;
+        const auto* torso = parts ? parts->parts[RE::BGSBodyPartDefs::LIMB_ENUM::kTorso] : nullptr;
+        if (!root || !torso || torso->targetName.empty()) return chest;
+        const auto* bone = const_cast<RE::NiAVObject*>(root)->GetObjectByName(torso->targetName);
+        if (!bone) return chest;
+        // 막 불러온 몸의 뼈는 아직 원점에 있다.
+        const auto at = bone->world.translate;
+        return at.GetDistance(chest) < 400.0f * std::max(1.0f, actor.GetScale()) ? at : chest;
+    }
+
+    RE::NiPoint3 BodyFeet(const RE::Actor& actor)
+    {
+        const auto center = BodyCenter(actor);
+        return { center.x, center.y, actor.GetPosition().z };
+    }
+
     bool Play(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward,
         const Core::FloorNormal& up)
     {

@@ -505,7 +505,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const auto hand = c.left ? Hand::Off : Hand::Main;
             const auto impact = directAim ? Effect::DirectStrike : Effect::Attack;
             const double splash = c.contact.splashRadius * kScale;
-            ModelEffects::Play(ModelEffects::kBreakerHit, center + Point{ 0, 0, ModelEffects::ChestHeight(*actor) }, actor->GetScale(),
+            ModelEffects::Play(ModelEffects::kBreakerHit, ModelEffects::BodyCenter(*actor), actor->GetScale(),
                 Core::kBreakerHitSec, center - origin);
             if (splash > 0) ShockWave(center, splash);
             SoundEffects::Play(Cue::IronNova, center);
@@ -608,7 +608,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             BreakGround(hammer.at, c.Radius());
             Flame(hammer.at, c.Radius());
             SoundEffects::Play(Cue::ArmourBreak, hammer.at);
-            SoundEffects::Play(Cue::CastFire, hammer.at);
+            SoundEffects::Play(Cue::ForgeSlam, hammer.at);
             Crush::Wave wave;
             for (unsigned i = 0; i < data.count; ++i) {
                 Crush::Trace trace;
@@ -649,7 +649,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                         s.pillars.erase(s.pillars.begin() + i);
                         ModelEffects::Drop(Owner::Crush, pillar.visual);
                         BreakGround(pillar.at, 70.0);
-                        SoundEffects::Play(Cue::IronNova, pillar.at);
+                        SoundEffects::Play(Cue::GroundBreak, pillar.at);
                         Pulse(s, *pillar.source, pillar.at, Effect::Burst, pillar.source->data.SpikeMultiplier(count));
                     }
                     if (s.hammer.gem && inCryRange(s.lodged.at) &&
@@ -757,7 +757,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const auto center = sunder ? (*ground + from) * 0.5f : *ground;
             const double radius = sunder ? std::max(c.Radius(), length * 0.7) : c.Radius();
             BreakGround(center, radius, direction);
-            if (!job.step) SoundEffects::Play(Cue::IronNovaStrong, center);
+            if (!job.step) SoundEffects::Play(Cue::GroundBreak, center);
             job.wave.Step();
             const auto extra = c.data.SpikeMultiplier(static_cast<unsigned>(s.pillars.size()));
             std::vector<std::pair<ID, Point>> bursts;
@@ -787,7 +787,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 }
                 s.pillars.push_back({ job.source, *ground, s.now + c.data.duration * c.duration, ++s.serial });
                 BreakGround(*ground, 55.0);
-                SoundEffects::Play(Cue::IronNova, *ground);
+                SoundEffects::Play(Cue::GroundBreak, *ground);
                 return true;
             }
             if (sunder && job.step >= c.data.count) return true;
@@ -804,7 +804,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             else if (leap) ModelEffects::Play(ModelEffects::kLeapLand, center,
                 static_cast<float>(radius / ModelEffects::kModelRadius), Core::kLeapLandSec);
             else BreakGround(center, radius);
-            SoundEffects::Play(fiery ? Cue::CastFire : leap ? Cue::LeapLand : Cue::IronNovaStrong, center);
+            SoundEffects::Play(fiery ? Cue::ForgeSlam : leap ? Cue::LeapLand : Cue::GroundBreak, center);
             // 선대의 힘이 실린 강타. 혼이 같은 자리를 함께 내리친다.
             if (c.ancestor.boosted) {
                 ModelEffects::Play(ModelEffects::kEchoSlash, center + Point{ 0, 0, 50 },
@@ -988,7 +988,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const auto at = s.sprayAt;
             const auto facing = s.sprayFacing;
             PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Endurance, 1, s.scene.generation);
-            SoundEffects::Play(Cue::CastFire, at);
+            SoundEffects::Play(Cue::FireSpray, at);
             for (const float angle : { -0.87f, 0.0f, 0.87f }) {
                 const auto heading = ProjectileGeometry::RotateYaw(facing, angle);
                 Flame(at + heading * static_cast<float>(source->Radius() * 0.45), source->Radius() * 0.5);

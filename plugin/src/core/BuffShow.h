@@ -64,6 +64,7 @@ namespace SkyrimPoE::Core
     inline constexpr float kFireCrySec = 1.3f;
     inline constexpr float kFireStreakSec = 0.45f;
     inline constexpr float kBreakerHitSec = 0.9f;
+    inline constexpr float kArmourShatterSec = 1.1f;
     inline constexpr float kEvisOpenSec = 0.7f;
     inline constexpr float kEvisFinishSec = 1.3f;
     inline constexpr float kEvisDashSec = 0.24f;

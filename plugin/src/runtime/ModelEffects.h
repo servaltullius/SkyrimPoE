@@ -172,6 +172,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kFireCry = "SkyrimPoE\\vfx\\fire_cry.nif";  // 불타는 함성
     inline constexpr const char* kEmberRock = "SkyrimPoE\\vfx\\ember_rock.nif";  // 날아가는 불덩이. 반복. 한가운데. 너비 20
     inline constexpr const char* kSnipeDraw = "SkyrimPoE\\vfx\\snipe_draw.nif";  // 저격을 당기는 동안 도는 바람. 반복. 가슴
+    inline constexpr const char* kArmourShatter = "SkyrimPoE\\vfx\\armour_shatter.nif";  // 방어구가 완전히 부서진 몸. 가슴
     inline constexpr const char* kBreakerHit = "SkyrimPoE\\vfx\\breaker_hit.nif";  // 방어구 파괴자가 때린 몸. 가슴, +Y가 때린 쪽
 
     // 조건이 맞을 때만 나는 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
@@ -236,6 +237,10 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
+    // 적의 몸에 붙는 모델의 자리. 비틀거리거나 밀린 몸은 GetPosition()에서 40유닛 넘게 벗어나므로 보이는 몸통 뼈를 따른다.
+    [[nodiscard]] RE::NiPoint3 BodyCenter(const RE::Actor& actor);
+    // 그 몸통의 발밑
+    [[nodiscard]] RE::NiPoint3 BodyFeet(const RE::Actor& actor);
 
     // 한 번 재생하고 사라지는 연출. 띄우지 못했으면 거짓이다.
     // forward는 모델의 +Y가 향할 방향이고 수평 성분만 쓴다. 길이가 없으면 돌리지 않는다.

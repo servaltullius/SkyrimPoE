@@ -596,7 +596,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
             ModelEffects::Play(ModelEffects::kBladeCut, event.at + kChest,
                 radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, event.direction);
-            SoundEffects::Play(Core::SoundCue::CycloneWhoosh, event.at);
+            SoundEffects::Play(Core::SoundCue::BladeSwing, event.at);
         }
 
         void Echo(const AfterHit& event)
@@ -791,7 +791,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
             if (gladiator && spent) SpawnDisks(plan, at, direction);
             ModelEffects::Play(ModelEffects::kBladeCut, at + kChest, radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, direction);
-            SoundEffects::Play(Core::SoundCue::CycloneWhoosh, at);
+            SoundEffects::Play(Core::SoundCue::BladeSwing, at);
             if (Valid(plan) && order == g_nextSwing.load()) {
                 g_state.stance = plan;
                 g_state.stanceSwing = order;
@@ -873,7 +873,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 Pillar(plan, p);
                 last = p;
             }
-            SoundEffects::Play(Core::SoundCue::IronNovaStrong, path.back());
+            SoundEffects::Play(Core::SoundCue::GroundBreak, path.back());
         }
 
         bool Advance(Element& e, double dt)
