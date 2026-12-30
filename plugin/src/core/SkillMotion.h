@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-// 새 스킬을 쓰는 동안 캐릭터가 하는 동작(결정 575). 피해와 재사용 시간은 이 파일을 읽지 않는다.
+// 새 스킬을 쓰는 동안 캐릭터가 하는 동작(결정 581). 피해와 재사용 시간은 이 파일을 읽지 않는다.
 namespace SkyrimPoE::Core
 {
     // 값은 OAR 조건이 읽는 액터값 Variable09이고 tools/package/skill_motions.py의 표와 같아야 한다.

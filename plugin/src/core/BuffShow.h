@@ -25,7 +25,7 @@ namespace SkyrimPoE::Core
     inline constexpr float kTailwindSec = 1.2f;
     inline constexpr float kFragmentShotSec = 0.7f;
     inline constexpr float kFragmentShatterSec = 0.9f;
-    // 새 스킬(결정 575)
+    // 새 스킬(결정 581)
     inline constexpr float kEviscerateSec = 0.85f;
     inline constexpr float kEngageRiposteSec = 1.1f;
     inline constexpr float kSandBurstSec = 1.3f;

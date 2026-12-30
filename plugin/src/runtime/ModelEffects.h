@@ -93,7 +93,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kFragmentShot = "SkyrimPoE\\vfx\\fragment_shot.nif";    // 총구에서 퍼지는 쇳조각. +Y가 앞
     inline constexpr const char* kFragmentShatter = "SkyrimPoE\\vfx\\fragment_shatter.nif";  // 동결을 깨는 얼음 파편. 반경에 맞춘다
 
-    // 많이 쓰는 새 스킬의 전용 연출(결정 575). 한 번짜리의 길이는 core/BuffShow.h
+    // 많이 쓰는 새 스킬의 전용 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
     inline constexpr const char* kEviscerate = "SkyrimPoE\\vfx\\eviscerate.nif";  // 내장 적출의 칼자국. 가슴, +Y가 적. up으로 벨 때마다 기울기를 바꾼다
     inline constexpr const char* kEngageRiposte = "SkyrimPoE\\vfx\\engage_riposte.nif";  // 교전의 반격 폭발. 가슴. 반경에 맞춘다
     inline constexpr const char* kSandDisc = "SkyrimPoE\\vfx\\sand_disc.nif";  // 모래돌풍. 반복. 발밑. 반경에 맞춘다
