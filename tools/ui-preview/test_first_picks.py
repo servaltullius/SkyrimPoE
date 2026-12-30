@@ -179,3 +179,20 @@ def test_highlight_only_before_the_first_allocation(tree_page):
     js(f"send('treeAllocatePath', {{nodes: [{second}]}})")
     wait("lines('cls.Ranger') === 'gold,gold'")
     assert not errors
+
+
+def test_ascendancy_nodes_do_not_hide_the_first_picks(tree_page):
+    _, _, js, wait, _, errors = tree_page
+    open_tree(tree_page, "poe2", (1920, 1080))
+    js("send('treeSelectClass', {classContentId: 'cls.Ranger'})")
+    wait("labelled('cls.Ranger') && lines('cls.Ranger') === 'pick,pick'")
+    js("ascendancy = classOf('cls.Ranger').ascendancies.find(a => a.startNodeId)")
+    js("send('treeSelectAscendancy', {ascendancyId: ascendancy.id})")
+    wait("panel.tree.ascendancyId === ascendancy.id")
+    js("""send('treeAllocatePath', {nodes: [POE_TREE.nodes.find(n =>
+        n.asc === ascendancy.id && (n.adj || []).includes(ascendancy.startNodeId)).id]})""")
+    wait("panel.tree.allocatedNodes.length === 1")
+    js("drawn = false; requestAnimationFrame(() => requestAnimationFrame(() => { drawn = true; }))")
+    wait("drawn")
+    assert js("labelled('cls.Ranger') && lines('cls.Ranger') === 'pick,pick'")
+    assert not errors

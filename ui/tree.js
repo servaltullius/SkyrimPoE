@@ -300,12 +300,13 @@
       });
     }
 
-    // 아직 한 점도 찍지 않은 캐릭터가 지금 바로 찍을 수 있는 노드. 한 점이라도 찍었거나 포인트가 없으면 비어 있다.
+    // 일반 노드를 아직 하나도 찍지 않은 캐릭터가 지금 바로 찍을 수 있는 노드. 전직 노드만 찍은 캐릭터도 해당한다.
+    // 일반 노드를 하나라도 찍었거나 포인트가 없으면 비어 있다.
     function firstPicks(state) {
-      if (!canUseTree(state) || state.allocatedNodes?.length || !(state.availableNormalPoints > 0)) return [];
-      const none = new Set();
-      return [...activeNormalSeeds(state, none)].filter((id) =>
-        nodeById.has(id) && canAllocateStep(nodeById.get(id), state, none));
+      if (!canUseTree(state) || !(state.availableNormalPoints > 0) || pointUsage(state).normal) return [];
+      const allocated = new Set(state.allocatedNodes);
+      return [...activeNormalSeeds(state, allocated)].filter((id) =>
+        nodeById.has(id) && canAllocateStep(nodeById.get(id), state, allocated));
     }
 
     function pointUsage(state, allocated = new Set(state.allocatedNodes), masteries = state.masterySelections || {}) {
