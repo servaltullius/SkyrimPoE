@@ -25,7 +25,7 @@ namespace SkyrimPoE::Core
         Eclipse, WhirlingDaggers, LeapLaunch, LeapLand, Intimidate, BarrageReady, GasBurst, SnipeReady,
         SnipeBurst, IceMarkBurst, FrostPulse, FrostBomb, CurseWeakness, CurseDespair, WindDance, GhostDance,
         EvisOpen, EvisFinish, ChargeSpend, InfuseSpend, GloryReady, ParryOpen, ShadowStrike, EchoStrike, ArmourBreak,
-        VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, Count
+        VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, FrostHit, EvisEnd, KnifeThrow, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -58,7 +58,7 @@ namespace SkyrimPoE::Core
         { "evis_open", 0.10 }, { "evis_finish", 0.12 }, { "charge_spend", 0.25 }, { "infuse_spend", 0.25 }, { "glory_ready", 0.50 },
         { "parry_open", 0.15 }, { "shadow_strike", 0.12 }, { "echo_strike", 0.10 }, { "armour_break", 0.12 }, { "vine_bind", 0.15 },
         { "infernal_cry", 0.30 }, { "comet_fall", 0.15 }, { "collect_mana", 0.10 }, { "mana_tempest", 0.30 }, { "avatar_rise", 0.30 },
-        { "blade_burst", 0.10 },
+        { "blade_burst", 0.10 }, { "frost_hit", 0.07 }, { "evis_end", 0.30 }, { "knife_throw", 0.08 },
     } };
 
     // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.

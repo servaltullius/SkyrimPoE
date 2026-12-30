@@ -669,6 +669,330 @@
       "banks": [
         "four_crossbow_basic"
       ]
+    },
+    "gem.Eviscerate": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/duelist_eviscerate/onacts/onact_dash.ao",
+          "Metadata/Effects/Spells/duelist_eviscerate/onacts/weapononact.ao",
+          "Metadata/Effects/Spells/duelist_eviscerate/epks/weapongleam.epk"
+        ],
+        "zone": [
+          "Metadata/Effects/Spells/duelist_eviscerate/eviscerate_zone_01.ao"
+        ],
+        "dash": [
+          "Metadata/Effects/Spells/duelist_eviscerate/epks/eviscerate_dash.epk",
+          "Metadata/Effects/Spells/duelist_eviscerate/epks/eviscerate_afterimage.epk"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/duelist_eviscerate/hit_fx.ao",
+          "Metadata/Effects/Spells/duelist_eviscerate/melee_slash_01.ao"
+        ]
+      },
+      "timelines": [
+        "Metadata/Characters/Timelines/sword_flicker_strike/kill_zone.atl"
+      ],
+      "banks": []
+    },
+    "gem.RendingDash": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/duelist_quickdraw/onacts/onact_dash.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/duelist_quickdraw/slashhit_01.ao",
+          "Metadata/Effects/Spells/duelist_quickdraw/slashhit_gush_01.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.EtherealKnives": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/shadow_ethererealknives/projectile_standard.ao"
+        ],
+        "ambush": [
+          "Metadata/Effects/Spells/shadow_ethererealknives/projectile_stealth.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/shadow_ethererealknives/impact_standard.ao"
+        ],
+        "ambushImpact": [
+          "Metadata/Effects/Spells/shadow_ethererealknives/impact_stealth.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.BladeVortex": {
+      "parts": {
+        "blade": [
+          "Metadata/Effects/Spells/shadow_bladevortex/bladevortex_01.ao"
+        ],
+        "pull": [
+          "Metadata/Effects/Spells/shadow_bladevortex/impalepull_01.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.WhirlingBlades": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/shadow_whirlingblades/leap_onact.ao"
+        ],
+        "projectile": [
+          "Metadata/Effects/Spells/shadow_whirlingblades/projectile.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.ShadowAssault": {
+      "parts": {
+        "hit": [
+          "Metadata/Effects/Spells/shadow_shadowassault/dagger_stab.ao"
+        ],
+        "shade": [
+          "Metadata/Effects/Spells/shadow_shadowassault/shadowassault_shadespawn.ao",
+          "Metadata/Effects/Spells/shadow_shadowassault/epks/shade_shadowassault.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.BladeOfNight": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/shadow_blade_of_night/dash_rig.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/shadow_blade_of_night/nightblade_slash_l.ao",
+          "Metadata/Effects/Spells/shadow_blade_of_night/nightblade_slashwave.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Eclipse": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/shadow_eclipse/attached/onact.ao"
+        ],
+        "buff": [
+          "Metadata/Effects/Spells/shadow_eclipse/epks/eclipse_player.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Shroud": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/shadow_cloakingdash/onacts/cloakingshadows.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/shadow_cloakingdash/stealth_aoe_01.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Intimidate": {
+      "parts": {
+        "cry": [
+          "Metadata/Effects/Spells/warcry_insulting/insulting_cry.ao"
+        ],
+        "empowered": [
+          "Metadata/Effects/Spells/warcry_insulting/empowered_aoe.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.FrostBomb": {
+      "parts": {
+        "bomb": [
+          "Metadata/Effects/Spells/cold_frostbomb/frostbomb.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/cold_frostbomb/frostbomb_aoe.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.FrostWall": {
+      "parts": {
+        "wall": [
+          "Metadata/Effects/Spells/cold_frostwall/frostwall_segment.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/cold_frostwall/explosion.ao"
+        ],
+        "infused": [
+          "Metadata/Effects/Spells/cold_frostwall/explosion_infusion_light.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Firestorm": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/fire_firestorm/firebolt_01.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/fire_firestorm/impactaoe.ao"
+        ],
+        "infused": [
+          "Metadata/Effects/Spells/fire_firestorm/lightningbolt_01.ao",
+          "Metadata/Effects/Spells/fire_firestorm/lightningbolt_impact.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.LivingBomb": {
+      "parts": {
+        "bomb": [
+          "Metadata/Effects/Spells/fire_livingbomb/livingbomb.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/fire_livingbomb/livingbomb_explode.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.OrbOfStorms": {
+      "parts": {
+        "beam": [
+          "Metadata/Effects/Spells/lightning_orb_of_storms/orb_beam.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Contagion": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/chaos_contagion/chaoscontagion_cast.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/chaos_contagion/epks/contagion_apply.epk",
+          "Metadata/Effects/Spells/chaos_contagion/epks/contagionafflicted.epk"
+        ],
+        "spread": [
+          "Metadata/Effects/Spells/chaos_contagion/epks/contagion_spread.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Comet": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/cold_comet/ice_comet.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/cold_comet/impactaoe.ao"
+        ],
+        "infused": [
+          "Metadata/Effects/Spells/cold_comet/ice_comet_infusion.ao",
+          "Metadata/Effects/Spells/cold_comet/impactaoe_infusion.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.GasArrow": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/bow_gas_cloud_arrow/projectile.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.OilGrenade": {
+      "parts": {
+        "projectile": [
+          "Metadata/Effects/Spells/crossbow_oilgrenade/oil_grenade.ao"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/crossbow_oilgrenade/oil_burst.ao"
+        ],
+        "ground": [
+          "Metadata/Effects/Spells/crossbow_oilgrenade/grd_oil.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.WindDancer": {
+      "parts": {
+        "buff": [
+          "Metadata/Effects/Spells/reservation_winddance/epks/winddance.epk"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/reservation_winddance/wind_knockback.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.GhostDance": {
+      "parts": {
+        "buff": [
+          "Metadata/Effects/Spells/reservation_ghost_dance/es_restoration.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.HeraldOfBlood": {
+      "parts": {
+        "weapon": [
+          "Metadata/Effects/Spells/reservation_herald_of_blood/epk/weapon_fx.epk"
+        ],
+        "impact": [
+          "Metadata/Effects/Spells/reservation_herald_of_blood/ao/blood_explosion.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Entangle": {
+      "parts": {
+        "caster": [
+          "Metadata/Effects/Spells/druid_vines/onacts/grdroots.ao"
+        ],
+        "path": [
+          "Metadata/Effects/Spells/druid_vines/vine_path.ao"
+        ],
+        "attacker": [
+          "Metadata/Effects/Spells/druid_vines/vine_attacker_01.ao"
+        ],
+        "hit": [
+          "Metadata/Effects/Spells/druid_vines/vineslam_01.ao"
+        ],
+        "bound": [
+          "Metadata/Effects/Spells/druid_vines/epks/grasping_vines.epk"
+        ]
+      },
+      "timelines": [],
+      "banks": []
+    },
+    "gem.Tornado": {
+      "parts": {
+        "pull": [
+          "Metadata/Effects/Spells/druid_tornado/aoe_pull.ao"
+        ]
+      },
+      "timelines": [],
+      "banks": []
     }
   }
 }

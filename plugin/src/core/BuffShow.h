@@ -51,6 +51,7 @@ namespace SkyrimPoE::Core
     inline constexpr float kWindDanceSec = 1.0f;
     inline constexpr float kGhostDanceSec = 1.4f;
     inline constexpr float kFrostBurstSec = 1.6f;
+    inline constexpr float kFrostSpikesSec = 1.5f;
     inline constexpr float kArcHitSec = 1.3f;
     inline constexpr float kCometBurstSec = 2.8f;
     inline constexpr float kRendBladesSec = 1.3f;
@@ -62,7 +63,14 @@ namespace SkyrimPoE::Core
     inline constexpr float kBreakerHitSec = 0.9f;
     inline constexpr float kEvisOpenSec = 0.7f;
     inline constexpr float kEvisFinishSec = 1.3f;
-    inline constexpr float kBloodTrailSec = 0.6f;
+    inline constexpr float kEvisDashSec = 0.24f;
+    inline constexpr float kEvisDustSec = 1.1f;
+    inline constexpr float kKnifeHitSec = 0.45f;
+    inline constexpr float kKnifeThrowSec = 0.3f;
+    inline constexpr float kShadowBurstSec = 0.9f;
+    inline constexpr float kShadeRiseSec = 0.9f;
+    inline constexpr float kShadeDashSec = 0.5f;
+    inline constexpr float kWeaponCutSec = 0.3f;
     inline constexpr float kSpendSec = 0.7f;
     inline constexpr float kGloryReadySec = 1.5f;
     inline constexpr float kShadowSlashSec = 0.75f;

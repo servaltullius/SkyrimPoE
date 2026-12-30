@@ -136,6 +136,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
         "SkyrimPoE\\vfx\\arc_bolt.nif", "SkyrimPoE\\vfx\\arc_bolt_b.nif", "SkyrimPoE\\vfx\\arc_bolt_c.nif",
     };
     inline constexpr const char* kArcHit = "SkyrimPoE\\vfx\\arc_hit.nif";          // 그 번개를 맞은 몸. 가슴. 배율은 액터 크기
+    inline constexpr const char* kFrostSpikes = "SkyrimPoE\\vfx\\frost_spikes.nif";  // 냉기에 맞은 적의 발밑에서 솟는 얼음. 바닥, +Y가 날아온 방향. 반경에 맞춘다
     inline constexpr const char* kFrostBurst = "SkyrimPoE\\vfx\\frost_burst.nif";  // 서리 구체의 폭발. 맞은 자리. 반경에 맞춘다
 
     // 다른 스킬의 모델을 빌려 쓰던 스킬의 제 모양(결정 581). 따로 적지 않은 것은 바닥이 기준이고 반경에 맞춘다
@@ -173,7 +174,9 @@ namespace SkyrimPoE::Runtime::ModelEffects
     // 조건이 맞을 때만 나는 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
     inline constexpr const char* kEvisOpen = "SkyrimPoE\\vfx\\evis_open.nif";  // 내장 적출의 첫 타격. 가슴, +Y가 적
     inline constexpr const char* kEvisFinish = "SkyrimPoE\\vfx\\evis_finish.nif";  // 내장 적출의 연타로 죽은 적. 가슴
-    inline constexpr const char* kBloodTrail = "SkyrimPoE\\vfx\\blood_trail.nif";  // 연타 사이에 적에게서 적으로 옮겨 간 자취. +Y로 200
+    inline constexpr const char* kEvisDash = "SkyrimPoE\\vfx\\evis_dash.nif";  // 연타 사이에 적에게서 적으로 옮겨 간 자취. +Y로 200
+    inline constexpr const char* kEvisDust = "SkyrimPoE\\vfx\\evis_dust.nif";  // 연타의 시작과 끝에 이는 먼지와 칼날의 번쩍임. 발밑, +Y가 앞
+    inline constexpr const char* kEvisZone = "SkyrimPoE\\vfx\\evis_zone.nif";  // 연타가 닿는 범위. 반복. 바닥. 반경에 맞춘다
     inline constexpr const char* kSpend[] = {  // 충전과 주입을 써 버린 순간. 플레이어의 가슴. SkillCues::Spent 순서
         "SkyrimPoE\\vfx\\spend_frenzy.nif", "SkyrimPoE\\vfx\\spend_endurance.nif", "SkyrimPoE\\vfx\\spend_power.nif",
         "SkyrimPoE\\vfx\\spend_fire.nif", "SkyrimPoE\\vfx\\spend_cold.nif", "SkyrimPoE\\vfx\\spend_lightning.nif",
@@ -208,6 +211,17 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kStanceRing = "SkyrimPoE\\vfx\\stance_ring.nif";  // 강철 준비 태세. 반복. 발밑
     inline constexpr const char* kStanceRingBlood = "SkyrimPoE\\vfx\\stance_ring_blood.nif";  // 피를 본 뒤의 준비 태세
     inline constexpr const char* kVortexBlade = "SkyrimPoE\\vfx\\vortex_blade.nif";  // 칼날 소용돌이에서 뽑아낸 칼날 하나. 반복. 칼의 한가운데, +Y가 나아가는 쪽
+    inline constexpr const char* kKnifeShadow = "SkyrimPoE\\vfx\\knife_shadow.nif";  // 숨었다가 던진 칼. 반복. 칼의 한가운데, +Y가 나아가는 쪽
+    inline constexpr const char* kKnifeHit = "SkyrimPoE\\vfx\\knife_hit.nif";  // 던진 칼이 맞은 자리. +Y가 칼이 나아가던 쪽
+    inline constexpr const char* kKnifeHitShadow = "SkyrimPoE\\vfx\\knife_hit_shadow.nif";  // 숨었다가 던진 칼이 맞은 자리
+    inline constexpr const char* kKnifeThrow = "SkyrimPoE\\vfx\\knife_throw.nif";  // 칼을 던지는 팔. 가슴, +Y가 앞
+    inline constexpr const char* kKnifeThrowShadow = "SkyrimPoE\\vfx\\knife_throw_shadow.nif";  // 숨었다가 칼을 던지는 팔
+    inline constexpr const char* kShadowBurst = "SkyrimPoE\\vfx\\shadow_burst.nif";  // 모인 어둠이 터진다. 바닥. 반경에 맞춘다
+    inline constexpr const char* kShadeRise = "SkyrimPoE\\vfx\\shade_rise.nif";  // 그림자가 그 자리에 선다. 발밑
+    inline constexpr const char* kShadeDash = "SkyrimPoE\\vfx\\shade_dash.nif";  // 그림자가 베고 지나간다. 가슴 높이, +Y로 100 뻗는다. 배율은 거리 / 100
+    inline constexpr const char* kBladeCut = "SkyrimPoE\\vfx\\blade_cut.nif";  // 검을 한 번 휘두른 궤적. 허리, +Y가 앞. 반경에 맞춘다
+    inline constexpr const char* kDaggerCut = "SkyrimPoE\\vfx\\dagger_cut.nif";  // 단검을 한 번 휘두른 궤적
+    inline constexpr const char* kDecayCoat = "SkyrimPoE\\vfx\\decay_coat.nif";  // 몸에 쌓이는 부패. 반복. 가슴
     inline constexpr const char* kFrostNock = "SkyrimPoE\\vfx\\frost_nock.nif";  // 얼음촉을 메기는 순간. 가슴, +Y가 앞
     inline constexpr const char* kArrowStreakLightning = "SkyrimPoE\\vfx\\arrow_streak_lightning.nif";  // 방금 지나간 화살의 자취. +Y로 100, 끝이 맞은 자리
     inline constexpr const char* kArrowStreakCold = "SkyrimPoE\\vfx\\arrow_streak_cold.nif";

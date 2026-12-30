@@ -593,8 +593,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (along < 0 || cross > along * slope + plan.data.width * kScale / 2) continue;
                 Hit(plan, t.get(), Part::Wave, plan.data.attack);
             }
-            ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, event.at + kChest,
-                radius / 200.0f, 0.31f, event.direction);
+            ModelEffects::Play(ModelEffects::kBladeCut, event.at + kChest,
+                radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, event.direction);
             SoundEffects::Play(Core::SoundCue::CycloneWhoosh, event.at);
         }
 
@@ -708,7 +708,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (!Hit(plan, actor, Part::Main, data.attack).hit) continue;
                 if (cull) {
                     if (!actor->IsDead()) SkillExecution::LoseLinkedLife(actor, Health(actor));
-                    ModelEffects::Play(ModelEffects::kEvisFinish, actor->GetPosition() + kChest, 1.1f, Core::kEvisFinishSec);
+                    ModelEffects::Play(ModelEffects::kEvisFinish, actor->GetPosition() + kChest, 1.1f, Core::kEvisFinishSec, direction);
                     SoundEffects::Play(Core::SoundCue::EvisFinish, actor->GetPosition());
                 }
                 if (!actor->IsDead()) {
@@ -789,7 +789,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 }
             }
             if (gladiator && spent) SpawnDisks(plan, at, direction);
-            ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, at + kChest, radius / 140, 0.35f, direction);
+            ModelEffects::Play(ModelEffects::kBladeCut, at + kChest, radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, direction);
             SoundEffects::Play(Core::SoundCue::CycloneWhoosh, at);
             if (Valid(plan) && order == g_nextSwing.load()) {
                 g_state.stance = plan;
@@ -1201,6 +1201,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (buff.plan.Instance() != plan.Instance() || !Valid(buff.plan)) buff = {};
             buff.plan = plan;
             buff.effect.Activate(data, charges);
+            SkillMotion::Play(Core::SkillMotion::Raise, 0.8);
             if (kind == Action::Winds) g_state.stance.reset();
             if (kind == Action::Winds) {
                 ModelEffects::Play(ModelEffects::kTailwind, at, 1.1f, Core::kTailwindSec, direction);
@@ -1250,6 +1251,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         plan.warcry = WarcryRuntime::TakeAttack(Melee(kind), generation);
         plan.action = ++g_action;
         g_state.recovery = UseSeconds(plan);
+        // 이 스킬들은 누르는 순간 맞는다. 준비 동작을 건너뛰고 치는 자세부터 보인다.
+        if (kind == Action::Bloodied) SkillMotion::Strike(std::clamp(g_state.recovery * 0.6, 0.2, 0.4), direction, false);
+        else if (kind == Action::Gladiator) SkillMotion::Whirl(std::clamp(g_state.recovery * 0.7, 0.3, 0.5), 1);
+        else if (kind == Action::Earthrend) SkillMotion::Play(Core::SkillMotion::Slam, std::clamp(g_state.recovery * 0.8, 0.45, 0.8), Core::kSlamRaised);
+        else if (kind == Action::Conduit) SkillMotion::Play(Core::SkillMotion::Raise, 0.75, Core::kRaiseRising);
         if (kind == Action::Dash) {
             Dash(plan, at, *destination);
         } else if (kind == Action::Bloodied || kind == Action::Gladiator) {

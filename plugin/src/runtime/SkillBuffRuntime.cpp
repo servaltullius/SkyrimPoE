@@ -387,7 +387,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 ModelEffects::Hold(Owner::Banner, i * 2, ModelEffects::kBannerPole,
                     banner.at + RE::NiPoint3{ 0, 0, height }, 1.0f, banner.yaw);
                 ModelEffects::Hold(Owner::Banner, i * 2 + 1, ModelEffects::kBannerGround, banner.at, scale);
-                if (i) ModelEffects::Hold(Owner::Banner, 10 + i, i == 1 ? ModelEffects::kIronShards : ModelEffects::kStormSpark,
+                if (i) ModelEffects::Hold(Owner::Banner, 10 + i, i == 1 ? ModelEffects::kIronShards : ModelEffects::kDecayCoat,
                     banner.at + RE::NiPoint3{ 0, 0, height + (i == 1 ? 0.0f : 95.0f) }, 0.75f);
                 if (!nearest || banner.at.GetDistance(feet) < nearest->at.GetDistance(feet)) nearest = &banner;
             }

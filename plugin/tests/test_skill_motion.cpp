@@ -62,6 +62,24 @@ POE_TEST("A flurry that follows another motion begins with its first cut")
     POE_CHECK(clock.Motion() == SkillMotion::Flurry && clock.Phase() == 0.0f);
 }
 
+POE_TEST("A blow that lands at once starts with the weapon already raised")
+{
+    MotionClock clock;
+    clock.Start(SkillMotion::Slam, 0.6, kSlamRaised);
+    POE_CHECK(std::abs(clock.Phase() - static_cast<float>(kSlamRaised)) < 1e-4f);
+    // The weapon reaches the ground within a fifth of a second and the clip still runs on to its end.
+    double elapsed = 0.0;
+    while (clock.Phase() < kSlamImpact && elapsed < 1.0) {
+        clock.Advance(kFrame);
+        elapsed += kFrame;
+    }
+    POE_CHECK(clock.Motion() == SkillMotion::Slam && elapsed < 0.2);
+    for (const double bad : { -0.1, 1.0, std::numeric_limits<double>::quiet_NaN() }) {
+        clock.Start(SkillMotion::Slam, 0.6, bad);
+        POE_CHECK(clock.Motion() == SkillMotion::None);
+    }
+}
+
 POE_TEST("Bad lengths leave the body alone")
 {
     MotionClock clock;

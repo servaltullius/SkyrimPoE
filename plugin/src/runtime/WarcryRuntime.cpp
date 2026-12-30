@@ -16,6 +16,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/SkillCues.h"
+#include "runtime/SkillMotion.h"
 #include "runtime/SoundEffects.h"
 
 #include <cmath>
@@ -287,6 +288,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             }
         }
         CrushRuntime::OnWarcry(skill->radius);
+        SkillMotion::Play(Core::SkillMotion::Raise, 0.9, Core::kRaiseRising);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
         if (skill->infernal) {
             ModelEffects::Play(ModelEffects::kFireCry, at, static_cast<float>(skill->radius) / ModelEffects::kModelRadius, Core::kFireCrySec);

@@ -1076,7 +1076,6 @@ namespace SkyrimPoE::Runtime
                     RE::NiPoint3 origin{}, dir{};
                     ProjectileRuntime::ComputePlayerAim(player, origin, dir);
                     if (ExecuteHandCastSlot(slotIdx, false, &origin, &dir, dualCast)) {
-                        caster->PlayReleaseSound(caster->currentSpell);
                         const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
                         std::scoped_lock lk(g_authMutex);
                         g_casterNextCastSec[caster] = g_unpausedClockSec + intervalSec;

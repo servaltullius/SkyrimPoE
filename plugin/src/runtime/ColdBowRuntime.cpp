@@ -7,6 +7,7 @@
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/ModelEffects.h"
+#include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
@@ -91,6 +92,7 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
         const auto radius = static_cast<float>(burst->radiusSkyrim);
         if (hit.consumedFreeze) {
             ModelEffects::Play(ModelEffects::kFragmentShatter, point, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
+            ProjectileRuntime::DrawFrostSpikes(point, point - player->GetPosition(), radius);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, point);
         } else {
             ModelEffects::Play(ModelEffects::kSnipeBurst, point, radius / ModelEffects::kModelRadius, Core::kSnipeBurstSec,

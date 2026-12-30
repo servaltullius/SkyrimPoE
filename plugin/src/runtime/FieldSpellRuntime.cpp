@@ -390,7 +390,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 if (!Current(scene, epoch)) return;
                 const auto actor = handle.get();
                 if (!actor || !scene.Eligible(actor.get())) continue;
-                ModelEffects::Hold(kVisual, (std::uint64_t{ 1 } << 63) | actor->GetFormID(), ModelEffects::kStormSpark,
+                ModelEffects::Hold(kVisual, (std::uint64_t{ 1 } << 63) | actor->GetFormID(), ModelEffects::kDecayCoat,
                     actor->GetPosition() + Point{ 0, 0, ModelEffects::ChestHeight(*actor) },
                     actor->GetScale() * static_cast<float>(0.35 + 0.65 * fraction));
             }
@@ -920,7 +920,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (ProjectileRuntime::WallDistance(player, z.at + Point{ 0, 0, 40 },
                         side * (offset < 0 ? -1.0f : 1.0f), std::abs(offset)) < std::abs(offset)) continue;
                     z.crystals.push_back({ Point{ at.x, at.y, floor }, s.crystalLife, {} });
-                    ModelEffects::Play(ModelEffects::kFrostBurst, Point{ at.x, at.y, floor + 24.0f }, 0.5f, Core::kFrostBurstSec, z.direction);
+                    ProjectileRuntime::DrawFrostSpikes(Point{ at.x, at.y, floor + 24.0f }, z.direction, 55.0f);
                 }
             }
             const auto nearby = scene.Collect(z.at, s.wallLength * 0.5 + 100);
@@ -945,7 +945,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
                 if (ice.life > 0) continue;
                 const auto factor = s.CrystalMultiplier(z.clock.elapsed, manual);
-                ModelEffects::Play(ModelEffects::kFrostBurst, ice.at + Point{ 0, 0, 60 }, 0.9f, Core::kFrostBurstSec, z.direction);
+                ModelEffects::Play(ModelEffects::kFrostBurst, ice.at + Point{ 0, 0, 60 }, 0.7f, Core::kFrostBurstSec, z.direction);
+                ProjectileRuntime::DrawFrostSpikes(ice.at + Point{ 0, 0, 24 }, z.direction, 90.0f);
                 Blast(z, ice.at, scene, Source(z.cast, 1), s.radius, factor);
                 if (z.lightning) {
                     const auto* extra = Source(z.cast, 2);

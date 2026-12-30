@@ -14,7 +14,7 @@ import package_oar
 
 MARK = b"SkyrimPoE.SkillMotion"  # DLL은 이 주석이 있는 클립만 스킬의 진행에 맞춰 넘긴다(plugin/src/runtime/CycloneClip.cpp)
 MOTION_VALUE = 76
-NUMBERS = {"leap": 2, "rend": 3, "flurry": 4, "throw": 5, "raise": 6}
+NUMBERS = {"leap": 2, "rend": 3, "flurry": 4, "throw": 5, "raise": 6, "slam": 7, "swing": 8}
 # 뛰지 않고 걷는 동안과 제자리에서 도는 동안에는 동작이 보이지 않는다. 클립마다 0.2MB라 드문 자세까지 넣지 않는다.
 SUFFIXES = [suffix for suffix in package_oar.LOCOMOTION_SUFFIXES if suffix == "idle" or suffix.startswith("run")]
 ONE = [f"1hm_{suffix}.hkx" for suffix in SUFFIXES]
@@ -28,7 +28,8 @@ GRIPS = {
     "heavy": (HEAVY, (), [*TWO, "2hw_idle.hkx", "2hw_runarmblend.hkx"]),
 }
 MOTIONS = [(motion, grip) for motion, grips in (("leap", ("one", "dual", "heavy")), ("rend", ("one", "dual", "two")),
-           ("flurry", ("one", "dual", "two")), ("throw", ("one", "dual")), ("raise", ("one", "dual", "two"))) for grip in grips]
+           ("flurry", ("one", "dual", "two")), ("throw", ("one", "dual")), ("raise", ("one", "dual", "two", "heavy")),
+           ("slam", ("one", "dual", "two", "heavy")), ("swing", ("one", "dual", "heavy"))) for grip in grips]
 FIRST_PRIORITY = 2000000020  # assets/oar는 2000000015까지 쓴다
 
 

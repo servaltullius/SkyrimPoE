@@ -44,7 +44,8 @@ namespace SkyrimPoE::Runtime
         // 엔진은 소리가 붙은 폭발이 터질 때마다 카메라를 1.25초 흔든다(AE 43869가 ShakeCamera를 부름, 세기는 반경 × 0.001).
         // 우리 폭발은 연출뿐이라 폼에서 소리를 떼어 두고 같은 소리를 직접 튼다. 화면은 CameraShake만 흔든다(결정 522).
         // 주 갱신 스레드 전용.
-        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at)
+        // 작은 폭발은 작게 낸다. 여러 발이 한꺼번에 맞으면 같은 소리는 한 번만 낸다(겹치면 대포처럼 들렸다, 결정 581).
+        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at, float scale)
         {
             using Sounds = std::array<RE::BGSSoundDescriptorForm*, 2>;
             static std::unordered_map<RE::FormID, Sounds> taken;
@@ -53,11 +54,19 @@ namespace SkyrimPoE::Runtime
                 entry->second = { std::exchange(explosion.data.sound1, nullptr), std::exchange(explosion.data.sound2, nullptr) };
             }
             constexpr std::uint32_t kExplosionSoundFlags = 0x10;  // 엔진이 폭발 소리에 쓰는 값
+            constexpr auto kTogether = std::chrono::milliseconds(80);
+            static std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> last;
+            const auto now = std::chrono::steady_clock::now();
+            auto& before = last[explosion.GetFormID()];
+            if (now - before < kTogether) return;
+            before = now;
+            const float volume = std::isfinite(scale) ? std::clamp(0.4f + 0.6f * scale, 0.5f, 1.0f) : 1.0f;
             auto* audio = RE::BSAudioManager::GetSingleton();
             for (auto* sound : entry->second) {
                 RE::BSSoundHandle handle;
                 if (audio && sound && audio->GetSoundHandle(handle, sound, kExplosionSoundFlags) &&
                     handle.SetPosition(at.x, at.y, at.z)) {
+                    handle.SetVolume(volume);
                     handle.Play();
                 }
             }
@@ -76,7 +85,7 @@ namespace SkyrimPoE::Runtime
             if (!player || !expl || !dataHandler) {
                 return;
             }
-            PlayExplosionSounds(*expl, origin);
+            PlayExplosionSounds(*expl, origin, scale);
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
             const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,

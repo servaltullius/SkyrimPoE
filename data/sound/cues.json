@@ -97,6 +97,9 @@
   {"id": "collect_mana", "range": 1800, "pitchPct": 5},
   {"id": "mana_tempest", "range": 6000, "pitchPct": 2},
   {"id": "avatar_rise", "range": 6000, "pitchPct": 2},
-  {"id": "blade_burst", "range": 3000, "slider": "effects", "pitchPct": 4}
+  {"id": "blade_burst", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "frost_hit", "range": 3000, "pitchPct": 5},
+  {"id": "evis_end", "range": 3000, "slider": "effects", "pitchPct": 4},
+  {"id": "knife_throw", "range": 3000, "slider": "effects", "pitchPct": 6}
  ]
 }

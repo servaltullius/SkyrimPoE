@@ -591,6 +591,7 @@ add_custom_target(package_mod
         "${POE_VFX_DIR}/arc_hit.nif"
         "${POE_VFX_DIR}/frost_bolt.nif"
         "${POE_VFX_DIR}/frost_burst.nif"
+        "${POE_VFX_DIR}/frost_spikes.nif"
         "${POE_VFX_DIR}/frost_dart.nif"
         "${POE_VFX_DIR}/remnant_fire.nif"
         "${POE_VFX_DIR}/remnant_cold.nif"

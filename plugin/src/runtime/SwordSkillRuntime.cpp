@@ -113,6 +113,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             bool checkFirst{ true }, firstKilled{};
             Core::NativeHitOrder order{};
             Point opening{};     // 첫 타격을 맞은 적의 자리
+            Point zone{};        // 화면에 그리는 범위의 한가운데와 반경. 실제 범위를 부드럽게 좇는다
+            float zoneRadius{};
             unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
         };
 
@@ -475,10 +477,27 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
         }
 
-        // 연타로 죽은 적. 칼자국과 다르게 보여야 다음 적으로 넘어간 까닭을 안다.
-        void ShowKill(const Point& at)
+        // 원작에서는 이 연타에 죽은 적이 토막 난다. 스카이림의 몸은 목만 자를 수 있다.
+        // 이름 있는 인물과 사람 모양이 아닌 적은 그대로 두고, 게임의 유혈 끄기 설정을 따른다.
+        void Behead(Actor& victim)
         {
-            ModelEffects::Play(ModelEffects::kEvisFinish, at + Point{ 0, 0, 78 }, 1.0f, Core::kEvisFinishSec);
+            const auto* setting = RE::GetINISetting("bDisableAllGore:General");
+            const auto* base = victim.GetActorBase();
+            if ((setting && setting->GetBool()) || !base || base->IsUnique() || victim.IsChild() ||
+                !victim.HasKeywordString("ActorTypeNPC")) return;
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) return;
+            // 죽음을 처리하는 도중에 몸을 바꾸지 않는다.
+            tasks->AddTask([handle = victim.GetHandle()] {
+                const auto body = handle.get();
+                if (body && body->IsDead() && body->Is3DLoaded() && !body->IsInKillMove()) (void)body->Decapitate();
+            });
+        }
+
+        // 연타로 죽은 적. 칼자국과 다르게 보여야 다음 적으로 넘어간 까닭을 안다.
+        void ShowKill(const Point& at, const Point& blow)
+        {
+            ModelEffects::Play(ModelEffects::kEvisFinish, at + Point{ 0, 0, 78 }, 1.0f, Core::kEvisFinishSec, blow);
             SoundEffects::Play(Core::SoundCue::EvisFinish, at);
         }
 
@@ -488,8 +507,32 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto scale = std::min(1.5f, 1.0f + 0.08f * static_cast<float>(chain.charges));
             ModelEffects::Play(ModelEffects::kEvisOpen, from + Point{ 0, 0, ModelEffects::ChestHeight(player) }, scale,
                 Core::kEvisOpenSec, chain.opening - from);
+            ModelEffects::Play(ModelEffects::kEvisDust, from, 0.65f * scale, Core::kEvisDustSec, chain.opening - from);
             SoundEffects::Play(Core::SoundCue::EvisOpen, from);
-            if (chain.firstKilled) ShowKill(chain.opening);
+            if (!chain.firstKilled) return;
+            ShowKill(chain.opening, chain.opening - from);
+            if (auto* victim = RE::TESForm::LookupByID<Actor>(chain.previous); victim && !chain.unique) Behead(*victim);
+        }
+
+        // 다음 적을 찾는 범위. 처치할 때마다 넓어지는 것이 보인다.
+        void ShowZone(Chain& chain, const Point& at, float radius, double dt)
+        {
+            const bool first = !(chain.zoneRadius > 0);
+            const auto part = first ? 1.0f : static_cast<float>(std::min(1.0, dt / 0.12));
+            chain.zone = first ? at : chain.zone + (at - chain.zone) * part;
+            chain.zoneRadius += (radius - chain.zoneRadius) * part;
+            ModelEffects::Hold(ModelEffects::Owner::Cyclone, 0x45564953, ModelEffects::kEvisZone, chain.zone,
+                chain.zoneRadius / ModelEffects::kModelRadius);
+        }
+
+        // 연타를 끝까지 한 뒤 칼을 거둔다. 도중에 끊긴 연타에는 넣지 않는다.
+        void ShowEnding(const Player& player)
+        {
+            const auto at = player.GetPosition();
+            const auto yaw = player.GetAngleZ();
+            ModelEffects::Play(ModelEffects::kEvisDust, at, player.GetScale(), Core::kEvisDustSec, { std::sin(yaw), std::cos(yaw), 0 });
+            SoundEffects::Play(Core::SoundCue::EvisEnd, at);
+            SkillMotion::Play(Core::SkillMotion::Swing, 0.5);
         }
 
         bool Continue(Chain& chain, Player* player, double dt)
@@ -498,9 +541,10 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             auto& seq = chain.sequence;
             if (!Pursuing(cast) || !Current(cast, player) || !CanMove(player) || !seq.remaining ||
                 chain.lastPosition.GetDistance(player->GetPosition()) > 140) return false;
-            if (!seq.Due(dt)) return true;
             const auto from = player->GetPosition();
             const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.AreaMod())) * kScale;
+            ShowZone(chain, from, radius, dt);
+            if (!seq.Due(dt)) return true;
             auto targets = SkillExecution::CollectHostileTargets(player, from, radius);
             std::erase_if(targets, [&](const auto& t) {
                 return !t || !std::isfinite(t->GetPosition().GetDistance(from));
@@ -524,7 +568,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 }
                 if (!Pursuing(cast)) return false;
                 const bool leapt = point->GetDistance(from) > 1.0f;
-                if (leapt) SkillMotion::Trail(from, 0.10);
+                // 다음 타격 전에 몸이 적 앞에 서 있는 순간이 있어야 순간이동으로 보인다.
+                if (leapt) SkillMotion::Trail(from, std::min(0.10, 0.5 * seq.interval));
                 // The strong attack that opened the chain may still have its second blade to land.
                 SkillMotion::Strike(seq.interval, direction, seq.strikes > 1);
                 chain.lastPosition = player->GetPosition();
@@ -545,10 +590,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 SoundEffects::Play(Core::SoundCue::Eviscerate, chain.lastPosition);
                 if (leapt) {
                     const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
-                    ModelEffects::PlayAlong(ModelEffects::kBloodTrail, from + chest, chain.lastPosition + chest, 200.0f,
-                        Core::kBloodTrailSec, tilt);
+                    ModelEffects::PlayAlong(ModelEffects::kEvisDash, from + chest, chain.lastPosition + chest, 200.0f,
+                        Core::kEvisDashSec, 0.0f);
                 }
-                if (killed) ShowKill(actor->GetPosition());
+                if (killed) {
+                    ShowKill(actor->GetPosition(), direction);
+                    if (!unique) Behead(*actor);
+                }
                 return seq.remaining != 0;
             }
             return false;
@@ -1042,6 +1090,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
             if (opened) ShowOpening(*chain, *player);
             if (chain && !Continue(*chain, player, dt)) {
+                if (chain->sequence.strikes > 1 && Current(chain->cast, player) && CanMove(player)) ShowEnding(*player);
                 std::scoped_lock lock(g_mutex);
                 if (g_chain == chain) CancelChain();
             }

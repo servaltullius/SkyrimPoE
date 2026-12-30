@@ -293,6 +293,7 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
                 at.z = ProjectileRuntime::GroundZ(player, at);
                 if (!std::isfinite(at.z)) continue;
                 ModelEffects::Play(ModelEffects::kFragmentShatter, at, radius / ModelEffects::kModelRadius, 0.75f);
+                ProjectileRuntime::DrawFrostSpikes(at, dir, radius);
                 if (SaveLoad::IsTestSessionOpen()) ++g_counts.iceExplosions;
                 for (const auto& target : burst.scene.Collect(at, radius)) {
                     if (BowGemRuntime::SecondaryHit(shot, target.get(), burst.damage, burst.critical, *pack, *shot.stats, reach) &&

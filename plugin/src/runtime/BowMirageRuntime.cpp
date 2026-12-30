@@ -247,6 +247,9 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
         if (index && (edge || due) && !Resolve(current, *stats, *index, weapon->IsCrossbow())) index.reset();
         const bool targets = index && edge && !scene.Collect(player->GetPosition(), kSight).empty();
         const bool spawned = current.clock.Step(index ? key : 0, index ? equipped : 0, sprint, seconds, current.data, targets);
+        if (edge && !spawned && SaveLoad::IsTestSessionOpen())
+            SKSE::log::info("Mirage: 질주했지만 나타나지 않음(연결한 공격 {}, 가까운 적 {}, 재사용 {:.1f}초, 지속 {:.1f}초).",
+                index.has_value(), targets, current.clock.cooldown, current.data.duration);
         if (spawned) {
             current.magazine.Reset();
             current.grenades = {};

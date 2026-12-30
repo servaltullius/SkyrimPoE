@@ -10,14 +10,14 @@ namespace SkyrimPoE::Runtime::PopularShowcase
     // Changing equipment starts a fresh setup. Reusing a slot replaces its gem.
     enum class Action : std::uint8_t
     {
-        Spells, Bow, Crossbow, SwordPair, Dagger, Mace, Mages, Shield, Close, Far,
-        Reserve, Load, Press, Power, Cast, Arrow, Bolt
+        Spells, Bow, Crossbow, SwordPair, Sword, Dagger, Mace, Mages, Shield, Close, Far, Faint,
+        Reserve, Load, Press, Power, Cast, Arrow, Bolt, Strike, Heavy
     };
 
     // 조건이 맞을 때 달라지는 모습을 보려고 장면 앞에 갖춰 두는 것
     enum class Given : std::uint8_t
     {
-        Nothing, Frenzy, FireInfusion, ColdInfusion, LightningInfusion, Burning, Shocked, BrokenArmour, Rain
+        Nothing, Frenzy, FireInfusion, ColdInfusion, LightningInfusion, Burning, Shocked, BrokenArmour, Rain, Parried
     };
 
     struct Step
@@ -31,12 +31,18 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         Given given{};
 
         [[nodiscard]] constexpr bool Start() const noexcept { return action <= Action::Shield; }
+        // 적을 다시 세우기만 하는 줄
+        [[nodiscard]] constexpr bool Crowds() const noexcept
+        {
+            return action == Action::Close || action == Action::Far || action == Action::Faint;
+        }
         [[nodiscard]] constexpr bool Installs() const noexcept { return !gem.empty() && action != Action::Press; }
         [[nodiscard]] constexpr bool UsesPower() const noexcept { return action == Action::Power || action == Action::Press; }
     };
 
     inline constexpr std::uint8_t kLevel = 14;
     inline constexpr std::uint8_t kShot = 8;
+    inline constexpr std::uint8_t kBlade = 7;
     inline constexpr Step kSteps[] = {
         { Action::Dagger },
         { Action::Reserve, 1, "gem.GrimBargain", "음울한 협상 · 치명타로 어둠 재생" },
@@ -136,6 +142,14 @@ namespace SkyrimPoE::Runtime::PopularShowcase
 
     // 조건이 없을 때의 모습은 위의 표와 0.5의 장면에 있다. 여기서는 조건을 갖춘 모습만 이어서 보인다.
     inline constexpr Step kConditionSteps[] = {
+        { Action::Sword },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분이 없으면 보통 강공격", 2.0f },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분 셋을 쓰는 연타", 3.4f, {}, {}, Given::Frenzy },
+        { Action::Faint },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 적이 죽을 때마다 더 이어지는 연타", 4.6f, {}, {}, Given::Frenzy },
+        { Action::Close },
+        { Action::Strike, kBlade, "gem.Engage", "교전 · 흘려보낸 적이 없을 때", 1.8f },
+        { Action::Strike, kBlade, "gem.Engage", "교전 · 공격을 흘려보낸 적에게 반격", 2.4f, {}, {}, Given::Parried },
         { Action::Spells },
         { Action::Cast, 0, "gem.Fireball", "화염구 · 화염 주입 소모", 2.6f, {}, {}, Given::FireInfusion },
         { Action::Cast, 0, "gem.Spark", "전기불꽃 · 냉기 주입 소모", 2.8f, {}, {}, Given::ColdInfusion },

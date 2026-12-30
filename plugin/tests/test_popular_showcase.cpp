@@ -145,10 +145,10 @@ void CheckDevPopularShowcase(const DataPack& pack)
                 mask = 0;
                 l1->slots = {};
                 weapon = row.action == A::Bow ? W::Bow : row.action == A::Crossbow ? W::Crossbow :
-                    row.action == A::SwordPair ? W::OneHandSword : row.action == A::Dagger ? W::OneHandDagger :
+                    row.action == A::SwordPair || row.action == A::Sword ? W::OneHandSword : row.action == A::Dagger ? W::OneHandDagger :
                     row.action == A::Spells ? W::HandToHand : W::OneHandMace;
                 l1->mainWeaponTag = row.action == A::Bow ? "Bow" : row.action == A::Crossbow ? "Crossbow" :
-                    row.action == A::SwordPair ? "OneHandSword" : row.action == A::Dagger ? "Dagger" :
+                    row.action == A::SwordPair || row.action == A::Sword ? "OneHandSword" : row.action == A::Dagger ? "Dagger" :
                     row.action == A::Spells ? "" : "OneHandMace";
                 l1->offWeaponTag = row.action == A::SwordPair ? l1->mainWeaponTag : "";
                 l1->equippedGear[1] = {};
@@ -157,7 +157,7 @@ void CheckDevPopularShowcase(const DataPack& pack)
                 l1->mainHandPoeTypes = PoeWeaponTypes(weapon);
                 continue;
             }
-            if (row.action == A::Close || row.action == A::Far) continue;
+            if (row.Crowds()) continue;
             const std::string id(row.gem);
             auto& active = l1->slots.at(row.slot);
             auto check = [&](bool ok, const std::string& description) {

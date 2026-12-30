@@ -7,8 +7,8 @@
 // 1인칭과 웅크린 동안에는 바꿀 클립이 없어 동작이 보이지 않는다. 스킬의 피해와 이동은 그대로다.
 namespace SkyrimPoE::Runtime::SkillMotion
 {
-    // 한 번 하고 끝나는 동작
-    void Play(Core::SkillMotion motion, double seconds);
+    // 한 번 하고 끝나는 동작. from은 클립에서 시작할 자리다(MotionClock::Start).
+    void Play(Core::SkillMotion motion, double seconds, double from = 0.0);
     // 연타의 한 번. 부를 때마다 다음 베기로 넘어가고, 몸은 toward 쪽으로 돈다.
     // 연타를 연 엔진의 공격이 남아 있으면 cutAttack일 때 끊고, 아니면 동작을 넣지 않는다.
     void Strike(double interval, const RE::NiPoint3& toward, bool cutAttack);

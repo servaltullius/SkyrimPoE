@@ -162,14 +162,14 @@ namespace SkyrimPoE::Runtime::SkillMotion
         }
     }
 
-    void Play(Core::SkillMotion motion, double seconds)
+    void Play(Core::SkillMotion motion, double seconds, double from)
     {
         auto* player = Player::GetSingleton();
         if (!Begin(player)) return;
         g_state.turns = 0;
-        g_state.clock.Start(motion, seconds);
+        g_state.clock.Start(motion, seconds, from);
         if (g_state.clock.Motion() == Core::SkillMotion::None) return;
-        CycloneClip::Show(0.0f);
+        CycloneClip::Show(g_state.clock.Phase());
         SetPose(player, motion);
     }
 

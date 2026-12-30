@@ -47,7 +47,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 <a id="new-skills"></a>
 ### 많이 쓰는 새 스킬의 소리
 
-[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 40종 103개를 만들었다. 뒤의 16종은 조건이 맞을 때만 나는 소리다. 사용자는 아직 듣지 않았다.
+[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 43종 113개를 만들었다. 표의 셋째와 넷째 줄 16종과 `evis_end`는 조건이 맞을 때만 나는 소리다. 사용자는 아직 듣지 않았다.
 
 | 파일 | 만든 쪽 | 재료 |
 |---|---|---|
@@ -55,8 +55,11 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | `sand_burst_1~2.wav`, `shock_awe_1~2.wav`, `smoke_screen_1~2.wav`, `eclipse_1~2.wav`, `intimidate_1~2.wav`, `gas_burst_1~3.wav`, `snipe_burst_1~3.wav`, `curse_weakness_1~2.wav`, `curse_despair_1~2.wav`, `wind_dance_1~3.wav`, `ghost_dance_1~2.wav` | Claude Opus. 17개는 GPT-6.3 Astra가 듣고 다시 섞음 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
 | `evis_open_1~3.wav`, `evis_finish_1~3.wav`, `shadow_strike_1~3.wav`, `echo_strike_1~3.wav`, `vine_bind_1~3.wav`, `infernal_cry_1~2.wav`, `blade_burst_1~3.wav` | GPT-6.3 Astra | sfx-skill의 합성과 CC0 녹음 |
 | `charge_spend_1~3.wav`, `infuse_spend_1~3.wav`, `glory_ready_1~2.wav`, `parry_open_1~2.wav`, `armour_break_1~3.wav`, `comet_fall_1~2.wav`, `collect_mana_1~3.wav`, `mana_tempest_1~2.wav`, `avatar_rise_1~2.wav` | Claude Opus. 17개는 GPT-6.3 Astra가 듣고 고침 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
+| `evis_end_1~3.wav` | Claude Opus. 내장 적출의 연타가 끝나 칼을 거둘 때 | sfx-skill의 합성과 CC0 녹음 |
+| `knife_throw_1~3.wav` | Claude Opus. 천상의 단도를 던질 때 | sfx-skill의 합성과 CC0 녹음 |
+| `frost_hit_1~4.wav` | Claude Opus. 냉기 투사체가 맞을 때. `hail_hit_1~4.wav`를 ffmpeg로 11dB 키워 정점을 0.7로 누르고 0.85초로 잘랐다. 2번은 4dB 낮췄다 | `hail_hit`와 같음 |
 
-생성음을 섞은 47개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`와 `put2.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 35개는 `astra_v3`과 `astra_v4`에 있다. 파일은 −11 LUFS가 기준이다. 정점이 센 것은 −12나 −13으로 낮췄다. 듣고 다시 만든 것은 자주 나는 정도에 맞춰 −11~−15.5로 했고, 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20이다. 반복하는 `sand_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
+생성음을 섞은 47개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 35개는 `astra_v3`과 `astra_v4`에 있다. 파일은 −11 LUFS가 기준이다. 정점이 센 것은 −12나 −13으로 낮췄다. 듣고 다시 만든 것은 자주 나는 정도에 맞춰 −11~−15.5로 했고, 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20이다. 반복하는 `sand_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
 
 ## 녹음 출처
 
@@ -174,6 +177,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [257349](https://freesound.org/s/257349/) | small water drops | arseniiv |
 | [259553](https://freesound.org/s/259553/) | small metal object fall  | nicktermer |
 | [262634](https://freesound.org/s/262634/) | Ice Crack 2 | j\_p\_higgins |
+| [263595](https://freesound.org/s/263595/) | swoosh.wav | PorkMuncher |
 | [263810](https://freesound.org/s/263810/) | Crunchy Pine Cones.wav | danloss |
 | [267713](https://freesound.org/s/267713/) | Velcro | WeeJee\_vdH |
 | [268554](https://freesound.org/s/268554/) | Explosion\_004.mp3 | cydon |
@@ -310,4 +314,6 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [422630](https://freesound.org/s/422630/) | Steps on snow passing by | Aurelon |
 | [422633](https://freesound.org/s/422633/) | Break something (ice/glass/...) | Aurelon |
 | [425704](https://freesound.org/s/425704/) | Woosh\_Low\_Short\_01.wav | moogy73 |
+| [426317](https://freesound.org/s/426317/) | Knife Sharpen.wav | MTJohnson |
+| [427823](https://freesound.org/s/427823/) | Whoosh #1 | Kinoton |
 | [431825](https://freesound.org/s/431825/) | Medium distance shotgun 1.wav | moosegravy |

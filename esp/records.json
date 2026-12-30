@@ -59,14 +59,7 @@
             "type": "MagicEffectSound",
             "fields": {
               "Type": "SheathDraw",
-              "Sound": "03F208:Skyrim.esm"
-            }
-          },
-          {
-            "type": "MagicEffectSound",
-            "fields": {
-              "Type": "Release",
-              "Sound": "03F206:Skyrim.esm"
+              "Sound": "03F37A:Skyrim.esm"
             }
           }
         ]

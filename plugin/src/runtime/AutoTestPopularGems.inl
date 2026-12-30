@@ -61,6 +61,7 @@ const auto demoGroup = [&](DemoAction action) {
         heal();
     } else if (action == DemoAction::Dagger) script.Arm(kIronDaggerId, 0);
     else if (action == DemoAction::SwordPair) script.Arm(kIronSwordId, kIronSwordId);
+    else if (action == DemoAction::Sword) script.Arm(kIronSwordId, 0);
     else {
         script.Arm(kIronMaceId, 0);
         if (action == DemoAction::Shield) {
@@ -81,23 +82,36 @@ const auto demoInfusion = [](DemoGiven given) -> std::optional<std::size_t> {
     }
 };
 // 조건을 갖춰 준다. 갖춘 것이 실제로 쓰였는지는 장면 뒤에 demoSpent로 본다.
+const auto demoHeld = std::make_shared<unsigned>();
+const auto demoCount = [charges, demoInfusion](DemoGiven given) -> unsigned {
+    if (given == DemoGiven::Frenzy) return charges(Core::ChargeKind::Frenzy);
+    const auto kind = demoInfusion(given);
+    return kind ? InfusionRuntime::Counts()[*kind] : 0u;
+};
 const auto demoGive = [&](DemoGiven given) {
     if (given == DemoGiven::Nothing || given == DemoGiven::Rain) return;
-    custom([given](RE::PlayerCharacter* p) {
+    custom([given, demoInfusion](RE::PlayerCharacter* p) {
         const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
         const auto generation = CombatHooks::CombatGeneration();
         if (!stats) return ShowcaseFailed("조건을 갖출 능력치가 없음");
         if (given == DemoGiven::Frenzy) return PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Frenzy, 3, generation);
-        // 잔류물은 만든 원소와 다른 주입을 준다.
-        using Infusion = Core::InfusionKind;
-        if (given == DemoGiven::FireInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Cold, 1, p->GetPosition(), generation, true);
-        if (given == DemoGiven::ColdInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Lightning, 1, p->GetPosition(), generation, true);
-        if (given == DemoGiven::LightningInfusion) return InfusionRuntime::LeaveRemnants(Infusion::Fire, 1, p->GetPosition(), generation, true);
+        // 원소 평형을 찍으면 만든 원소와 다른 잔류물이 남는다. 바라는 주입이 나오는 원소를 고른다.
+        if (const auto wanted = demoInfusion(given)) {
+            for (const auto made : { Core::InfusionKind::Fire, Core::InfusionKind::Cold, Core::InfusionKind::Lightning })
+                if (Core::Index(stats->infusionRules.RemnantFor(made)) == *wanted)
+                    return InfusionRuntime::LeaveRemnants(made, 1, p->GetPosition(), generation, true);
+            return ShowcaseFailed("바라는 주입을 남기는 원소가 없음");
+        }
         for (const auto& handle : g_melee.targets) {
             const auto target = handle.get();
             if (!target) continue;
             const auto id = target->GetFormID();
-            if (given == DemoGiven::Burning) AilmentRuntime::ForceIgniteForTest(id, 1.0, 30.0);
+            if (given == DemoGiven::Parried) {
+                // 무기로 막아 낸 근접 공격. 엔진이 막기를 알릴 때와 같은 길로 들어간다.
+                RE::HitData blow{};
+                blow.flags.set(RE::HitData::Flag::kBlocked, RE::HitData::Flag::kMeleeAttack);
+                SwordSkillRuntime::OnBlock(target.get(), blow, generation);
+            } else if (given == DemoGiven::Burning) AilmentRuntime::ForceIgniteForTest(id, 1.0, 30.0);
             else if (given == DemoGiven::Shocked) AilmentRuntime::ForceShockForTest(id, 30.0);
             else (void)Core::ActiveEnemyArmourBreaks().Accumulate(id, generation, 1.0, 100.0, Core::PassiveStatTotals{});
         }
@@ -107,11 +121,15 @@ const auto demoGive = [&](DemoGiven given) {
     } else if (const auto held = demoInfusion(given)) {
         expect("원소 주입 준비", 4.0f, [held] { return InfusionRuntime::Counts()[*held] > 0; });
     }
-    custom([](RE::PlayerCharacter*) { g_showcase.beats = SkillCues::ShatteredForTest(); });
+    custom([=](RE::PlayerCharacter*) {
+        g_showcase.beats = SkillCues::ShatteredForTest();
+        *demoHeld = demoCount(given);
+    });
 };
+// 충전을 하나만 쓰는 스킬도, 가진 것을 모두 쓰는 스킬도 있다. 줄었는지만 본다.
 const auto demoSpent = [&](DemoGiven given) {
-    if (given == DemoGiven::Frenzy) expect("격분 충전 소모", 1.0f, [charges] { return charges(Core::ChargeKind::Frenzy) == 0; });
-    else if (const auto held = demoInfusion(given)) expect("원소 주입 소모", 1.0f, [held] { return InfusionRuntime::Counts()[*held] == 0; });
+    if (given == DemoGiven::Frenzy || demoInfusion(given))
+        expect(given == DemoGiven::Frenzy ? "격분 충전 소모" : "원소 주입 소모", 1.0f, [=] { return demoCount(given) < *demoHeld; });
     else if (given == DemoGiven::BrokenArmour)
         expect("부서진 방어구 이용", 1.0f, [] { return SkillCues::ShatteredForTest() > g_showcase.beats; });
 };
@@ -315,6 +333,34 @@ const auto demoPower = [&](PopularShowcase::Step step) {
     });
 };
 
+// 검에 끼운 젬. 교전은 보통 공격, 내장 적출은 강공격으로 나간다.
+const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& build) {
+    const std::string name(step.title);
+    const bool heavy = step.action == DemoAction::Heavy;
+    const bool fires = !heavy || step.given == DemoGiven::Frenzy;
+    heal();
+    fill(step.slot, build);
+    if (!fires) expect("앞 장면의 격분이 사라짐", 30.0f, [charges] { return charges(Core::ChargeKind::Frenzy) == 0; });
+    script.Title(name);
+    custom(aim);
+    wait(0.5f);
+    demoGive(step.given);
+    list.push_back({ .kind = heavy ? K::Hold : K::Tap, .value = heavy ? 0.6f : 0.0f, .right = true });
+    wait(step.seconds);
+    custom([=](RE::PlayerCharacter*) {
+        g_showcase.facing.reset();
+        const auto id = SaveLoad::GetStateCopy().slots[step.slot].gem.instanceId;
+        if (!id || (SwordSkillRuntime::LastStrikeForTest() == id) != fires)
+            ShowcaseFailed(name + (fires ? ": 젬이 발동하지 않음" : ": 격분 없이 발동함"));
+        const auto fallen = std::ranges::count_if(g_melee.targets, [](const auto& handle) {
+            const auto actor = handle.get();
+            return actor && actor->IsDead();
+        });
+        LogInfo(std::format("showcase {}: 쓰러진 적 {}/{}.", name, fallen, g_melee.targets.size()));
+    });
+    struck(name);
+};
+
 const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
     std::uint16_t demoMask{};
     for (const auto& step : steps) {
@@ -323,11 +369,16 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
             demoGroup(step.action);
             continue;
         }
-        if (step.action == DemoAction::Close || step.action == DemoAction::Far) {
+        if (step.Crowds()) {
             custom([](RE::PlayerCharacter* p) {
                 if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
             });
+            // 두 번쯤 맞으면 죽는 적을 흩어 세운다. 옆에서 보아야 적에게서 적으로 옮겨 가는 것이 보인다.
+            static constexpr float kFaintLife = 60.0f;
+            static constexpr std::array kPack{ std::pair{ 110.0f, 0.0f }, std::pair{ 260.0f, -160.0f }, std::pair{ 290.0f, 130.0f },
+                std::pair{ 400.0f, -30.0f }, std::pair{ 150.0f, 220.0f }, std::pair{ 440.0f, -210.0f }, std::pair{ 470.0f, 170.0f } };
             if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
+            else if (step.action == DemoAction::Faint) crowd(kPack, kFaintLife, 1.0f);
             else crowd(kCrowd, kCrowdLife, kShowcaseRight);
             continue;
         }
@@ -360,6 +411,11 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
         case DemoAction::Bolt:
             demoGive(step.given);
             demoShot(step, build);
+            demoSpent(step.given);
+            break;
+        case DemoAction::Strike:
+        case DemoAction::Heavy:
+            demoBlade(step, build);
             demoSpent(step.given);
             break;
         case DemoAction::Power:

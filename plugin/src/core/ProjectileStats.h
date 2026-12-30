@@ -47,6 +47,13 @@ namespace SkyrimPoE::Core
         return static_cast<std::uint8_t>(base + (RollProjectileChance(extraChancePct, roll) ? 1 : 0));
     }
 
+    // 연쇄 번개가 한 적에게서 다음 적으로 건너가는 시간. 눈이 순서를 따라가되 한순간으로 느껴질 만큼 짧다. 연쇄가 많으면 더 빨리 건너가 모두 0.6초 안에 끝난다.
+    [[nodiscard]] constexpr double ArcHopInterval(unsigned chains) noexcept
+    {
+        constexpr double kHopSec = 0.075, kWholeSec = 0.6;
+        return chains * kHopSec > kWholeSec ? kWholeSec / chains : kHopSec;
+    }
+
     struct ProjectilePierceRoll
     {
         bool pierced = false;

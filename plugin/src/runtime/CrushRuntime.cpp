@@ -648,8 +648,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                         const auto pillar = s.pillars[i];
                         s.pillars.erase(s.pillars.begin() + i);
                         ModelEffects::Drop(Owner::Crush, pillar.visual);
-                        ModelEffects::Play(ModelEffects::kOfferingBreak, pillar.at, 1, 0.6f);
-                        SoundEffects::Play(Cue::OfferingBreak, pillar.at);
+                        BreakGround(pillar.at, 70.0);
+                        SoundEffects::Play(Cue::IronNova, pillar.at);
                         Pulse(s, *pillar.source, pillar.at, Effect::Burst, pillar.source->data.SpikeMultiplier(count));
                     }
                     if (s.hammer.gem && inCryRange(s.lodged.at) &&
@@ -786,8 +786,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     s.pillars.erase(s.pillars.begin());
                 }
                 s.pillars.push_back({ job.source, *ground, s.now + c.data.duration * c.duration, ++s.serial });
-                ModelEffects::Play(ModelEffects::kOfferingRaise, *ground, 1, 0.5f);
-                SoundEffects::Play(Cue::OfferingRaise, *ground);
+                BreakGround(*ground, 55.0);
+                SoundEffects::Play(Cue::IronNova, *ground);
                 return true;
             }
             if (sunder && job.step >= c.data.count) return true;
@@ -1240,7 +1240,12 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             s->flying = c->Gem();
             job.visual = ++s->serial;
         }
-        if (kind == Kind::LeapSlam) SkillMotion::Play(Core::SkillMotion::Leap, duration);
+        using Motion = Core::SkillMotion;
+        if (kind == Kind::LeapSlam) SkillMotion::Play(Motion::Leap, duration);
+        else if (kind == Kind::ArmourBreaker) SkillMotion::Play(Motion::Swing, duration);
+        else if (kind != Kind::ForgeHammer) SkillMotion::Play(Motion::Slam, duration);
+        else if (job.returning) SkillMotion::Play(Motion::Raise, std::max(0.6, duration));
+        else SkillMotion::Play(Motion::Slam, (job.start - s->now) / Core::kSlamImpact);  // 내려치는 순간 망치가 날아간다
         if (kind == Kind::ArmourBreaker && c->hands.Dual()) {
             c->left = s->left;
             s->left = !s->left;
