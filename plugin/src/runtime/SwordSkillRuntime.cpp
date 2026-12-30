@@ -7,6 +7,9 @@
 #include "core/NativeBinding.h"
 #include "core/PowerSkills.h"
 #include "core/SwordSkills.h"
+#include "core/SwordActions.h"
+#include "runtime/SwordActionRuntime.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
@@ -70,9 +73,18 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             std::uint8_t slot{};
             bool left{};
             ID otherSword{};
+            std::array<Core::InventoryItemKey, 2> keys{};
             Core::WarcryEmpowerment bonus;
             Epoch serial{};
+            bool ancestral{}, avatarFire{};
             [[nodiscard]] const Core::ComputedSkillStats& Skill() const { return snapshot->slotStats[slot]; }
+            // A conditional melee strike can benefit from the avatar and
+            // ancestral passives even though it cannot be echoed.
+            [[nodiscard]] bool Boosted() const { return ancestral || avatarFire; }
+            [[nodiscard]] double AreaMod() const
+            {
+                return Boosted() ? Skill().ancestralAreaOfEffectMod : Skill().areaOfEffectMod;
+            }
         };
 
         struct Contact
@@ -83,6 +95,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             double knockback{}, explosion{}, radius{};
             bool secondHand{};
             double secondHandFactor{ 1.0 };
+            Core::NativeHitOrder order{};
         };
 
         struct Chain
@@ -94,6 +107,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             bool unique{};
             Point lastPosition{};
             bool checkFirst{ true }, firstKilled{};
+            Core::NativeHitOrder order{};
         };
 
         struct Storm
@@ -132,10 +146,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return world ? world->GetFormID() : 0;
         }
 
+        bool Present(Actor* actor)
+        {
+            return actor && !actor->IsDead() && !actor->IsDeleted() && !actor->IsDisabled() && actor->Is3DLoaded();
+        }
+
         bool Alive(Actor* actor)
         {
-            return actor && !actor->IsDead() && !actor->IsDeleted() && !actor->IsDisabled() &&
-                actor->Is3DLoaded() && !actor->IsInKillMove();
+            return Present(actor) && !actor->IsInKillMove();
         }
 
         bool Eligible(Player* player, Actor* actor, Delivery delivery)
@@ -154,7 +172,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return held;
         }
 
-        bool CanMove(Player* player)
+        bool CanMove(Player* player, bool allowBlock = false)
         {
             const auto* controls = RE::ControlMap::GetSingleton();
             const auto* state = player->AsActorState();
@@ -162,7 +180,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 state && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
                 !state->IsSwimming() && !state->IsBleedingOut() && !state->IsStaggered() &&
                 state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal &&
-                !player->IsBlocking() && !player->IsOnMount() && !player->IsInMidair() &&
+                (allowBlock || !player->IsBlocking()) && !player->IsOnMount() && !player->IsInMidair() &&
                 !player->IsInRagdollState() && !player->IsStaggering() && !CycloneRuntime::IsActive();
         }
 
@@ -177,10 +195,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!Active(cast.generation) || !Alive(player) || !cast.place || Place(player) != cast.place ||
                 cast.run != MapDeviceRuntime::GetActiveRunId() || (cast.run && !MapDeviceRuntime::IsRunRewardable(cast.run))) return false;
             const auto held = HeldBlade(player, cast.left);
-            if (!held.Valid() || held.form != cast.weapon ||
+            if (!held.Valid() || held.form != cast.weapon || cast.keys != EquipmentSync::GetCurrentHandKeys() ||
                 held.PairedForm(HeldBlade(player, !cast.left)) != cast.otherSword) return false;
             const auto current = g_engine->GetSnapshot();
-            if (!current || current->gemGeneration != 1) return false;
+            if (!current || current->gemGeneration != 1 || !current->AttackHandsReady(cast.left, cast.otherSword != 0))
+                return false;
             const auto& slot = current->slotStats[cast.slot];
             return slot.gemInstanceId == cast.Skill().gemInstanceId && slot.gemId == cast.Skill().gemId && Usable(slot);
         }
@@ -215,8 +234,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 const double hp = PassiveRuntime::SpendOverflow(stats, player, cost.health);
                 if (hp > 0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(hp));
             }
-            if (cost.magicka > 0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
-                RE::ActorValue::kMagicka, -static_cast<float>(cost.magicka));
+            if (cost.magicka > 0) CombatHooks::SpendMagicka(*av, cost.magicka);
         }
 
         void CancelChain()
@@ -232,7 +250,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_storm.reset();
         }
 
-        void ClearLocked(Epoch generation)
+        void ClearSwingStateLocked()
         {
             g_swings.Reset();
             CancelChain();
@@ -240,8 +258,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_contacts.clear();
             g_parried.clear();
             EndStormLocked();
-            g_epoch.store(generation);
             g_time = 0;
+        }
+
+        void ClearLocked(Epoch generation)
+        {
+            ClearSwingStateLocked();
+            Actions::Reset();
+            g_epoch.store(generation);
         }
 
         bool SameSwingLocked(Epoch generation, Epoch serial)
@@ -281,23 +305,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 return Terrain::CheckTotemGround(player, landing, 0);
         }
 
-        // Stay in the current cell. Check a continuous corridor at foot, torso and head
-        // height, then the centre and eight edges of the landing footprint. A ray miss
-        // below the route is never a fallback to the target's Z coordinate.
-        std::optional<Point> Landing(Player* player, Actor* target, Delivery delivery)
+        std::optional<Point> Corridor(Player* player, Point from, Point dir, float travel)
         {
-            if (!Eligible(player, target, delivery) || !player->GetParentCell() || player->GetParentCell() != target->GetParentCell() ||
-                !player->GetParentCell()->GetbhkWorld()) return {};
-            auto from = player->GetPosition();
-            const auto at = target->GetPosition();
-            Point delta{ at.x - from.x, at.y - from.y, 0 };
-            const float distance = delta.Length();
-            if (!std::isfinite(distance) || std::abs(at.z - from.z) > 40 ||
-                !Clear(player, ProjectileGeometry::ActorAimCenter(player), ProjectileGeometry::ActorAimCenter(target))) return {};
-            if (distance <= 165) return from;  // Already in reach. Do not move the player for a stationary combo.
-            const Point dir = delta / distance;
+            if (!player || !player->GetParentCell() || !player->GetParentCell()->GetbhkWorld() ||
+                !std::isfinite(travel) || !(travel > 0) || !std::isfinite(dir.Length())) return {};
             const Point side{ -dir.y, dir.x, 0 };
-            const float travel = distance - 96;
             const float height = std::max(140.0f, player->GetHeight() + 8.0f);
             if (!std::isfinite(height) || height > 240 || travel < 68 || travel > 2400) return {};
             const auto dest = from + dir * travel;
@@ -323,17 +335,34 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return landing;
         }
 
+        // Stay in the current cell. Check a continuous corridor at foot, torso and head
+        // height, then the centre and eight edges of the landing footprint. A ray miss
+        // below the route is never a fallback to the target's Z coordinate.
+        std::optional<Point> Landing(Player* player, Actor* target, Delivery delivery)
+        {
+            if (!Eligible(player, target, delivery) || !player->GetParentCell() || player->GetParentCell() != target->GetParentCell() ||
+                !player->GetParentCell()->GetbhkWorld()) return {};
+            auto from = player->GetPosition();
+            const auto at = target->GetPosition();
+            Point delta{ at.x - from.x, at.y - from.y, 0 };
+            const float distance = delta.Length();
+            if (!std::isfinite(distance) || std::abs(at.z - from.z) > 40 ||
+                !Clear(player, ProjectileGeometry::ActorAimCenter(player), ProjectileGeometry::ActorAimCenter(target))) return {};
+            if (distance <= 165) return from;  // Already in reach. Do not move the player for a stationary combo.
+            const Point dir = delta / distance;
+            return Corridor(player, from, dir, distance - 96);
+        }
+
         // Follow the normal computed attack path for derived hits. Their damage already
         // includes the gem's primary multiplier, equipment, conversions and supports.
         // Do not send them back through the graph or charge the player again.
-        bool Hit(const Cast& cast, Player* player, Actor* target, double factor, Delivery delivery)
+        bool Hit(const Cast& cast, Player* player, Actor* target, double factor, Delivery delivery, bool other = false)
         {
             if (!Current(cast, player) || !Eligible(player, target, delivery)) return false;
             const auto& skill = cast.Skill();
             const auto& stats = *cast.snapshot;
-            auto damage = skill.baseHitDamage;
-            auto conditions = skill.targetAilmentHitDamage;
-            skill.warcryGain.Apply(cast.bonus, damage, conditions, skill.dealNoElemental, skill.dealNoChaos);
+            auto [damage, conditions, gain] = skill.AttackDamage(cast.Boosted(), cast.avatarFire);
+            gain.Apply(cast.bonus, damage, conditions, skill.dealNoElemental, skill.dealNoChaos);
             static thread_local std::mt19937 rng{ std::random_device{}() };
             std::uniform_real_distribution<double> unit(0, 1);
             const auto forced = CombatHooks::GetTestCritOverride();
@@ -344,15 +373,27 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 conditions.basis = Core::ResolveRandomElementExtra(conditions.basis, chosen);
             }
             const auto life = PassiveRuntime::TargetLife(target, conditions.NeedsOpening(critical ? skill.targetCritical.openingPct : 0.0));
+            const double crit = critical ? std::max(1.0, skill.critMultiplierPct / 100) : 1.0;
+            std::shared_ptr<Sword::EchoBasis> repeat;
+            if (cast.ancestral && delivery == Delivery::Direct && skill.gemId == Sword::kEngage) {
+                repeat = std::make_shared<Sword::EchoBasis>();
+                repeat->beforeTarget = damage;
+                repeat->conditions = conditions;
+                if (critical) repeat->critical = skill.targetCritical;
+                repeat->support = skill.supportDamage;
+                repeat->rolls.emplace();
+                repeat->hitScale = repeat->ailmentScale = factor * crit;
+                repeat->checkParry = true;
+            }
             Core::DamagePacket ailments;
             (void)ResolveTargetAilmentHit(target, damage, conditions, ailments,
                 critical ? skill.targetCritical : Core::TargetCriticalBonus{}, &life);
             const double metres = player->GetPosition().GetDistance(target->GetPosition()) / (10 * kScale);
             skill.supportDamage.ApplyCloseCombat(metres, damage, ailments);
-            factor *= ParryFactor(target->GetFormID(), HeldBlade(player, cast.left)) *
-                (critical ? std::max(1.0, skill.critMultiplierPct / 100) : 1.0);
+            factor *= ParryFactor(target->GetFormID(), HeldBlade(player, cast.left)) * crit;
             for (std::size_t i = 0; i < damage.byType.size(); ++i) {
                 const auto roll = forced >= 0 ? 0.5 : unit(rng);
+                if (repeat) (*repeat->rolls)[i] = roll;
                 for (auto* packet : { &damage, &ailments }) {
                     auto& range = packet->byType[i];
                     const auto value = std::max(0.0, std::lerp(range.min, range.max, roll)) * factor;
@@ -371,16 +412,27 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     Core::PhysicalDamageFraction(damage), &damage, penetration, &stats, delivery != Delivery::Area, &dealt,
                     SkillExecution::Origin::SecondaryAttack, std::nullopt, &physical) ||
                 cast.generation != CombatHooks::CombatGeneration()) return false;
+            if (delivery != Delivery::Area) RallyRuntime::OnMeleeHit(target, cast.bonus, true);
             PassiveRuntime::RecordHit({ target, critical, true, &stats, cast.generation,
                 Core::IsOpening(life) ? conditions.openingLife : 0.0 });
             Core::SkillAilmentModifiers mods;
-            mods.hand = cast.otherSword ? Core::AttackHand::Both : cast.left ? Core::AttackHand::Off : Core::AttackHand::Main;
+            mods.hand = (cast.left != other) ? Core::AttackHand::Off : Core::AttackHand::Main;
+            const auto& local = stats.weaponLocal[static_cast<std::size_t>(mods.hand)];
+            mods.weaponArmourBreak = local.flatArmourBreak;
+            mods.weaponSunderChancePct = local.sunderChancePct;
+            if (mods.hand == Core::AttackHand::Off) mods.offHandMace = false;
             mods.rageMeleeHit = true;
+            mods.rageSupport = skill.supportDamage.rageMeleeHit;
             mods.twoHandMelee = stats.twoHandMelee;
             mods.poisonChancePct = skill.supportPoisonChancePct;
             mods.heavyStunCharges = skill.supportHeavyStunCharges;
             mods.cannotPoison = skill.dealNoChaos;
             mods.damageDealtPoe = dealt * poe / amount;
+            // A pursuit may share the latest swing revision. Only Engage's opposite hand
+            // can complete a missed initial thrust for an ancestral repeat.
+            const auto thrust = delivery == Delivery::Direct && skill.gemId == Sword::kEngage ? cast.serial : 0;
+            Actions::DerivedContact(target, cast.generation, amount, damage, critical, delivery != Delivery::Area,
+                thrust, &mods, std::move(repeat));
             PassiveRuntime::Record(Core::PassiveCondition::MeleeHit, cast.generation);
             PassiveRuntime::RecordAttackRecovery(stats, mods.hand, physical * poe / amount, cast.generation);
             (void)AilmentRuntime::ApplyPlayerHitAilments(target, ailments, critical,
@@ -400,7 +452,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             for (const auto& actor : SkillExecution::CollectHostileTargets(player, center, radius)) {
                 if (!Eligible(player, actor.get(), Delivery::Area) || !Clear(player, raised, ProjectileGeometry::ActorAimCenter(actor.get()))) continue;
                 if (Hit(cast, player, actor.get(), factor, Delivery::Area) && paired)
-                    Hit(cast, player, actor.get(), factor, Delivery::Area);
+                    Hit(cast, player, actor.get(), factor, Delivery::Area, true);
             }
         }
 
@@ -409,7 +461,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto& cast = contact.cast;
             if (!Current(cast, player)) return;
             const auto target = contact.target.get();
-            if (contact.secondHand) Hit(cast, player, target.get(), contact.secondHandFactor, Delivery::Direct);
+            if (contact.secondHand) Hit(cast, player, target.get(), contact.secondHandFactor, Delivery::Direct, true);
             if (!Current(cast, player)) return;
             if (contact.knockback > 0 && Eligible(player, target.get(), Delivery::Direct) && !target->IsInRagdollState() &&
                 !SkillExecution::IsBossOrDragon(target.get()) && target->GetPosition().GetDistance(contact.center) <= 100) {
@@ -433,7 +485,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 chain.lastPosition.GetDistance(player->GetPosition()) > 140) return false;
             if (!seq.Due(dt)) return true;
             const auto from = player->GetPosition();
-            const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.Skill().areaOfEffectMod)) * kScale;
+            const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.AreaMod())) * kScale;
             auto targets = SkillExecution::CollectHostileTargets(player, from, radius);
             std::erase_if(targets, [&](const auto& t) {
                 return !t || !std::isfinite(t->GetPosition().GetDistance(from));
@@ -460,7 +512,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 chain.previous = actor->GetFormID();
                 const double scale = seq.NextDamage();
                 if (!Hit(cast, player, actor, scale, Delivery::Pursuit)) return false;
-                if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit);
+                if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit, true);
                 seq.Strike();
                 if (actor->IsDead()) seq.Kill(rarity, unique);
                 ModelEffects::Play(ModelEffects::kCycloneSteel.lowEnding, chain.lastPosition + Point{0, 0, 48},
@@ -501,6 +553,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         g_pack = pack;
         g_engine = engine;
         g_config = config;
+        Actions::Initialize(pack, engine, config);
         g_glory = {};
         if (pack && pack->Generation() == 1) {
             if (const auto* def = pack->FindGem(std::string(Sword::kSandblast), 1))
@@ -545,6 +598,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (generation != CombatHooks::CombatGeneration()) return;
             if (g_epoch.load() != generation) ClearLocked(generation);
             start = g_swings.Begin(leftHand, power, enginePair);
+            Actions::BeginSwing(leftHand, power, enginePair);
             CancelChain();
         }
         // This graph callback can run off-thread. Use the caller's weapon snapshot,
@@ -571,7 +625,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             (hit.weapon ? !hit.weapon->IsMelee() : !hit.flags.any(F::kMeleeAttack))) return;
         const auto stats = g_engine->GetSnapshot();
         if (!stats || stats->gemGeneration != 1 || !std::ranges::any_of(stats->slotStats,
-                [](const auto& s) { return s.gemId == Sword::kEngage && Usable(s); })) return;
+                [](const auto& s) {
+                    const auto kind = Sword::ActionOf(s.gemId);
+                    return (s.gemId == Sword::kEngage || kind == Sword::Action::Gladiator ||
+                        kind == Sword::Action::Bloodied) && Usable(s);
+                })) return;
         auto* player = Player::GetSingleton();
         if (!Alive(player) || !Eligible(player, attacker, Delivery::Direct)) return;
         auto blade = HeldBlade(player, false);
@@ -579,7 +637,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         if (!blade.Valid()) return;
         const auto state = SaveLoad::GetStateCopy();
         const auto index = Selected(state, false, blade.weapon);
-        if (!index || !Definition(state.slots[*index], *stats, *index)) return;
+        bool enabled = index && Definition(state.slots[*index], *stats, *index);
+        for (std::uint8_t i = 0; !enabled && i < stats->slotStats.size(); ++i) {
+            const auto action = Sword::ActionOf(stats->slotStats[i].gemId);
+            if (action == Sword::Action::Bloodied || (action == Sword::Action::Gladiator &&
+                    blade.PairedForm(HeldBlade(player, true))))
+                enabled = Definition(state.slots[i], *stats, i) != nullptr;
+        }
+        if (!enabled) return;
         const auto id = attacker->GetFormID();
         std::scoped_lock lock(g_mutex);
         if (generation != CombatHooks::CombatGeneration()) return;
@@ -587,8 +652,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         g_parried[id].Apply(g_time, blade);
     }
 
-    void OnKill(std::uint32_t actorId, Epoch generation) noexcept
+    void OnKill(std::uint32_t actorId, Epoch generation, Actor* actor)
     {
+        if (actor && generation == CombatHooks::CombatGeneration()) Actions::Death(actor, generation);
         std::scoped_lock lock(g_mutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         g_parried.erase(actorId);
@@ -608,11 +674,19 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         const bool left = hit.flags.any(F::kLeftHand);
         const bool power = hit.flags.any(F::kPowerAttack);
         std::optional<Sword::SwingHistory::Ticket> swing;
+        bool anyParry{}, pairArmed{};
         {
             std::scoped_lock lock(g_mutex);
             swing = g_swings.Pending(left, power, g_time);
-            if (g_parried.empty() && !swing) return 1;
+            anyParry = !g_parried.empty();
+            if (!swing) {
+                const auto other = g_swings.Pending(!left, power, g_time);
+                pairArmed = other && other->enginePair;
+            }
         }
+        if (!link.hitOrder.Tracked())
+            link.hitOrder = Actions::HitOrder(left, power, swing.has_value() || pairArmed, stats);
+        if (!anyParry && !swing) return 1;
         auto* player = Player::GetSingleton();
         if (!Alive(player) || player->GetEquippedObject(left) != hit.weapon) return 1;
         const auto blade = HeldBlade(player, left);
@@ -632,7 +706,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         const auto* def = Definition(slot, stats, *index);
         if (!def || !(skill.baseHitDamage.TotalAverage() > 0)) return parry;
         const Cast cast{ g_engine->GetSnapshot(), generation, MapDeviceRuntime::GetActiveRunId(), Place(player),
-            blade.form, *index, left, blade.PairedForm(HeldBlade(player, !left)), bonus, serial };
+            blade.form, *index, left, blade.PairedForm(HeldBlade(player, !left)), EquipmentSync::GetCurrentHandKeys(),
+            bonus, serial, false, RallyRuntime::AncestralActive(generation) };
         if (cast.snapshot.get() != &stats || !Current(cast, player)) return parry;
         {
             std::scoped_lock lock(g_mutex);
@@ -651,6 +726,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         // Only the native first hit can already include both hands. Follow-up
         // strikes are ours and still use the equipped pair.
         contact.secondHand = swing->AddOtherBlade(cast.otherSword, dualHit);
+        contact.order = link.hitOrder;
         if (power) {
             const auto data = Sword::Eviscerate::Read(*def, skill.level);
             const double rate = skill.attackSpeedMult * hit.weapon->GetSpeed();
@@ -658,6 +734,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!data || !chain->sequence.Start(*data, data->minimum, rate) ||
                 !Landing(player, target, Delivery::Direct)) return parry;
             chain->cast = cast;
+            chain->order = contact.order;
             chain->previous = id;
             chain->rarity = Rarity(target);
             chain->unique = SkillExecution::IsBossOrDragon(target);
@@ -690,14 +767,24 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 const auto found = g_parried.find(id);
                 if (found != g_parried.end() && found->second.Consume(g_time, blade)) {
                     contact.explosion = data->explosion / data->attack;
-                    contact.radius = Core::PobCalcRadius(data->radius, skill.areaOfEffectMod) * kScale;
                 }
-                g_contacts.push_back(contact);
+            }
+            // Only a committed swing can spend the boost. Keep SpiritRuntime's
+            // mutex outside g_mutex, then publish both hands with one decision.
+            contact.cast.ancestral = Actions::Strike(*index, left, power, serial, id, generation, bonus, parry > 1);
+            contact.radius = Core::PobCalcRadius(data->radius, contact.cast.AreaMod()) * kScale;
+            {
+                std::scoped_lock lock(g_mutex);
+                if (generation == g_epoch.load() && generation == CombatHooks::CombatGeneration())
+                    g_contacts.push_back(contact);
             }
             if (contact.explosion > 0)
                 PassiveRuntime::GainCharge(stats, Core::ChargeKind::Frenzy, data->charges, generation);
         }
         Pay(av, player, stats, cost);
+        // Keep the conditional power identified for Echoing Strikes, even
+        // though the conditional skill cannot spend an ancestral echo.
+        if (power) (void)Actions::Strike(*index, left, power, serial, id, generation, bonus, parry > 1);
         Core::NativeAttackAugmentStats aug;
         aug.supportDamage = skill.supportDamage;
         aug.attackSpeedMult = std::max(0.1, 1.0 + skill.supportDamage.attackSpeedIncPct / 100);
@@ -705,6 +792,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         link.connected = true;
         link.slam = !power;  // Area damage on Engage only. Eviscerate's area is the target search.
         link.supportDamage = aug.supportDamage;
+        link.nativeAncestralFire = cast.avatarFire;
+        if (contact.cast.Boosted())
+            link.supportDamage.linkedDamageIncPct += stats.passiveAilments.weaponNodes.ancestralDamagePct;
         link.physicalDamageMult = skill.swordPhysicalMult;
         link.noElemental = skill.dealNoElemental;
         link.noChaos = skill.dealNoChaos;
@@ -712,6 +802,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         modifiers.poisonChancePct = skill.supportPoisonChancePct;
         modifiers.cannotPoison = skill.dealNoChaos;
         modifiers.heavyStunCharges = skill.supportHeavyStunCharges;
+        modifiers.rageSupport = skill.supportDamage.rageMeleeHit;
         return parry * attack * skill.swordHitMult * (power ? 1.0 : skill.swordSpeedMult * aug.attackSpeedMult);
     }
 
@@ -742,8 +833,47 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         return g_storm->vortex.Extend(radiusPoe);
     }
 
+    bool Actions::Guarded(ID target, Epoch generation, bool consume, bool left)
+    {
+        if (!MainThread() || generation != CombatHooks::CombatGeneration()) return false;
+        const auto blade = HeldBlade(Player::GetSingleton(), left);
+        std::scoped_lock lock(g_mutex);
+        const auto it = g_parried.find(target);
+        if (g_epoch.load() != generation || it == g_parried.end()) return false;
+        return consume ? it->second.Consume(g_time, blade) : it->second.Multiplier(g_time, blade) > 1.0;
+    }
+
+    bool Actions::PendingPairedEngage(Epoch generation)
+    {
+        std::scoped_lock lock(g_mutex);
+        if (g_epoch.load() != generation || generation != CombatHooks::CombatGeneration()) return false;
+        const auto pending = g_swings.Pending(false, false, g_time);
+        return pending && pending->enginePair;
+    }
+
+    bool Actions::MayMove(bool allowBlock)
+    {
+        auto* player = Player::GetSingleton();
+        return MainThread() && Alive(player) && CanMove(player, allowBlock);
+    }
+
+    std::optional<Point> Actions::Route(Point from, Point direction, float travel)
+    {
+        return Corridor(Player::GetSingleton(), from, direction, travel);
+    }
+
+    void Actions::InterruptSequence(Epoch generation)
+    {
+        std::scoped_lock lock(g_mutex);
+        if (generation != g_epoch.load() || generation != CombatHooks::CombatGeneration()) return;
+        g_swings.Reset();
+        CancelChain();
+    }
+
     std::string WhyNotReady(std::uint8_t slot, const Stats& stats)
     {
+        if (slot < stats.slotStats.size() && Sword::ActionOf(stats.slotStats[slot].gemId) != Sword::Action::None)
+            return Actions::WhyNotReady(slot, stats);
         if (slot >= stats.slotStats.size() || !Active(CombatHooks::CombatGeneration()) || stats.gemGeneration != 1)
             return "SkyrimPoE: 지금은 모래돌풍을 쓸 수 없습니다.";
         const auto& skill = stats.slotStats[slot];
@@ -751,14 +881,18 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return "SkyrimPoE: 모래돌풍의 사용 조건을 확인하세요.";
         auto* player = Player::GetSingleton();
         if (!Alive(player) || !HeldBlade(player, false).Valid()) return "SkyrimPoE: 검을 장착하세요.";
+        if (!stats.AttackHandsReady(false, HeldBlade(player, false).PairedForm(HeldBlade(player, true)) != 0))
+            return "SkyrimPoE: 장착한 검의 요구치를 확인하세요.";
         const double glory = PassiveRuntime::GloryForSkill(skill.gemInstanceId);
         if (glory < skill.gloryCost)
             return std::format("SkyrimPoE: 모래돌풍의 영광이 부족합니다 ({:.0f}/{:.0f}).", std::floor(glory), skill.gloryCost);
         return {};
     }
 
-    std::string Use(std::uint8_t slot, const Stats& stats, const Point&, const Point&)
+    std::string Use(std::uint8_t slot, const Stats& stats, const Point& origin, const Point& dir)
     {
+        if (slot < stats.slotStats.size() && Sword::ActionOf(stats.slotStats[slot].gemId) != Sword::Action::None)
+            return Actions::Use(slot, stats, origin, dir);
         if (auto why = WhyNotReady(slot, stats); !why.empty()) return why;
         const auto generation = CombatHooks::CombatGeneration();
         auto* player = Player::GetSingleton();
@@ -767,9 +901,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         auto& cast = storm->cast;
         const auto blade = HeldBlade(player, false);
         cast = { g_engine->GetSnapshot(), generation, MapDeviceRuntime::GetActiveRunId(), Place(player),
-            blade.form, slot, false, blade.PairedForm(HeldBlade(player, true)), {} };
+            blade.form, slot, false, blade.PairedForm(HeldBlade(player, true)), EquipmentSync::GetCurrentHandKeys(), {} };
         if (!data || cast.snapshot.get() != &stats || !blade.Valid() ||
             !Current(cast, player) || data->cost != cast.Skill().gloryCost) return "SkyrimPoE: 모래돌풍 준비가 바뀌었습니다.";
+        // Sandblast is a conditional melee strike. Its paid disk captures
+        // conversion once. Extending that disk cannot change its original attack.
+        cast.avatarFire = RallyRuntime::AncestralActive(generation);
+        data->disk.areaMultiplier = cast.AreaMod();
         storm->vortex = *data;
         const double radius = data->disk.RadiusSkyrim(0) / kScale;
         std::shared_ptr<Storm> previous;
@@ -809,10 +947,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         if (!(dt > 0) || !std::isfinite(dt)) return;
         const auto generation = CombatHooks::CombatGeneration();
         auto* player = Player::GetSingleton();
-        if (!Active(generation) || !Alive(player)) {
+        if (!Active(generation) || !Present(player)) {
             Reset();
             return;
         }
+        // A finisher interrupts the original swing sequence. Persistent attack buffs
+        // and a queued Herald burst for the victim still advance on their own clocks.
+        const bool finishing = player->IsInKillMove();
         std::shared_ptr<Chain> chain;
         std::shared_ptr<Storm> storm;
         std::vector<Contact> contacts;
@@ -820,13 +961,21 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             std::scoped_lock lock(g_mutex);
             if (generation != CombatHooks::CombatGeneration()) return;
             if (g_epoch.load() != generation) ClearLocked(generation);
+            if (finishing) ClearSwingStateLocked();
             g_time += dt;
             std::erase_if(g_parried, [](const auto& entry) { return !entry.second.Active(g_time); });
-            contacts.swap(g_contacts);
-            chain = g_chain;
+            // Keep only this swing's delayed effects here. Other contacts and
+            // persistent buffs must still advance if the queue ran out of time.
+            std::erase_if(g_contacts, [&](const Contact& contact) {
+                if (!contact.order.Ready()) return false;
+                contacts.push_back(contact);
+                return true;
+            });
+            if (g_chain && g_chain->order.Ready()) chain = g_chain;
             storm = g_storm;
         }
         // Damage, death and graph events can synchronously re-enter this module.
+        Actions::Tick(dt);
         for (const auto& contact : contacts) ResolveContact(contact, player);
         if (chain) {
             {

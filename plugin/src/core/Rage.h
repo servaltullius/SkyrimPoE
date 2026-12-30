@@ -24,6 +24,11 @@ namespace SkyrimPoE::Core
     class RagePool
     {
     public:
+        void LimitForDarkness(double maximum) noexcept
+        {
+            if (std::isfinite(maximum)) rage_ = std::clamp(rage_, 0.0, std::max(0.0, maximum));
+        }
+
         void DelayLoss(const RageParameters& rules) noexcept
         {
             grace_ = rules.lossDelay;
@@ -47,6 +52,26 @@ namespace SkyrimPoE::Core
             rage_ = fill ? rules.maximum : std::min<double>(rules.maximum, rage_ + amount);
             untilNextHit_ = kRageHitInterval;
             DelayLoss(rules);
+        }
+
+        // Integrate whole Rage stacks over just the interval for which decay is paused.
+        // Regeneration can cross several stack boundaries in one long frame.
+        [[nodiscard]] double ProtectedStackSeconds(double dt, const RageParameters& rules) const noexcept
+        {
+            if (!rules.maximum || !(dt > 0.0) || !std::isfinite(dt)) return 0.0;
+            const double t = rules.lossPerSecond > 0.0 ? std::min(dt, grace_) : dt;
+            if (t <= 0) return 0.0;
+            const auto count = std::min(Current(), rules.maximum);
+            double sum = count * t;
+            const double speed = rules.regenerationPerSecond;
+            if (speed > 0.0 && std::isfinite(speed)) {
+                for (unsigned next = count + 1; next <= rules.maximum; ++next) {
+                    const double until = (next - rage_) / speed;
+                    if (until >= t) break;
+                    sum += t - std::max(0.0, until);
+                }
+            }
+            return sum;
         }
 
         [[nodiscard]] std::uint16_t Advance(double seconds, const RageParameters& rules) noexcept

@@ -1,7 +1,7 @@
 // 젬 장면(-Only showcase -Scenes gems). 쓸 수 있는 스킬 젬을 하나도 빼지 않고 실제 시전, 발사, 권능으로 보이고,
 // 같은 스킬이 보조에 따라 어떻게 달라지는지 견준 뒤 스킬 화면으로 젬을 바꿔 끼운다(결정 557).
 // 끝에서 토템의 저장과 불러오기를 보려고 -OutSave 슬롯에 한 번 저장한다. 비어 있는 슬롯이 아니면 시작하지 않는다.
-constexpr std::uint8_t kBuildGemLevel = 14;
+constexpr std::uint8_t kBuildGemLevel = PopularShowcase::kLevel;
 constexpr std::uint8_t kBuildSockets = 5;  // 쥬얼러 오브로 늘릴 수 있는 가장 많은 수(결정 270)
 
 struct GemBuild
@@ -10,6 +10,7 @@ struct GemBuild
     std::vector<std::string_view> supports;
     std::uint8_t level = kBuildGemLevel;
     std::uint8_t sockets = kBuildSockets;
+    std::string_view held{};  // 부모 젬에 담는 스킬 젬
 };
 
 constexpr std::uint8_t kSpellSlot = 0;
@@ -52,6 +53,15 @@ void FillGemSlot(std::uint8_t slot, const GemBuild& build)
     SaveLoad::UpdateState([&](PersistentState& st) {
         Core::SkillSlot filled{ .slotIndex = slot, .occupied = true, .gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
             .gemId = std::string(build.gem), .level = build.level, .socketCount = build.sockets } };
+        if (!build.held.empty()) {
+            if (!g_dataPack || !g_dataPack->CanTriggerSocketSpell(filled.gem.gemId, std::string(build.held), 1)) {
+                ShowcaseFailed(std::format("{}에 {}를 담을 수 없음", build.gem, build.held));
+                return;
+            }
+            filled.gem.socketedGems.push_back({ .instanceId = st.nextGemInstanceId++, .gemId = std::string(build.held),
+                .level = build.level, .socketCount = 2 });
+            g_shownGems.emplace(build.held);
+        }
         for (const auto support : build.supports) {
             const auto check = g_dataPack ? Core::GemTransaction::EvaluateSupportForSlot(filled, support, *g_dataPack, 1, true) : Core::SupportSlotCheck{};
             if (!check.ok) {
@@ -223,6 +233,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     // 0.5의 젬 목록을 그대로 사용한 비교판에는 새 장면을 추가하지 않는다.
     const bool hasDevGemBatch = g_dataPack && g_dataPack->FindGem("gem.Snipe", 1);
+    const bool hasPopularGems = g_dataPack && g_dataPack->FindGem("gem.Shroud", 1);
 
     // 앞에 여럿을 벌려 세운다. 갈래와 연쇄가 옮겨 갈 적이 있어야 보인다.
     static constexpr std::array kCrowd{ std::pair{ 430.0f, 0.0f }, std::pair{ 560.0f, -190.0f }, std::pair{ 560.0f, 190.0f },
@@ -314,61 +325,94 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     };
 
     // 마우스를 눌러 주문을 모았다가 놓는다. 나가지 않으면 바로 시전한다.
-    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1) {
+    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1, std::uint8_t slot = kSpellSlot) {
         heal();
-        fill(kSpellSlot, build);
-        custom([](RE::PlayerCharacter*) {
+        fill(slot, build);
+        struct CastTrial { std::uint64_t instance{}, before{}; bool failed{}; };
+        const auto trial = std::make_shared<CastTrial>();
+        custom([slot, trial](RE::PlayerCharacter*) {
+            trial->instance = SaveLoad::GetStateCopy().slots[slot].gem.instanceId;
             auto& show = g_showcase;
             show.clearHands = show.equipHand = show.drawHand = GemsRetry(5);
             show.sceneStart = Clock::now();
             show.cast = false;
         });
-        list.push_back({ .kind = K::Wait, .value = 8.0f, .run = [](RE::PlayerCharacter* p) {
+        list.push_back({ .kind = K::Wait, .value = 8.0f, .run = [slot, name, trial](RE::PlayerCharacter* p) {
             auto& show = g_showcase;
             std::string failure;
-            if (!show.cast && PumpHandProxy(*p, kSpellSlot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) show.cast = true;
-            if (!failure.empty()) show.cast = true;
-        }, .until = [] { return g_showcase.cast; } });
+            if (!show.cast && PumpHandProxy(*p, slot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) show.cast = true;
+            if (!failure.empty() && !trial->failed) {
+                trial->failed = true;
+                ShowcaseFailed(std::format("{} 준비 실패 · {}", name, failure));
+            }
+        }, .until = [trial] { return g_showcase.cast || trial->failed; } });
+        custom([name, trial](RE::PlayerCharacter*) {
+            if (!g_showcase.cast && !trial->failed) {
+                trial->failed = true;
+                ShowcaseFailed(std::format("{} 손 장착 시간 초과", name));
+            }
+        });
         script.Title(name);
         wait(0.5f);
         for (int i = 0; i < times; ++i) {
-            custom([aim](RE::PlayerCharacter* p) {
+            custom([aim, slot, trial](RE::PlayerCharacter* p) {
                 aim(p);
                 g_showcase.casts = ProxySpellRuntime::HandCastCount();
+                trial->before = ProxySpellRuntime::HandCastsForTest(slot, trial->instance);
                 g_showcase.hardestHit = 0.0f;
             });
             list.push_back({ .kind = K::Hold, .value = 1.6f, .right = true });
             wait(0.4f);
-            custom([name, gem = build.gem](RE::PlayerCharacter* p) {
+            custom([aim, trial, name, slot, gem = build.gem](RE::PlayerCharacter* p) {
                 g_showcase.offeringAtCast = SkillBuffRuntime::GetView().offeringSeconds;
                 if (const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr)
-                    g_showcase.damageAtCast = stats->slotStats[kSpellSlot].baseHitDamage.TotalAverage();
-                if (ProxySpellRuntime::HandCastCount() != g_showcase.casts) return;
+                    g_showcase.damageAtCast = stats->slotStats[slot].baseHitDamage.TotalAverage();
+                if (trial->failed || ProxySpellRuntime::HandCastsForTest(slot, trial->instance) > trial->before) return;
                 LogInfo(std::format("showcase {}: 눌러서는 나가지 않아 바로 시전함.", name));
                 g_showcase.cast = false;
-                PumpShowcaseCast(p, gem);
+                aim(p);
+                PumpShowcaseCast(p, gem, slot, true);
             });
             wait(after);
-            custom([name](RE::PlayerCharacter*) {
-                if (ProxySpellRuntime::HandCastCount() == g_showcase.casts) ShowcaseFailed(std::format("{} 시전 안 됨", name));
+            custom([name, slot, trial](RE::PlayerCharacter*) {
+                if (!trial->failed && ProxySpellRuntime::HandCastsForTest(slot, trial->instance) <= trial->before)
+                    ShowcaseFailed(std::format("{} · 지정한 칸의 젬이 시전되지 않음", name));
             });
         }
         custom([](RE::PlayerCharacter*) { g_showcase.facing.reset(); });
-        if (build.gem == "gem.ElementalWeakness") {
+        if (build.gem == "gem.FrostWall" || build.gem == "gem.ManaTempest" || build.gem == "gem.LivingBomb") {
+            custom([name, trial](RE::PlayerCharacter*) {
+                if (!FieldSpellRuntime::PlacedForTest(trial->instance))
+                    ShowcaseFailed(std::format("{} 효과가 생기지 않음", name));
+            });
+        } else if (build.gem == "gem.Tornado" || build.gem == "gem.Entangle" || build.gem == "gem.Comet" ||
+            build.gem == "gem.Contagion" || build.gem == "gem.OrbOfStorms" || build.gem == "gem.Thunderstorm" ||
+            build.gem == "gem.Firestorm") {
+            // Random impacts can miss the opening volley. Observe this instance
+            // only, including damage absorbed by a target's energy shield.
+            if (build.gem == "gem.Firestorm" || build.gem == "gem.OrbOfStorms")
+                list.push_back({ .kind = K::Wait, .value = build.gem == "gem.Firestorm" ? 3.0f : 4.0f,
+                    .until = [trial] { return FieldSpellRuntime::DamagedForTest(trial->instance); } });
+            custom([name, trial](RE::PlayerCharacter*) {
+                if (!FieldSpellRuntime::DamagedForTest(trial->instance))
+                    ShowcaseFailed(std::format("{} · 이 젬에서 나온 피해가 없음", name));
+            });
+        } else if (build.gem == "gem.ElementalWeakness" || build.gem == "gem.Despair") {
             // 직접 피해가 없다. 다른 장판을 깔기 전 새 적의 저항을 검사한다.
-            custom([](RE::PlayerCharacter*) {
-                const auto weakened = std::ranges::count_if(g_melee.targets, [](const auto& handle) {
+            custom([name, chaos = build.gem == "gem.Despair"](RE::PlayerCharacter*) {
+                const auto weakened = std::ranges::count_if(g_melee.targets, [chaos](const auto& handle) {
                     const auto target = handle.get();
                     if (!target) return false;
                     Core::MonsterHitResistance resistance;
                     resistance.poe2 = true;
                     ElementalFieldRuntime::ApplyResistance(target->GetFormID(), resistance, CombatHooks::CombatGeneration(), target.get());
+                    if (chaos) return resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Chaos)] > 0.0;
                     for (auto type : { Core::DamageType::Cold, Core::DamageType::Fire, Core::DamageType::Lightning })
                         if (!(resistance.resistanceReductionPct[static_cast<std::size_t>(type)] > 0.0)) return false;
                     return true;
                 });
-                LogInfo(std::format("showcase 원소 약화: 세 원소 저항이 내려간 적 {}명.", weakened));
-                if (weakened == 0) ShowcaseFailed("원소 약화: 저항 감소가 없음");
+                LogInfo(std::format("showcase {}: 저항이 내려간 적 {}명.", name, weakened));
+                if (weakened == 0) ShowcaseFailed(std::format("{}: 저항 감소가 없음", name));
             });
         } else {
             struck(name);
@@ -422,7 +466,16 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
                 break;
             }
         });
-        struck(name);
+        if (build.gem == "gem.OilGrenade") {
+            custom([](RE::PlayerCharacter*) {
+                if (std::ranges::none_of(g_melee.targets, [](const auto& h) {
+                    const auto a = h.get();
+                    return a && BowExpansionRuntime::CoveredInOil(a->GetFormID());
+                })) ShowcaseFailed("기름 유탄이 적에게 기름을 묻히지 못함");
+            });
+        } else {
+            struck(name);
+        }
     };
     const auto spin = [&](std::string name, float sec) {
         script.Title(name);
@@ -713,7 +766,10 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     shoot("얼음 화살: 다중 사격 II + 관통 II", { "gem.IceShot", { "sup.Multishot2", "sup.Pierce2", "sup.ColdPenetration" } }, 1.8f, 2.8f);
     shoot("얼음 화살: 갈래 + 연쇄 I", { "gem.IceShot", { "sup.Fork", "sup.Chain1", "sup.PinpointCritical" } }, 1.8f, 2.8f);
     shoot("독 폭발 화살: 보조 없음", { "gem.PoisonBurstArrow", {} }, 1.8f, 3.2f);
-    shoot("독 폭발 화살: 중독 I + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Poison1", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
+    if (hasPopularGems)
+        shoot("독 폭발 화살: 효율 II + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Efficiency2", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
+    else
+        shoot("독 폭발 화살: 중독 I + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Poison1", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
     shoot("폭풍 소환사 화살: 보조 없음", { "gem.StormcallerArrow", {} }, 1.8f, 4.2f);
     shoot("폭풍 소환사 화살: 다중 사격 II + 범위 확대 I", { "gem.StormcallerArrow", { "sup.Multishot2", "sup.MagnifiedArea1", "sup.LightningPenetration" } }, 1.8f, 4.4f);
     shoot("폭풍 소환사 화살: 연쇄 I + 범위 집중", { "gem.StormcallerArrow", { "sup.Chain1", "sup.ConcentratedArea", "sup.EnduringImpact2" } }, 1.8f, 4.4f);
@@ -1010,6 +1066,10 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });
     // ---- 토템. 젬이 아니라 택티션의 패시브가 주는 능력이다(결정 559). ----
+    if (hasPopularGems) {
+#include "AutoTestPopularGems.inl"
+    }
+
     const auto learnTotems = [&](std::vector<std::uint32_t> nodes) {
         custom([nodes](RE::PlayerCharacter*) {
             bool chosen = false;
@@ -1061,7 +1121,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     list.push_back({ .kind = K::Wait, .value = 9.0f, .until = [] { return TotemRuntime::Save().state.count == 0; } });
     // 싸우고 난 바닥에는 무기와 화살이 흩어져 있다. 그 위에도 설치되는지 본다. 가운데 투구는 높이가 있어 바닥 검사에 걸린다.
     custom([](RE::PlayerCharacter* p) {
-        constexpr std::array<std::pair<float, float>, 6> kSpots{ { { 0, 0 }, { 30, 10 }, { -25, 20 }, { 10, -35 }, { -30, -20 }, { 35, -25 } } };
+        constexpr std::array<std::pair<float, float>, 6> kSpots{ { { 0.0f, 0.0f }, { 30.0f, 10.0f }, { -25.0f, 20.0f }, { 10.0f, -35.0f }, { -30.0f, -20.0f }, { 35.0f, -25.0f } } };
         for (std::size_t i = 0; i < kSpots.size(); ++i) {
             auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(i == 0 ? kIronHelmetId : i % 2 ? kBowAmmo : kIronSwordId);
             const auto item = base ? p->PlaceObjectAtMe(base, false) : nullptr;

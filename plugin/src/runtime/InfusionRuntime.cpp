@@ -38,6 +38,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
             Kind kind{};
             bool twice{};     // 효과를 두 번 준다(잔류물 패시브)
             bool grounded{};  // 바닥 높이를 맞췄다
+            double rangeIncPct{};
             bool infinitePickup{};  // 서리 폭탄이 남긴 잔류물에만 적용
         };
         struct State
@@ -117,15 +118,16 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         }
 
         // 잔류물 패시브(추가 생성, 두 배, 원소 평형)를 적용해 바닥에 놓는다.
-        void Drop(const Frame& frame, std::span<const Kind> created, const RE::NiPoint3& position, bool infinitePickup = false)
+        void Drop(const Frame& frame, std::span<const Kind> created, const RE::NiPoint3& position,
+            bool infinitePickup = false, double extraChancePct = 0.0, double rangeIncPct = 0.0)
         {
             const auto& p = frame.stats->passiveAilments;
             std::vector<Remnant> made;
             for (const auto kind : created) {
-                const unsigned count = Roll() < p.remnantExtraChancePct ? 2 : 1;
+                const unsigned count = Core::RemnantCount(p.remnantExtraChancePct, extraChancePct, Roll());
                 for (unsigned i = 0; i < count; ++i)
                     made.push_back({ .position = position, .kind = frame.stats->infusionRules.RemnantFor(kind),
-                        .twice = Roll() < p.remnantDoubleChancePct, .infinitePickup = infinitePickup });
+                        .twice = Roll() < p.remnantDoubleChancePct, .rangeIncPct = rangeIncPct, .infinitePickup = infinitePickup });
             }
             if (made.empty()) return;
             std::scoped_lock lock(g_mutex);
@@ -164,14 +166,15 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         for (const auto [caused, kind] : { std::pair{ ignited, Kind::Fire }, std::pair{ frozen, Kind::Cold }, std::pair{ shocked, Kind::Lightning } }) {
             if (caused && Roll() < rules.remnantChancePct[Core::Index(kind)]) created.push_back(kind);
         }
-        Drop(*frame, created, target->GetPosition());
+        Drop(*frame, created, target->GetPosition(), false, stats.spirit.siphonExtraChancePct, stats.spirit.siphonRangeIncPct);
     }
 
-    void LeaveRemnants(Kind created, std::uint8_t count, const RE::NiPoint3& position, std::uint64_t generation, bool infinitePickup)
+    void LeaveRemnants(Kind created, std::uint8_t count, const RE::NiPoint3& position, std::uint64_t generation,
+        bool infinitePickup, double extraChancePct, double rangeIncPct)
     {
         const auto frame = Current();
         if (!frame || generation != frame->generation || MapDeviceRuntime::IsDeathEscapeInFlight()) return;
-        Drop(*frame, std::vector<Kind>(count, created), position, infinitePickup);
+        Drop(*frame, std::vector<Kind>(count, created), position, infinitePickup, extraChancePct, rangeIncPct);
     }
 
     std::optional<Kind> Consume(Kind wanted, double skillKeepPct, std::uint64_t generation)
@@ -229,7 +232,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         }
 
         const auto& rules = frame->stats->infusionRules;
-        const double reach = kMetre * std::max(0.0, 1.0 + frame->stats->passiveAilments.remnantRangeIncPct / 100.0);
+        const auto passiveRange = frame->stats->passiveAilments.remnantRangeIncPct;
         std::vector<Remnant> visible, collected;
         {
             std::scoped_lock lock(g_mutex);
@@ -239,6 +242,7 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
             std::erase_if(s.drops, [&](Remnant& drop) {
                 drop.remaining -= seconds;
                 if (drop.remaining <= 0.0) return true;
+                const double reach = Core::RemnantReach(kMetre, passiveRange, drop.rangeIncPct);
                 const double distance = here.GetDistance(drop.position);
                 // 그 종류가 가득 찼으면 줍지 않고 자리가 날 때까지 바닥에 둔다.
                 if ((drop.infinitePickup || distance <= reach) && s.infusions.Collect(drop.kind, s.clock, rules, Roll)) {

@@ -1,0 +1,303 @@
+// Included by BuildGemSceneActions. No changes to the 0.5 showcase or its loadout.
+using DemoAction = PopularShowcase::Action;
+static_assert(PopularShowcase::kShot == kBowRootSlot);
+struct BeforeDemos
+{
+    decltype(PersistentState::slots) slots{};
+    Core::InputAssignments assignments{};
+    std::uint16_t mask{};
+};
+const auto beforeDemos = std::make_shared<BeforeDemos>();
+custom([beforeDemos](RE::PlayerCharacter*) {
+    const auto state = SaveLoad::GetStateCopy();
+    *beforeDemos = { state.slots, state.inputAssignments, state.activeAuraMask };
+});
+const auto resetDemo = [&](bool restore) {
+    custom([restore, beforeDemos](RE::PlayerCharacter* p) {
+        g_showcase.facing.reset();
+        CombatHooks::SetTestCritOverride(-1);
+        TakeOffShowcaseGear(p, Core::EquipSlot::OffHand);
+        TakeOffShowcaseGear(p, Core::EquipSlot::Body);
+        SaveLoad::UpdateState([&](PersistentState& state) {
+            state.activeAuraMask = restore ? beforeDemos->mask : 0;
+            state.inputAssignments = restore ? beforeDemos->assignments : Core::MakeEmptyInputAssignments();
+            if (restore) state.slots = beforeDemos->slots;
+            else for (std::uint8_t i = 0; i < state.slots.size(); ++i) state.slots[i] = { .slotIndex = i };
+        });
+        (void)RefreshShowcaseStats();
+        ProxySpellRuntime::SyncProxySpellsFromState();
+    });
+};
+const auto demoGroup = [&](DemoAction action) {
+    resetDemo(false);
+    // Start the next group at home even when the previous shot moved the player.
+    custom([](RE::PlayerCharacter* p) {
+        if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
+    });
+    if (action == DemoAction::Bow || action == DemoAction::Crossbow) {
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        if (action == DemoAction::Bow) arm(kBowWeapon, kBowAmmo);
+        else {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto* weapon = data ? data->LookupForm<RE::TESObjectWEAP>(0x801, "Dawnguard.esm") : nullptr;
+            const auto* ammo = data ? data->LookupForm<RE::TESAmmo>(0xBB3, "Dawnguard.esm") : nullptr;
+            if (weapon && ammo) arm(weapon->GetFormID(), ammo->GetFormID());
+            else custom([](RE::PlayerCharacter*) { ShowcaseFailed("기름 유탄에 쓸 석궁과 볼트가 없음"); });
+        }
+        return;
+    }
+    if (action == DemoAction::Mages) {
+        // Leave room for the two casters in front of the player. Neither
+        // mage is moved or aimed by the showcase.
+        static constexpr std::array attackers{ std::pair{ 190.0f, 95.0f }, std::pair{ 190.0f, -95.0f } };
+        crowd(attackers, kCrowdLife, 0.0f);
+    } else crowd(kRing, kCrowdLife, 0.0f);
+    if (action == DemoAction::Spells) {
+        script.Arm(kIronSwordId, 0);
+        readyHands();
+        heal();
+    } else if (action == DemoAction::Dagger) script.Arm(kIronDaggerId, 0);
+    else if (action == DemoAction::SwordPair) script.Arm(kIronSwordId, kIronSwordId);
+    else {
+        script.Arm(kIronMaceId, 0);
+        if (action == DemoAction::Shield) {
+            custom([](RE::PlayerCharacter* p) {
+                constexpr std::array forms{ kIronShieldId };
+                (void)WearShowcaseGear(p, Core::EquipSlot::OffHand, forms, "base.Braced_Tower_Shield");
+            });
+            wait(1.0f);
+        }
+    }
+};
+const auto demoMirage = [&](std::uint8_t slot) {
+    const auto source = std::make_shared<std::uint64_t>();
+    const auto before = std::make_shared<unsigned>();
+    custom([=](RE::PlayerCharacter* p) {
+        *source = SaveLoad::GetStateCopy().slots[slot].gem.instanceId;
+        *before = BowExpansionRuntime::Counts().mirageGasPoisons;
+        aim(p);
+    });
+    expect("신기루 질주 준비", 2.0f, [=] {
+        const auto state = BowMirageRuntime::Status(*source);
+        return *source && state.source == *source && !state.wasSprinting && state.cooldown <= 0;
+    });
+    // A successful reservation does not launch the attack. Generate the same
+    // forward/sprint transition as a player, and release both keys even on timeout.
+    const auto movement = [](float forward, float sprint, float held) {
+        if (auto* events = RE::UserEvents::GetSingleton()) {
+            (void)MeleeProbe::SendButton(events->forward, forward, held);
+            if (sprint >= 0) (void)MeleeProbe::SendButton(events->sprint, sprint, held);
+        }
+    };
+    custom([=](RE::PlayerCharacter*) { movement(1, -1, 0); });
+    wait(0.16f, [=](RE::PlayerCharacter*) { movement(1, -1, 0.1f); });
+    custom([](RE::PlayerCharacter*) {
+        if (auto* events = RE::UserEvents::GetSingleton()) (void)MeleeProbe::SendButton(events->sprint, 1, 0);
+    });
+    const auto appeared = [=] { return BowMirageRuntime::Status(*source).remaining > 0; };
+    list.push_back({ .kind = K::Wait, .value = 0.75f,
+        .run = [=](RE::PlayerCharacter*) { movement(1, 1, 0.2f); }, .until = appeared });
+    custom([=](RE::PlayerCharacter*) { movement(0, 0, 0.3f); g_showcase.facing.reset(); });
+    expect("질주로 신기루 소환", 1.0f, appeared);
+    expect("신기루가 쏜 가스 화살의 중독", 5.5f, [=] {
+        return BowExpansionRuntime::Counts().mirageGasPoisons > *before;
+    });
+    expect("신기루 사격 종료", 8.0f, [=] { return !appeared(); });
+    // At level 14 the final gas field can outlive its archer by four seconds.
+    wait(4.3f);
+};
+const auto demoShot = [&](const PopularShowcase::Step& step, const GemBuild& build) {
+    const auto before = std::make_shared<BowExpansionRuntime::EffectCounts>();
+    const auto poisons = std::make_shared<unsigned>();
+    custom([=](RE::PlayerCharacter*) {
+        *before = BowExpansionRuntime::Counts();
+        *poisons = BowGemRuntime::Counts().poisonApplications;
+    });
+    shoot(std::string(step.title), build, step.action == DemoAction::Arrow ? 1.8f : kCrossbowTriggerSec, step.seconds);
+    const auto increased = [&](const char* title, unsigned BowExpansionRuntime::EffectCounts::* member) {
+        expect(title, 1.6f, [=] { return BowExpansionRuntime::Counts().*member > (*before).*member; });
+    };
+    using Count = BowExpansionRuntime::EffectCounts;
+    if (step.gem == "gem.GasArrow") increased("수동 가스 화살의 중독", &Count::gasPoisons);
+    if (step.gem == "gem.LightningArrow") {
+        increased("연발 사격의 추가 발사", &Count::barrageRepeats);
+        increased("얼음촉 화살의 파편 생성", &Count::iceBursts);
+        increased("얼음촉 화살의 파편 폭발", &Count::iceExplosions);
+    }
+    if (step.gem == "gem.PoisonBurstArrow") {
+        increased("회오리를 통과한 화살의 복제", &Count::tornadoCopies);
+        expect("독 폭발 화살의 중독", 1.6f, [=] { return BowGemRuntime::Counts().poisonApplications > *poisons; });
+    }
+    if (step.gem == "gem.IncendiaryShot") {
+        increased("소이 사격 직접 명중", &Count::incendiaryHits);
+        increased("기름 지대 점화", &Count::oilIgnitions);
+    }
+};
+
+const auto demoPower = [&](PopularShowcase::Step step) {
+    const std::string name(step.title);
+    heal();
+    script.Title(name);
+    custom(aim);
+    // The showcase already supplies glory and charges to isolate activation.
+    // Darkness, a missing shield portion and a fallen mage are checked separately.
+    custom([step](RE::PlayerCharacter*) {
+        const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (!stats || stats->slotStats[step.slot].gemId != step.gem)
+            return ShowcaseFailed(std::format("{}의 젬 칸이 바뀜", step.title));
+        const auto& row = stats->slotStats[step.slot];
+        const auto generation = CombatHooks::CombatGeneration();
+        if (row.gloryCost > 0) PassiveRuntime::GainGlory(*stats, row.gloryCost, generation, row.gemInstanceId);
+        if (step.gem == "gem.EchoingStrikes" || step.gem == "gem.SlicingWinds")
+            PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Frenzy, 2, generation);
+        if (step.gem == "gem.BladeOfNight") CombatHooks::SetTestCritOverride(1);
+        if (step.gem == "gem.Convalescence") {
+            auto& pool = Core::GetPlayerEnergyShield();
+            const auto maxShield = pool.Snapshot().max;
+            if (maxShield <= 0) return ShowcaseFailed("요양을 확인할 보호막이 없음");
+            pool.ResetFull(maxShield);
+            (void)pool.AbsorbDamage(maxShield * 0.75, 1.0, false);
+        }
+    });
+    if (step.gem == "gem.Eclipse") {
+        expect("음울한 협상으로 어둠 재생", 2.0f, [] {
+            const auto view = DaggerSkillRuntime::GetView();
+            return view.regenerationSeconds > 0 && view.darkness > 0;
+        });
+    }
+    if (step.gem == "gem.WhirlingBlades")
+        expect("칼날 선회 직전 일식", 0.3f, [] { return DaggerSkillRuntime::GetView().eclipsed; });
+    if (step.gem == "gem.SkeletalStormMage") {
+        // The offering consumes the entire body. Produce a different corpse by
+        // sending a lethal hit to the second mage, then command the first one.
+        expect("해골 두 기 분산과 연쇄 번개 명중", 3.0f, [] {
+            const auto summon = RetinueRuntime::ViewForTest();
+            return summon.mages == 2 && summon.separated && summon.attackingMages == 2;
+        });
+        custom([](RE::PlayerCharacter*) {
+            const auto mage = SaveLoad::GetStateCopy().slots[kSecondPowerSlot].gem;
+            if (mage.gemId != "gem.SkeletalStormMage") return ShowcaseFailed("두 번째 해골이 바뀜");
+            for (const auto& handle : g_melee.targets) {
+                const auto attacker = handle.get();
+                if (attacker && RetinueRuntime::HitMageForTest(mage.instanceId, attacker.get())) return;
+            }
+            ShowcaseFailed("두 번째 해골이 적의 공격을 가로막지 못함");
+        });
+        expect("해골 사체와 시전자", 1.2f, [] {
+            const auto summon = RetinueRuntime::ViewForTest();
+            return summon.mages == 1 && summon.corpses == 1;
+        });
+    }
+    if (step.gem == "gem.PainOffering")
+        expect("벼락 명령 뒤 마법사 부활과 분산", 10.0f, [] {
+            const auto summon = RetinueRuntime::ViewForTest();
+            return summon.mages == 2 && summon.separated;
+        });
+    wait(0.3f);
+    struct Activation { std::uint64_t count{}, gem{}, child{}; };
+    const auto used = std::make_shared<Activation>();
+    custom([used, step](RE::PlayerCharacter*) {
+        const auto state = SaveLoad::GetStateCopy();
+        const auto& skill = state.slots[step.slot].gem;
+        used->gem = skill.instanceId;
+        used->count = ProxySpellRuntime::PowerUseCountForTest(step.slot);
+        if (step.gem == "gem.BladeVortex" && step.action == DemoAction::Press &&
+            DaggerSkillRuntime::GetView().channel != used->gem) ShowcaseFailed("다시 누르기 전에 이미 집중이 해제됨");
+        if (step.gem == "gem.Pounce") {
+            for (const auto& child : skill.socketedGems)
+                if (child.gemId == step.held) used->child = child.instanceId;
+            if (!used->child || !g_skillSystem || g_skillSystem->RemainingCooldown(used->child) > 0)
+                ShowcaseFailed("급습 전 동결의 징표 준비 안 됨");
+        }
+    });
+    shout(step.slot);
+    const bool block = step.gem == "gem.ResonatingShield";
+    if (block) list.push_back({ .kind = K::Hold, .value = step.seconds, .right = false });
+    expect(name, 2.0f, [used, step] {
+        return used->gem && ProxySpellRuntime::PowerUseCountForTest(step.slot) > used->count;
+    });
+    if (step.gem == "gem.Eclipse")
+        expect("일식 활성화", 0.6f, [used] { return DaggerSkillRuntime::GetView().eclipseGem == used->gem; });
+    if (step.gem == "gem.Shroud")
+        expect("연막이 남긴 음영", 1.5f, [] { return DaggerSkillRuntime::GetView().shades > 0; });
+    if (step.gem == "gem.BladeVortex")
+        expect("집중 상태 전환", 0.5f, [used, step] {
+            const auto expected = step.action == DemoAction::Press ? 0 : used->gem;
+            return DaggerSkillRuntime::GetView().channel == expected;
+        });
+    if (step.gem == "gem.ShadowAssault" || step.gem == "gem.ArmourBreaker" || step.gem == "gem.GladiatorsProwess")
+        expect("선대의 부름 II 발동", 1.5f, [used] { return SpiritRuntime::GetView(used->gem).strikeWait > 0; });
+    if (step.gem == "gem.Pounce")
+        expect("급습 착지 뒤 연결한 징표 발동", 2.5f, [used] {
+            if (!used->child || !g_skillSystem || g_skillSystem->RemainingCooldown(used->child) <= 0) return false;
+            return std::ranges::any_of(g_melee.targets, [](const auto& handle) {
+                const auto victim = handle.get();
+                return victim && SkillBuffRuntime::BeforeFreeze(victim->GetFormID()).serial != 0;
+            });
+        });
+    if (step.gem == "gem.SkeletalStormMage")
+        expect("사체 소모와 벼락 지대", 3.0f, [] {
+            const auto summon = RetinueRuntime::ViewForTest();
+            return !summon.corpses && summon.storms;
+        });
+    if (step.gem == "gem.PainOffering")
+        expect("공물 가시와 살아 있는 마법사", 1.0f, [] {
+            const auto summon = RetinueRuntime::ViewForTest();
+            return summon.spikes == 1 && summon.mages == 1 && summon.separated && !summon.corpses;
+        });
+    if (!block) wait(step.seconds);
+    if (block || step.gem == "gem.BladeOfNight" || step.gem == "gem.ShadowAssault" ||
+        step.gem == "gem.ArmourBreaker" || step.gem == "gem.BloodiedBlade") struck(name);
+    custom([](RE::PlayerCharacter*) {
+        g_showcase.facing.reset();
+        CombatHooks::SetTestCritOverride(-1);
+    });
+};
+
+std::uint16_t demoMask{};
+for (const auto& step : PopularShowcase::kSteps) {
+    if (step.Start()) {
+        demoMask = 0;
+        demoGroup(step.action);
+        continue;
+    }
+    if (step.action == DemoAction::Close || step.action == DemoAction::Far) {
+        custom([](RE::PlayerCharacter* p) {
+            if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
+        });
+        if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
+        else crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        continue;
+    }
+    GemBuild build{ .gem = step.gem, .held = step.held };
+    for (const auto support : step.supports) if (!support.empty()) build.supports.push_back(support);
+    const std::string title(step.title);
+    switch (step.action) {
+    case DemoAction::Reserve:
+        if (step.gem == "gem.Convalescence")
+            custom([](RE::PlayerCharacter* p) { (void)WearShowcaseBody(p, "base.Tattered_Robe"); });
+        demoMask |= static_cast<std::uint16_t>(1u << step.slot);
+        light(step.slot, build, demoMask);
+        script.Title(title);
+        wait(std::max(0.9f, step.seconds));
+        if (step.gem == "gem.ProjectedMirage") demoMirage(step.slot);
+        if (step.gem == "gem.RavenousSwarm")
+            expect("곤충 무리 소환과 명중", 2.0f, [] {
+                const auto active = RetinueRuntime::ViewForTest();
+                return active.swarms > 0 && active.attackingSwarms > 0;
+            });
+        break;
+    case DemoAction::Load: fill(step.slot, build); break;
+    case DemoAction::Cast: cast(title, build, step.seconds, 1, step.slot); break;
+    case DemoAction::Arrow:
+    case DemoAction::Bolt: demoShot(step, build); break;
+    case DemoAction::Power:
+    case DemoAction::Press:
+        if (step.Installs()) fill(step.slot, build);
+        demoPower(step);
+        break;
+    default: ShowcaseFailed("정의되지 않은 시연 동작"); break;
+    }
+}
+clear();
+resetDemo(true);

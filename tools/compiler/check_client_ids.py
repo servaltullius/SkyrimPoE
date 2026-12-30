@@ -6,6 +6,7 @@ import json
 from compile_tree_poe2 import BASELINE_PATH, ROOT, make_id_baseline
 from client_version import TRIAL_BUILD
 from extract import write_atomic
+from popular_catalog_game10 import development_forms
 
 BUILD = TRIAL_BUILD
 TRIAL = BUILD / "client-trial.json"
@@ -118,6 +119,7 @@ DEVELOPMENT_GEMS = {
         "Elemental Armament II", "원소 병기 II", "S11", ["SupportElementalArmamentPlayerTwo"], 1),
     "sup.CloseCombat2": ({"formId": "0x000963", "editorId": "SPOE_Gem_SupCloseCombat2"},
         "Close Combat II", "근접 전투 II", "S11", ["SupportCloseCombatPlayerTwo"], 2),
+    **development_forms(),
 }
 
 

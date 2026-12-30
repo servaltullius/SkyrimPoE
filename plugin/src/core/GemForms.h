@@ -42,6 +42,71 @@ namespace SkyrimPoE::Core::GemForms
         ContentGemKey{ "sup.RapidAttacks2", 0x000961, true, GemExecution::S11 },
         ContentGemKey{ "sup.ElementalArmament2", 0x000962, true, GemExecution::S11 },
         ContentGemKey{ "sup.CloseCombat2", 0x000963, true, GemExecution::S11 },
+        // The 1.0 build expansion uses a contiguous range below sound records (0xA00).
+        ContentGemKey{ "gem.Shroud", 0x000964, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Despair", 0x000965, true, GemExecution::S3 },
+        ContentGemKey{ "gem.HeraldOfBlood", 0x000966, true, GemExecution::S9 },
+        ContentGemKey{ "gem.RendingDash", 0x000967, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Eclipse", 0x000968, true, GemExecution::S13 },
+        ContentGemKey{ "gem.ShockAndAwe", 0x000969, true, GemExecution::S13 },
+        ContentGemKey{ "gem.WhirlingBlades", 0x00096A, true, GemExecution::S13 },
+        ContentGemKey{ "gem.LeapSlam", 0x00096B, true, GemExecution::S13 },
+        ContentGemKey{ "gem.RavenousSwarm", 0x00096C, true, GemExecution::S8 },
+        ContentGemKey{ "gem.GasArrow", 0x00096D, true, GemExecution::S7 },
+        ContentGemKey{ "gem.Intimidate", 0x00096E, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Barrage", 0x00096F, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Sunder", 0x000970, true, GemExecution::S13 },
+        ContentGemKey{ "gem.AncestralCry", 0x000971, true, GemExecution::S13 },
+        ContentGemKey{ "gem.SlicingWinds", 0x000972, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Tornado", 0x000973, true, GemExecution::S3 },
+        ContentGemKey{ "gem.BladeOfNight", 0x000974, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Comet", 0x000975, true, GemExecution::S3 },
+        ContentGemKey{ "gem.OilGrenade", 0x000976, true, GemExecution::S7 },
+        ContentGemKey{ "gem.PainOffering", 0x000977, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Contagion", 0x000978, true, GemExecution::S3 },
+        ContentGemKey{ "gem.Earthshatter", 0x000979, true, GemExecution::S13 },
+        ContentGemKey{ "gem.ShadowAssault", 0x00097A, true, GemExecution::S13 },
+        ContentGemKey{ "gem.EtherealKnives", 0x00097B, true, GemExecution::S13 },
+        ContentGemKey{ "gem.IncendiaryShot", 0x00097C, true, GemExecution::S7 },
+        ContentGemKey{ "gem.ResonatingShield", 0x00097D, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Entangle", 0x00097E, true, GemExecution::S3 },
+        ContentGemKey{ "gem.Pounce", 0x00097F, true, GemExecution::S13 },
+        ContentGemKey{ "gem.OrbOfStorms", 0x000980, true, GemExecution::S3 },
+        ContentGemKey{ "gem.FrostWall", 0x000981, true, GemExecution::S3 },
+        ContentGemKey{ "gem.GladiatorsProwess", 0x000982, true, GemExecution::S13 },
+        ContentGemKey{ "gem.IceTippedArrows", 0x000983, true, GemExecution::S13 },
+        ContentGemKey{ "gem.EchoingStrikes", 0x000984, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Thunderstorm", 0x000985, true, GemExecution::S3 },
+        ContentGemKey{ "gem.BladeConduit", 0x000986, true, GemExecution::S13 },
+        ContentGemKey{ "gem.SkeletalStormMage", 0x000987, true, GemExecution::S8 },
+        ContentGemKey{ "gem.LivingBomb", 0x000988, true, GemExecution::S3 },
+        ContentGemKey{ "gem.BladeVortex", 0x000989, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Earthrend", 0x00098A, true, GemExecution::S13 },
+        ContentGemKey{ "gem.Firestorm", 0x00098B, true, GemExecution::S3 },
+        ContentGemKey{ "gem.ForgeHammer", 0x00098C, true, GemExecution::S13 },
+        ContentGemKey{ "gem.TornadoShot", 0x00098D, true, GemExecution::S7 },
+        ContentGemKey{ "gem.BloodiedBlade", 0x00098E, true, GemExecution::S13 },
+        ContentGemKey{ "gem.ArmourBreaker", 0x00098F, true, GemExecution::S13 },
+        ContentGemKey{ "gem.ManaTempest", 0x000990, true, GemExecution::S3 },
+        ContentGemKey{ "gem.Berserk", 0x000991, true, GemExecution::S8 },
+        ContentGemKey{ "gem.Blasphemy", 0x000992, true, GemExecution::S10 },
+        ContentGemKey{ "gem.ManaRemnants", 0x000993, true, GemExecution::S8 },
+        ContentGemKey{ "gem.ScavengedPlating", 0x000994, true, GemExecution::S8 },
+        ContentGemKey{ "gem.WitheringPresence", 0x000995, true, GemExecution::S8 },
+        ContentGemKey{ "gem.OverwhelmingPresence", 0x000996, true, GemExecution::S8 },
+        ContentGemKey{ "gem.EternalRage", 0x000997, true, GemExecution::S8 },
+        ContentGemKey{ "gem.Convalescence", 0x000998, true, GemExecution::S8 },
+        ContentGemKey{ "gem.DefianceBanner", 0x000999, true, GemExecution::S8 },
+        ContentGemKey{ "gem.ProjectedMirage", 0x00099A, true, GemExecution::S10 },
+        ContentGemKey{ "gem.DreadBanner", 0x00099B, true, GemExecution::S8 },
+        ContentGemKey{ "gem.MagmaBarrier", 0x00099C, true, GemExecution::S8 },
+        ContentGemKey{ "gem.ElementalConflux", 0x00099D, true, GemExecution::S8 },
+        ContentGemKey{ "gem.GrimBargain", 0x00099E, true, GemExecution::S8 },
+        ContentGemKey{ "sup.Efficiency2", 0x00099F, true, GemExecution::S11 },
+        ContentGemKey{ "sup.Rage3", 0x0009A0, true, GemExecution::S11 },
+        ContentGemKey{ "sup.HarmonicRemnants2", 0x0009A1, true, GemExecution::S11 },
+        ContentGemKey{ "sup.AbundantRemnants2", 0x0009A2, true, GemExecution::S11 },
+        ContentGemKey{ "sup.AncestralCall2", 0x0009A3, true, GemExecution::S11 },
     };
     inline constexpr auto kDevelopmentForms = [] {
         std::array<GemForm, kDevelopmentKeys.size()> forms{};
@@ -54,6 +119,11 @@ namespace SkyrimPoE::Core::GemForms
     {
         return std::ranges::contains(kDevelopmentKeys, id, &ContentGemKey::contentId);
     }
+    [[nodiscard]] constexpr bool HoldsSkillGem(std::string_view id) noexcept
+    {
+        return id == "gem.Blasphemy" || id == "gem.ProjectedMirage" || id == "gem.Pounce";
+    }
+
     template<class T, std::size_t N, std::size_t M>
     constexpr auto Joined(const std::array<T, N>& first, const std::array<T, M>& second)
     {
@@ -63,6 +133,17 @@ namespace SkyrimPoE::Core::GemForms
     }
     inline constexpr auto kKnownContent = Joined(kContentKeys, kDevelopmentKeys);
     inline constexpr auto kKnownPhysical = Joined(kPhysicalForms, kDevelopmentForms);
+
+    // The save reader also calls this rule before a data pack is available. All S7
+    // entries in this build have MirageArcherCanUse on the shot or the ammo effect.
+    [[nodiscard]] constexpr bool AllowedMetaSkill(std::string_view parent, std::string_view child) noexcept
+    {
+        if (parent == "gem.Pounce") return child == "gem.FreezingMark" || child == "gem.SnipersMark";
+        if (parent == "gem.Blasphemy") return child == "gem.Despair" || child == "gem.ElementalWeakness";
+        if (parent != "gem.ProjectedMirage") return false;
+        const auto item = std::ranges::find(kKnownContent, child, &ContentGemKey::contentId);
+        return item != kKnownContent.end() && item->ready && item->execution == GemExecution::S7;
+    }
 
     inline constexpr std::size_t kStage5GemStartIndex = 9;
     inline constexpr std::size_t kMaxStarterGrantedRecordIds = 256;

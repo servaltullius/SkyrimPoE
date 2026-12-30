@@ -169,8 +169,8 @@ REVIEWED = {
 }
 
 
-def index_sources(tables, game, hashes):
-    items = set(ITEM_IDS.values())
+def index_sources(tables, game, hashes, item_ids=ITEM_IDS):
+    items = set(item_ids.values())
     skills = review.by_key([dict(row, item=row["BaseItemType"]["Id"]) for row in tables["skillgems"]
                             if (row["BaseItemType"] or {}).get("Id") in items], "item", items)
     variants = {key for row in skills.values() for key in review.ref_ids(row, "GemEffects")}
@@ -201,8 +201,8 @@ def index_sources(tables, game, hashes):
     return sources
 
 
-def selected_rows(key, sources):
-    item = ITEM_IDS[key]
+def selected_rows(key, sources, item_ids=ITEM_IDS):
+    item = item_ids[key]
     skill = sources["skillgems"][item]
     variant_id, = review.ref_ids(skill, "GemEffects")
     variant = sources["gemeffects"][variant_id]
@@ -286,6 +286,14 @@ def compile_effect(key, rows, effect, requirements, attributes):
     sets = [compile_set(index, effect, s, types, name) for index, s in enumerate(effect["sets"], 1)]
     if set(effect["levels"]) != set(requirements) or support != (key in FAMILIES):
         raise ValueError(f"Unexpected calculation levels or support type: {effect_id}")
+    requirement = ((active or {}).get("WeaponRequirements") or {}).get("Id")
+    family = [FAMILIES[key].title().replace(" ", "")] if support else []
+    return pack_effect(rows, effect, requirements, attributes, name, types, sets, WEAPONS[requirement], family)
+
+
+def pack_effect(rows, effect, requirements, attributes, name, types, sets, weapons, family):
+    granted = effect["granted"]
+    effect_id, support = granted["Id"], granted["IsSupport"]
     levels = {}
     for number, row in sorted(effect["levels"].items()):
         required = requirements[number]
@@ -315,7 +323,7 @@ def compile_effect(key, rows, effect, requirements, attributes):
         alt = client_quality(source, "AltStats", "AltStatValuesPermille", "AltApplyToStatSets")
     result = {
         "grantedEffectId": effect_id, "name": name, "baseTypeName": name, "color": rows["skill"]["GemColour"],
-        "skillTypes": types, "weaponTypes": list(WEAPONS[((active or {}).get("WeaponRequirements") or {}).get("Id")]),
+        "skillTypes": types, "weaponTypes": list(weapons),
         "castTime": granted["CastTime"] / 1000, "qualityStats": runtime_quality(effect_id, quality, len(sets)),
         "altQualityStats": alt, "requireSkillTypes": review.ref_ids(granted, "AllowedActiveSkillTypes"),
         "excludeSkillTypes": review.ref_ids(granted, "ExcludedActiveSkillTypes"),
@@ -326,7 +334,7 @@ def compile_effect(key, rows, effect, requirements, attributes):
     if result["qualityStats"] != quality:
         result["source"]["clientQualityStats"] = quality
     if support:
-        result.update(gemFamily=[FAMILIES[key].title().replace(" ", "")], ignoreMinionTypes=granted["IgnoreMinionTypes"])
+        result.update(gemFamily=family, ignoreMinionTypes=granted["IgnoreMinionTypes"])
     return result
 
 

@@ -64,6 +64,8 @@ namespace SkyrimPoE::Runtime
 
         [[nodiscard]] static std::uint64_t HandCastCount() noexcept;
         [[nodiscard]] static std::uint64_t GuardActivationCount() noexcept;
+        [[nodiscard]] static std::uint64_t PowerUseCountForTest(std::uint8_t slot) noexcept;
+        [[nodiscard]] static std::uint64_t HandCastsForTest(std::uint8_t slot, std::uint64_t instance) noexcept;
         // 집중형(Concentration) 대리 주문의 슬롯별 실효 시전 간격(초, baseCast / castSpeedMult).
         [[nodiscard]] static double EffectiveCastIntervalSec(std::uint8_t slotIndex) noexcept;
         static void ResetOnRevert();

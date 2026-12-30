@@ -18,6 +18,7 @@ namespace SkyrimPoE::Core
     struct WarcryEmpowerment
     {
         double firePct{}, chaosPct{};
+        std::uint64_t rallyAction{};
         // 한 공격을 확정할 때 1회 얻고, 그 공격의 각 피해 묶음에 적용한다. 두 추가 피해는 서로를 늘리지 않는다.
         void Apply(DamagePacket& damage, bool dealNoElemental = false, bool dealNoChaos = false) const noexcept;
     };

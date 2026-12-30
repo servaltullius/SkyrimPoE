@@ -36,7 +36,8 @@ def test_trial_metadata_ids_and_deferred_effects(candidate):
     added = {"gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap",
              "gem.WarBanner", "gem.SnipersMark", "gem.SoulOffering", "gem.FragmentationRounds"}
     added.update(compiler.batch_game10.CONTENT_IDS)
-    assert before.keys() | added == after.keys() and len(after) == 79
+    added.update(compiler.popular_game10.CATALOG)
+    assert before.keys() | added == after.keys() and len(after) == 143
     assert meta["trialAddedGems"] == sorted(added)
     assert {k for k in before if before[k] != after[k]} | added == set(meta["trialApplied"])
     # Every active gem has its client quality; the infusion and quality help reach the rest.
@@ -147,6 +148,9 @@ def test_active_gem_quality_matches_the_pob_reference(candidate):
                 continue
             # The pack borrows the PoE1 Cyclone, so its granted effect is not the client's.
             source = "CyclonePlayer" if key == "gem.Cyclone" else effect["grantedEffectId"]
+            if source == "CommandSkeletalStormMagePlayer":
+                assert source not in blocks and effect["qualityStats"] == effect["altQualityStats"] == []
+                continue
             exported, = assignments(parse(blocks[source], source), Path(source), "skills")
             reference = compiler.review.gems.compile_effect(exported, gem["attributeMultipliers"])
             for field in ("qualityStats", "altQualityStats"):
@@ -155,9 +159,13 @@ def test_active_gem_quality_matches_the_pob_reference(candidate):
                     assert effect["source"]["clientQualityStats"] == rows == [
                         ["active_skill_base_area_of_effect_radius", .2, [1, 2, 3]]]
                     rows = [["active_skill_base_area_of_effect_radius", .2, [1, 2]]]
+                if source == "LivingBombPlayer" and field == "qualityStats":
+                    # The pinned 1.0.1 client changed ignite chance to ignite effect.
+                    assert rows == [["active_skill_ignite_chance_+%_final", 1, []]]
+                    rows = [["active_skill_ignite_effect_+%_final", 1.5, []]]
                 assert sorted(effect[field]) == sorted(rows), (key, field)
             compared += bool(effect["qualityStats"])
-    assert compared == 49
+    assert compared == 114
 
 
 def test_quality_that_the_client_changed_stops_the_compiler(candidate):
@@ -881,3 +889,123 @@ def test_batch_rejects_changed_inputs(candidate):
         target[path[-1]] = replacement
         with pytest.raises(ValueError, match=key):
             batch.compile_gem(key, rows, progression)
+
+
+def test_popular_identity_help_references_and_curves(candidate):
+    popular = compiler.popular_game10
+    assert len(popular.CATALOG) == 64 and popular.CATALOG.keys() == popular.HELP.keys()
+    assert {k for k in candidate["meta"]["clientSourceSha256"] if k.startswith("world/")} == {
+        "world/" + compiler.review.table_path(name) for name in popular.world_data.WORLD}
+
+    def tokens(text):
+        return {s.removeprefix("-").partition("/")[0] for s in re.findall(r"{([^{}]+)}", text)}
+
+    for key, entry in popular.CATALOG.items():
+        gem = candidate["gems"][key]
+        assert (gem["name"], gem["nameKo"], gem["shape"], gem["defaultInput"]) == (
+            entry.name, entry.korean, entry.shape, entry.control)
+        assert tuple(e["grantedEffectId"] for e in gem["effects"]) == entry.effects
+        assert gem["source"]["gameId"] == entry.item
+        count = 1 if key.startswith("sup.") else 40
+        assert len(gem["references"]) == sum(len(e["statSets"]) for e in gem["effects"]) - 1
+        assert all(r["condition"] and r["conditionSource"]["key"] for r in gem["references"])
+        for effect in gem["effects"]:
+            assert effect["color"] == entry.colour
+            assert set(effect["levels"]) == {str(n) for n in range(1, count + 1)}
+            for s in effect["statSets"]:
+                assert s["levels"].keys() == effect["levels"].keys()
+                known = [k for k, v in s["constantStats"]] + s["stats"]
+                assert len(known) == len(set(known))
+                assert len({len(row["values"]) for row in s["levels"].values()}) == 1
+                for row in s["levels"].values():
+                    assert row["statInterpolation"] == [1] * len(row["values"])
+        assert gem["helpKo"] and "품질" not in gem["helpKo"]
+        known = {stat for s in gem["effects"][0]["statSets"] for stat in named(s, 1)}
+        assert tokens(gem["helpKo"]) <= known
+        if key.startswith("gem."):
+            quality = {v[0] for e in gem["effects"] for v in e["qualityStats"] if v[0] != "dummy_stat_display_nothing"}
+            assert quality and tokens(gem["qualityHelpKo"]) == quality
+        else:
+            assert tokens(gem["effectKo"]) and gem["displayGrade"] == ("III" if key == "sup.Rage3" else "II")
+
+
+def test_popular_stat_overrides_level_switches_and_resource_units(candidate):
+    gems = candidate["gems"]
+
+    def first(key):
+        return gems["gem." + key]["effects"][0]
+
+    shock = first("ShockAndAwe")["statSets"][0]
+    assert shock["levels"]["1"]["values"] == [1, 7, 0, 0]
+    assert shock["levels"]["20"]["values"] == [0, 0, 2, 47]
+    for s in first("BloodiedBlade")["statSets"]:
+        assert named(s, 7)["stun_threshold_+%_while_channelling"] > 0
+        assert named(s, 8)["stun_threshold_+%_while_channelling"] == 0
+    radius = "active_skill_base_area_of_effect_radius"
+    fissure = named(first("ForgeHammer")["statSets"][1], 20)
+    assert fissure["active_skill_base_physical_damage_%_to_convert_to_fire"] == 70
+    assert (fissure[radius], fissure["base_skill_effect_duration"]) == (10, 8000)
+    assert named(first("Earthshatter")["statSets"][1], 20)[radius] == 10
+    assert [s["levels"]["1"]["critChance"] for s in first("Firestorm")["statSets"]] == [7, 12, 9]
+    assert [s["levels"]["1"]["critChance"] for s in first("FrostWall")["statSets"]] == [11, 9]
+    assert first("ManaTempest")["levels"]["20"]["cost"] == {"ManaPercentPerMinute": 60}
+    assert first("ResonatingShield")["levels"]["1"]["cost"] == {"ManaPerMinute": 417}
+    assert named(first("ResonatingShield")["statSets"][0], 1)["base_attack_time_ms"] == 800
+    assert named(first("LeapSlam")["statSets"][0], 1)["additional_weapon_base_attack_time_ms"] == 650
+    ammo, hit = gems["gem.IncendiaryShot"]["effects"]
+    assert "cost" not in ammo["levels"]["1"] and hit["levels"]["1"]["cost"] == {"Mana": 5}
+    assert [s["index"] for s in hit["statSets"]] == [2, 3]
+    assert hit["levels"]["1"]["damageEffectiveness"] == hit["levels"]["1"]["baseMultiplier"] == .11
+    assert first("OilGrenade")["levels"]["1"]["storedUses"] == 3
+    assert first("OilGrenade")["levels"]["1"]["cooldown"] == 4
+    assert first("GladiatorsProwess")["weaponRequirement"] == "Dual Swords"
+    assert first("GladiatorsProwess")["weaponTypes"] == ["One Hand Sword", "Two Hand Sword"]
+    assert gems["gem.ProjectedMirage"]["effects"][1]["weaponTypes"] == ["Bow", "Spear", "Crossbow"]
+    assert gems["sup.AncestralCall2"]["effects"][0]["levels"]["1"]["costMultiplier"] == 1.2
+    assert gems["sup.AbundantRemnants2"]["effects"][0]["gemFamily"] == ["AdditionalRemnants"]
+    assert gems["sup.Efficiency2"]["effects"][0]["excludeSkillTypes"] == ["Persistent"]
+
+
+def test_popular_companions_match_monster_level_40(candidate):
+    gems = candidate["gems"]
+
+    def stats_at_20(key, index):
+        return named(gems["gem." + key]["effects"][index]["statSets"][0], 20)
+
+    wolf = stats_at_20("Pounce", 3)
+    swarm = stats_at_20("RavenousSwarm", 0)
+    mage, command = (stats_at_20("SkeletalStormMage", i) for i in range(2))
+    assert all(s["minion_level"] == 40 for s in (wolf, swarm, mage, command))
+    assert [s["minion_maximum_life"] for s in (wolf, swarm, mage)] == [2739, 1743, 1319]
+    assert (wolf["minion_attack_time_ms"], wolf["wolf_leap_cooldown_ms"]) == (800, 7000)
+    assert (swarm["minion_minimum_physical_damage"], swarm["minion_maximum_physical_damage"]) == (119, 222)
+    assert (swarm["apply_X_armour_break_on_hit"], swarm["global_poison_on_hit"]) == (127, 1)
+    for s, low, high, cast in [(mage, 21, 408, 1250), (command, 551, 3121, 2000)]:
+        assert (s["spell_minimum_base_lightning_damage"], s["spell_maximum_base_lightning_damage"]) == (low, high)
+        assert s["minion_cast_time_ms"] == cast
+    assert mage["number_of_chains"] == 2 and command["minion_cooldown_ms"] == 5000
+
+
+def test_popular_rejects_changed_client_identity_and_shared_quality(candidate):
+    popular, batch, review = compiler.popular_game10, compiler.batch_game10, compiler.review
+    tables, hashes = review.read_indexed_tables(review.DEFAULT_GAME, review.DEFAULT_EXTRA)
+    sources = batch.index_sources(tables, review.DEFAULT_GAME, hashes, popular.ITEM_IDS)
+    for key, path, replacement in (
+        ("gem.Tornado", ("baseKo", "Name"), ""),
+        ("gem.Firestorm", ("effects", "FirestormPlayer", "sets", "FirestormColdInfusionPlayer", 0, "IgnoredStats"), []),
+        ("gem.ShockAndAwe", ("effects", "ShockAndAwePlayer", "sets", "ShockAndAwePlayer", 1, 3, "BaseResolvedValues"), [1, 1]),
+        ("gem.Pounce", ("variant", "AdditionalGrantedEffects"), []),
+        ("sup.Efficiency2", ("effects", "SupportEfficiencyPlayerTwo", "granted", "ExcludedActiveSkillTypes"), []),
+    ):
+        rows = deepcopy(batch.selected_rows(key, sources, popular.ITEM_IDS))
+        target = rows
+        for field in path[:-1]:
+            target = target[field]
+        target[path[-1]] = replacement
+        with pytest.raises(ValueError, match=key):
+            popular.compile_gem(key, rows, {}, {}, {})
+    for key in ("gem.GladiatorsProwess", "gem.BloodiedBlade"):
+        gem = deepcopy(candidate["gems"][key])
+        gem["effects"][1]["qualityStats"] = [["unexpected", 1, []]]
+        with pytest.raises(ValueError, match="ReadiedStancePlayer"):
+            compiler.quality_game10.check_quality({**candidate["gems"], key: gem}, tables["grantedeffectqualitystats"])

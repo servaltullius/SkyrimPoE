@@ -24,11 +24,12 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::uint64_t gemInstanceId = 0, std::uint32_t enemy = 0, Core::GlorySource source = Core::GlorySource::Skill,
         const Core::StatSnapshot* atEvent = nullptr);
     [[nodiscard]] bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId,
-        std::uint64_t generation, bool beginEffect = false);
+        std::uint64_t generation, bool beginEffect = false, double retain40ChancePct = 0.0);
     void EndGloryEffect(std::uint64_t gemInstanceId);
-    struct TotemResources { unsigned endurance{}, power{}, rage{}; };
+    struct TotemResources { unsigned endurance{}, power{}, rage{}, frenzy{}; };
     [[nodiscard]] TotemResources ReadTotemResources(std::uint64_t generation);
     [[nodiscard]] bool SpendTotemCharges(const Core::StatSnapshot& stats, unsigned endurance, unsigned power, std::uint64_t generation);
+    void LimitRageForDarkness(unsigned maxRage, std::uint64_t generation);
     void GainRage(const Core::StatSnapshot& stats, double amount, std::uint64_t generation);
     void SetBannerPlanted(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, bool planted, double expiredCost = 0.0);
     [[nodiscard]] unsigned ConsumeSwordFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation);
@@ -56,7 +57,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     // 원소 주입을 하나 소모했다. 소모하지 않고 남긴 주입도 소모한 것으로 친다.
     void RecordInfusionConsumed(const Core::StatSnapshot& stats, std::uint64_t generation);
     [[nodiscard]] double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source);
-    void ClearCombatResources(Core::StatEngine* engine = nullptr);
+    void ClearCombatResources(Core::StatEngine* engine = nullptr, bool playerDied = false);
     // All pool amounts are in Skyrim health, after mitigation. Do not apply difficulty twice.
     [[nodiscard]] double OverflowLife(const Core::StatSnapshot& stats, RE::PlayerCharacter* player);
     void DiscardOverflow();

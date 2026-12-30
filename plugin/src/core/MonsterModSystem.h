@@ -99,6 +99,7 @@ namespace SkyrimPoE::Core
         std::array<double, static_cast<std::size_t>(DamageType::Count)> penetrationPct{};
         const DamagePacket* hitTypes = nullptr;
         std::array<double, static_cast<std::size_t>(DamageType::Count)> resistanceReductionPct{};
+        std::array<double, static_cast<std::size_t>(DamageType::Count)> outgoingMorePct{};
         double coldTakenIncPct{};
         double jaggedTakenIncPct{};
         double markedTakenIncPct{};

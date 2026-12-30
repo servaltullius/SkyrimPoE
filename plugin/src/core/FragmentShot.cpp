@@ -19,6 +19,14 @@ namespace SkyrimPoE::Core
         same->hitDamage += hitDamage;
         if (same->hitDamage > 0.0) same->piercedEnemies += (hit.flight.piercedEnemies - same->piercedEnemies) * hitDamage / same->hitDamage;
         ++same->count;
+        if (!hit.continued && hit.shot->gemStats && hit.shot->gemStats->effect == BowGemEffect::IncendiaryShot) {
+            auto& cone = same->cone;
+            ++cone.count;
+            cone.damage += damage;
+            cone.hitDamage += hitDamage;
+            cone.x += damage * hit.flight.source.direction[0];
+            cone.y += damage * hit.flight.source.direction[1];
+        }
     }
 
     std::vector<MergedFragments> FragmentMerge::TakeDue(double now)
@@ -32,9 +40,9 @@ namespace SkyrimPoE::Core
         return due;
     }
 
-    ReachPoint ScatterFragment(const ReachPoint& direction, double normalYaw, double normalPitch) noexcept
+    ReachPoint ScatterFragment(const ReachPoint& direction, double normalYaw, double normalPitch, double yawDegrees) noexcept
     {
-        constexpr double kYawDeviation = 8.0 * std::numbers::pi / 180.0;
+        const double kYawDeviation = yawDegrees * std::numbers::pi / 180.0;
         constexpr double kPitchDeviation = 1.5 * std::numbers::pi / 180.0;
         // 정규분포의 꼬리가 옆이나 땅으로 새지 않게 표준편차의 세 배에서 자른다.
         const auto angle = [](double normal, double deviation) {
@@ -49,11 +57,13 @@ namespace SkyrimPoE::Core
     {
         auto shot = std::make_shared<BowShotSnapshot>(*fragment.shot);
         auto& gem = *shot->gemStats;
+        // Preserve a mirrored attack's damage penalty. Its speed changes the interval instead.
+        const double mirroredScale = shot->mirage && gem.attackDamageMult > 0 ? shot->attackDamageMult / gem.attackDamageMult : 1.0;
         gem.effect = BowGemEffect::FreezeShatter;
         gem.attackDamageMult = gem.fragments->shatterDamageMult;
         gem.effectElementFraction = 1.0;
         gem.radiusSkyrim = gem.fragments->shatterRadiusSkyrim;
-        shot->attackDamageMult = gem.DamageAtEngineSpeed();
+        shot->attackDamageMult = shot->mirage ? gem.attackDamageMult * mirroredScale : gem.DamageAtEngineSpeed();
         auto hit = fragment;
         hit.shot = std::move(shot);
         // 폭발도 투사체 피해지만 날려 보낸 것이 아니라(projectiles_are_not_fired) 갈래와 관통이 붙인 증감을 받지 않는다.

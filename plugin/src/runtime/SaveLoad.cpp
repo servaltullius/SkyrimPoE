@@ -2319,6 +2319,12 @@ namespace SkyrimPoE::Runtime
         return g_state;
     }
 
+    double SaveLoad::AppliedMagickaDelta() noexcept
+    {
+        std::scoped_lock lock(g_stateMutex);
+        return g_state.appliedMagickaDelta;
+    }
+
     std::optional<Core::SaveGeneration> SaveLoad::GetContentGeneration()
     {
         std::scoped_lock lock(g_cosaveMutex);

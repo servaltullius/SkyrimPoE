@@ -81,7 +81,7 @@ namespace SkyrimPoE::Core
 
     NativeAttackAugmentStats ComputeNativeAttackAugment(
         const SkillSlot& slot, const DataPack& pack, std::uint32_t generation,
-        const GemReadyCheck& readyOverride, const StatSnapshot* requirements)
+        const GemReadyCheck& readyOverride, const StatSnapshot* requirements, bool usedByClone)
     {
         NativeAttackAugmentStats out;
         if (!slot.occupied || generation != 1) {
@@ -101,6 +101,7 @@ namespace SkyrimPoE::Core
         const auto baseTypes = root ? root->skillTypes : InferNativeAttackSkillTypes(*kind);
         std::unordered_set<std::string> extraTypes;
         if (kind) extraTypes.insert("Hit");
+        if (bowGem && usedByClone) extraTypes.insert("UsedByClone");
         std::unordered_set<std::string> seenFamilies;
         double areaIncPct = 0.0;
         double areaMore = 1.0;
@@ -142,6 +143,10 @@ namespace SkyrimPoE::Core
                 continue;
             }
 
+            if (const auto reason = NativeAttackSupportBlock(slot.gem.gemId, def->id); !reason.empty()) {
+                row.reason = reason;
+                continue;
+            }
             const bool unifiedPenetration = level->GetStat("base_penetrate_elemental_resistances_%") > 0;
             if (unifiedPenetration) {
                 out.elementalPenetration = true;
@@ -196,7 +201,9 @@ namespace SkyrimPoE::Core
             out.physicalDamageMult *= 1.0 + level->GetStat("support_melee_physical_damage_+%_final") / 100.0;
             out.attackSpeedMult *= 1.0 + level->GetStat("support_melee_physical_damage_attack_speed_+%_final") / 100.0;
             if (level->costMultiplier > 0.0 && std::isfinite(level->costMultiplier)) {
-                out.costMult *= level->costMultiplier;
+                // S7 passes finalCostFactor to ComputePoe2SkillCosts after the ordinary
+                // support cost multiplier. Only native melee settles the combined factor.
+                out.costMult *= bow ? level->costMultiplier : SupportCostFactor(*level);
             }
             out.dealNoElemental |= level->GetStat("deal_no_elemental_damage") != 0.0;
             out.dealNoChaos |= level->GetStat("base_deal_no_chaos_damage") != 0.0;
@@ -243,7 +250,11 @@ namespace SkyrimPoE::Core
         // NativeAttackFactor already applies ordinary increases. Add the local
         // speed to that same sum instead of multiplying the two increases.
         const double localSpeed = aug.supportDamage.attackSpeedIncPct;
-        if (const double extra = aug.supportDamage.linkedSpeedIncPct + localSpeed; extra != 0.0) {
+        // Gem skills already fold Rage into localSpeed in StatEngine. Native
+        // melee augments have not seen a rage snapshot until this point.
+        const auto rageSpeed = melee && IsNativeAttackId(slot.gem.gemId) && snap.rage < snap.rageParameters.maximum ?
+            aug.supportDamage.attackSpeedBelowMaxRagePct : 0.0;
+        if (const double extra = aug.supportDamage.linkedSpeedIncPct + localSpeed + rageSpeed; extra != 0.0) {
             const auto& bonuses = snap.NativeHits(offHand);
             const auto sum = bonuses.attackSpeedIncPct + (melee ? bonuses.meleeSpeedIncPct : 0.0);
             aug.attackSpeedMult *= std::max(0.1, 1.0 + (sum + extra) / 100.0) /
@@ -356,7 +367,8 @@ namespace SkyrimPoE::Core
         const DataPack& pack,
         const StatSnapshot* snap,
         bool enforceRequirements,
-        std::uint32_t generation)
+        std::uint32_t generation,
+        NativeSpellPayment payment)
     {
         NativeSpellAugmentStats out;
         if (!slot.occupied || !IsNativeSpellId(slot.gem.gemId)) {
@@ -379,6 +391,7 @@ namespace SkyrimPoE::Core
         double critChanceMore = 1.0;
         double critBonusMore = 1.0;
         double manaMult = 1.0;
+        double withoutEfficiency = 1.0;
         double pierceChanceSum = 0.0;
         std::int32_t flatPierce = 0;
         std::int32_t addProj = 0;
@@ -441,7 +454,9 @@ namespace SkyrimPoE::Core
             }
 
             if (supLv->costMultiplier > 0.0 && std::isfinite(supLv->costMultiplier)) {
-                manaMult *= supLv->costMultiplier;
+                const auto factor = SupportCostFactor(*supLv);
+                manaMult *= factor;
+                if (supDef->id != "sup.Efficiency2") withoutEfficiency *= factor;
             }
             const auto s = SummarizeGen1SupportEffect(*supLv);
             if (generation == 1) {
@@ -556,7 +571,22 @@ namespace SkyrimPoE::Core
             out.sealGainIntervalSec = snap->passiveAilments.weaponNodes.SealInterval(out.sealGainIntervalSec);
         out.repeatsPerBrokenSeal = static_cast<std::uint8_t>(std::clamp(repeatsPerSeal, 0, 6));
         out.repeatDamageMult = std::clamp(repeatDmgMult, 0.10, 5.0);
-        out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
+        if (payment == NativeSpellPayment::Meta) {
+            // 결정 302. 발동은 엔진이 매지카를 차감하지 않으므로 감소를 포함한 전액을 DLL이 지불한다.
+            out.manaCostMult = std::clamp(manaMult, 0.50, 4.0);
+        } else {
+            // 다른 보조의 추가 비용을 효율 II로 줄일 수 있다. 소켓 순서와 무관하게 곱을 다 낸 뒤 하한을 둔다.
+            out.manaCostMult = NativeHandCostMultiplier(manaMult, desc.isRepeatable);
+            out.manaCostFloor = out.manaCostMult == 1.0 && manaMult != 1.0;
+            if (out.manaCostMult >= NativeHandCostMultiplier(withoutEfficiency, desc.isRepeatable)) {
+                for (auto& row : out.supportRows) {
+                    if (!row.applied || row.gemId != "sup.Efficiency2") continue;
+                    row.applied = false;
+                    row.reason = !desc.isRepeatable ? "집중 주문의 초당 매지카 비용은 그대로입니다." :
+                        "원본 주문에서 줄일 수 있는 추가 매지카 비용이 없습니다.";
+                }
+            }
+        }
         out.hitKind.projectile = desc.isProjectile;
         out.hitKind.area = desc.isArea;
         out.hitKind.channelling = !desc.isRepeatable;
@@ -643,7 +673,7 @@ namespace SkyrimPoE::Core
         if (!stats || !stats->poe2Passives || !(total > 0.0)) {
             return 1.0;
         }
-        if (kind.supportDamage.Active()) {
+        if (kind.supportDamage.Active() || kind.physicalMore != 1.0) {
             auto packet = base;
             TargetAilmentHitDamage target;
             ApplyNativeHitBonuses(packet, *stats, kind, !kind.attack &&

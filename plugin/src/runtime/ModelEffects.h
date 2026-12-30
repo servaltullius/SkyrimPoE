@@ -80,6 +80,12 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kMarkSigil = "SkyrimPoE\\vfx\\mark_sigil.nif";        // 머리 위 징표. 반복
     inline constexpr const char* kMarkBurst = "SkyrimPoE\\vfx\\mark_burst.nif";        // 징표의 발동. 가슴
     inline constexpr const char* kOfferingRaise = "SkyrimPoE\\vfx\\offering_raise.nif";  // 말뚝이 솟는 순간. 발밑
+    inline constexpr const char* kForgeHammer = "SkyrimPoE\\vfx\\forge_hammer.nif";
+    inline constexpr const char* kEarthenPillar = "SkyrimPoE\\vfx\\earthen_pillar.nif";
+    inline constexpr const char* kRavenousSwarm = "SkyrimPoE\\vfx\\ravenous_swarm.nif";  // 무리 중심. 지면 +55
+    inline constexpr const char* kSkeletalStormMage = "SkyrimPoE\\vfx\\skeletal_storm_mage.nif";
+    inline constexpr const char* kPounceWolf = "SkyrimPoE\\vfx\\pounce_wolf.nif";
+    inline constexpr const char* kPainOfferingSpike = "SkyrimPoE\\vfx\\pain_offering_spike.nif";
     inline constexpr const char* kOfferingSpike = "SkyrimPoE\\vfx\\offering_spike.nif";  // 서 있는 말뚝. 반복. 발밑
     inline constexpr const char* kOfferingBreak = "SkyrimPoE\\vfx\\offering_break.nif";  // 말뚝이 부서질 때. 발밑
     inline constexpr const char* kOfferingAura = "SkyrimPoE\\vfx\\offering_aura.nif";    // 공물의 버프. 반복. 플레이어의 발밑
@@ -100,7 +106,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Retinue, ManaRemnant };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.

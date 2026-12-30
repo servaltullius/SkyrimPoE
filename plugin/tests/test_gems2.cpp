@@ -135,6 +135,7 @@ POE_TEST("Gems2 Poison adds one hit roll and respects guaranteed poison and Brut
 
     NativeSpellDescriptor damage;
     damage.hasDamage = true;
+    damage.isRepeatable = true;  // Fire-and-forget spells pay the support surcharge.
     const auto spell = Slot(FormatSpellBindingId("Skyrim.esm", 0x12FDA), { "sup.Poison1" });
     const auto native = ComputeNativeSpellAugment(spell, damage, pack, nullptr, false);
     POE_CHECK_NEAR(native.poisonChancePct, 40.0, 1e-9);

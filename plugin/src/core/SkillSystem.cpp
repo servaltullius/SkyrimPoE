@@ -586,6 +586,12 @@ namespace SkyrimPoE::Core
         cooldowns_[gemInstanceId] = seconds;
     }
 
+    void SkillSystem::ResetCooldown(std::uint64_t gemInstanceId)
+    {
+        std::scoped_lock lock(cooldownMutex_);
+        cooldowns_.erase(gemInstanceId);
+    }
+
     double SkillSystem::RemainingCooldown(std::uint64_t spellInstanceId) const
     {
         std::scoped_lock lk(cooldownMutex_);

@@ -127,15 +127,22 @@ namespace SkyrimPoE::Core
         constexpr auto input = SkillInputSlot::BowRelease;
         const WeaponClassification weapon{bolt ? SkyrimWeaponKind::Crossbow : SkyrimWeaponKind::Bow};
         auto selected = ResolveInput(assignments, slots, input, weapon, readiness, pack);
-        if (bolt || !sneaking || !selected.slotIndex || selected.gemId == "gem.Snipe" ||
+        if (!sneaking || !selected.slotIndex || selected.gemId == "gem.Snipe" ||
             selected.disabledReason != InputDisabledReason::None) return selected;
-        // 다른 무기·사용 불가로 표시된 수동 배정을 우회하지 않는다. 저장된 배정은 손대지 않는다.
+        // Keep the saved assignment and any disabled manual selection. Snipe has priority
+        // over a second equipped bow attack. A grenade can prime a normal crossbow shot.
+        const std::array<std::string_view, 2> choices = bolt ?
+            std::array<std::string_view, 2>{selected.gemId == "gem.OilGrenade" ? "gem.IncendiaryShot" : "gem.OilGrenade", ""} :
+            std::array<std::string_view, 2>{"gem.Snipe", selected.gemId == "gem.TornadoShot" ? "gem.GasArrow" : "gem.TornadoShot"};
         auto temporary = assignments;
-        for (std::size_t i = 0; i < slots.size(); ++i) {
-            if (!slots[i].occupied || slots[i].gem.gemId != "gem.Snipe") continue;
-            temporary[static_cast<std::size_t>(input)] = static_cast<std::uint8_t>(i);
-            auto snipe = ResolveInput(temporary, slots, input, weapon, readiness, pack);
-            if (snipe.slotIndex && snipe.disabledReason == InputDisabledReason::None) return snipe;
+        for (const auto id : choices) {
+            if (id.empty() || selected.gemId == id) continue;
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                if (!slots[i].occupied || slots[i].gem.gemId != id) continue;
+                temporary[static_cast<std::size_t>(input)] = static_cast<std::uint8_t>(i);
+                auto alternate = ResolveInput(temporary, slots, input, weapon, readiness, pack);
+                if (alternate.slotIndex && alternate.disabledReason == InputDisabledReason::None) return alternate;
+            }
         }
         return selected;
     }

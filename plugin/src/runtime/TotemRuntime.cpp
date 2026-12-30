@@ -411,8 +411,7 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 return;
             }
             if (plan.mana > 0.0)
-                player->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
-                    RE::ActorValue::kMagicka, -static_cast<float>(plan.mana));
+                CombatHooks::SpendMagicka(*player->AsActorValueOwner(), plan.mana);
             if (p.rageOnPlace > 0) PassiveRuntime::GainRage(stats, p.rageOnPlace, generation);
             Cleanup();
         }

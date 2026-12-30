@@ -23,6 +23,10 @@ namespace SkyrimPoE::Runtime
         static void Reset();
         [[nodiscard]] static double AmountForTest(std::uint32_t actorId);
         static void Forget(std::uint32_t actorId);
+        // Both are expressed in actual Skyrim health lost. The death event can run
+        // synchronously before the active health observation has left its scope.
+        [[nodiscard]] static double AtDeath(RE::Actor* actor, std::uint64_t generation);
+        [[nodiscard]] static double Consume(RE::Actor* actor, double percent, std::uint64_t generation);
 
         struct Damage
         {
@@ -52,6 +56,7 @@ namespace SkyrimPoE::Runtime
             static void Confirm(RE::Actor* target, float healthDamage) noexcept;
 
         private:
+            friend class BloodLossRuntime;
             void Sample(RE::Actor* target, bool finish);
 
             Observation* previous_{};

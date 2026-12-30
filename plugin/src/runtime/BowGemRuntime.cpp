@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
 #include "runtime/ColdBowRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 
@@ -97,7 +98,8 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             const Core::StatSnapshot& snapshot, const Core::TargetCriticalBonus& critical = {}, double piercedEnemies = 0.0)
         {
             if (!snapshot.poe2Passives) return { base, base, base.TotalAverage() };
-            const bool area = shot.rain || shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
+            const bool area = shot.rain || shot.PlacesField() || shot.gemStats->coneImpact ||
+                              shot.gemStats->effect == Core::BowGemEffect::PoisonBurst ||
                               shot.gemStats->effect == Core::BowGemEffect::StormcallerBolt ||
                               shot.gemStats->effect == Core::BowGemEffect::FreezeShatter || shot.gemStats->snipe.has_value();
             auto support = shot.supports.supportDamage;
@@ -313,6 +315,15 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         }
     }
 
+    double GasPoisonBase(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::DataPack& pack)
+    {
+        const auto poe = Core::MapSystem::EstimateVanillaHitPoe(skyrimDamage, shot.stats->exileLevel, pack);
+        const auto packet = NativeDamage(shot, target,
+            Core::BowSecondaryHitPacket(*shot.gemStats, poe, shot.supports, shot.weaponHit), *shot.stats).ailments;
+        return packet.byType[static_cast<std::size_t>(Core::DamageType::Physical)].Average() +
+               packet.byType[static_cast<std::size_t>(Core::DamageType::Chaos)].Average();
+    }
+
     bool SecondaryHit(const Core::BowShotSnapshot& shot, RE::Actor* target, double skyrimDamage, const Core::BowCriticalHit& roll,
         const Core::DataPack& pack, const Core::StatSnapshot& snapshot, double travel, double hitDamageMult,
         Core::AilmentInstance* shock, bool aimed, double piercedEnemies)
@@ -349,6 +360,7 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         const auto ailments = AilmentRuntime::ApplyPlayerHitAilments(target, ailmentDamage, critical, AilmentRuntime::HitKind::Attack,
             0.0, false, 0.0, 0.0, 0.0, false, shot.projectileAilmentChanceIncPct, modifiers, &shot.supports.penetrationPct, true, life,
             generation, shot.stats);
+        if (shot.prepared && shot.prepared->ice) BowExpansionRuntime::IceHit(shot, target, skyrimDamage, roll);
         if (shock && ailments.appliedShock) *shock = ailments.shock;
         if (critical) MetaRuntime::ReportCrit(target, ailmentDamage.TotalAverage(), false);
         return true;
@@ -363,7 +375,18 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
         if (!player || player->IsDead() || (directTarget && SkillExecution::IsAllyOfPlayer(player, directTarget))) return;
         const auto& shot = *hit.shot;
         const auto& stats = *shot.gemStats;
+        if (directTarget && shot.prepared && shot.prepared->ice)
+            BowExpansionRuntime::IceHit(shot, directTarget, scaledSkyrimDamage, hit.criticalHit);
         switch (stats.effect) {
+        case Core::BowGemEffect::OilGrenade:
+        case Core::BowGemEffect::GasArrow:
+        case Core::BowGemEffect::TornadoShot:
+            break; // the release was handled at the ground contact
+        case Core::BowGemEffect::IncendiaryShot:
+            if (directTarget) FragmentRuntime::Land(hit, directTarget->GetFormID(), true);
+            else if (!shot.supports.dealNoElemental && shot.releaseRun == MapDeviceRuntime::GetActiveRunId())
+                BowExpansionRuntime::IgniteArea(point, 0, shot.releaseGeneration);
+            break;
         case Core::BowGemEffect::Snipe:
             ColdBowRuntime::Explode(hit, directTarget, point, scaledSkyrimDamage, pack);
             break;
@@ -451,8 +474,13 @@ namespace SkyrimPoE::Runtime::BowGemRuntime
             auto applyPoison = [&](RE::Actor* actor) {
                 // 폭발의 기초 피해는 공통이지만 근접 전투 보조의 거리는 맞은 적마다 다르다.
                 const auto& support = shot.supports.supportDamage;
-                const double proximity = support.closeCombatPct > 0.0 ? support.CloseCombatMultiplier(
-                    player->GetPosition().GetDistance(actor->GetPosition()) / (10.0 * Core::kPoe2ToSkyrimDistanceScale)) : 1.0;
+                double proximity = 1.0;
+                if (support.closeCombatPct > 0.0) {
+                    const auto at = player->GetPosition();
+                    const auto to = actor->GetPosition();
+                    proximity = support.CloseCombatMultiplier(Core::CloseCombatDistanceMetres(support,
+                        {at.x, at.y, at.z}, {to.x, to.y, to.z}));
+                }
                 if (AilmentRuntime::ApplyBowPoison(actor, base * proximity, stats.poisonDurationSec * support.durationMult, snapshot) &&
                     SaveLoad::IsTestSessionOpen()) ++g_counts.poisonApplications;
             };

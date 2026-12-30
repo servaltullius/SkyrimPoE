@@ -21,6 +21,17 @@ namespace SkyrimPoE::Core
                     return set.GetEffectiveStat(level, key);
                 }
             }
+            // The reservation and ammunition are the main effect of banners and
+            // crossbows. The placed banner or actual shot owns their numeric stats.
+            // Keep main-set precedence (including explicit zeroes) and never pull
+            // an unrelated stat from a built-in support or replace an @ shortcut.
+            if (!key.starts_with('@')) {
+                for (const auto& effect : gem.additionalEffects) {
+                    if (effect.isSupport) continue;
+                    for (const auto& set : effect.statSets)
+                        if (set.HasEffectiveStat(level, key)) return set.GetEffectiveStat(level, key);
+                }
+            }
             if (const auto* row = gem.GetCalculationRow(level)) {
                 if (key == "@attack") return row->baseMultiplier * 100.0;
                 if (key == "@attackSpeed") return 100.0 + row->attackSpeedMultiplier;

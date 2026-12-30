@@ -2,6 +2,7 @@
 
 #include "core/CommandQueue.h"
 #include "core/DataPack.h"
+#include "core/FieldSpells.h"
 #include "core/NativeBinding.h"
 #include "core/SkillSystem.h"
 #include "core/SoundCues.h"
@@ -46,6 +47,7 @@ namespace SkyrimPoE::Runtime
         {
             unsigned piercedEnemies = 0;
             double chainHitFactor = 1.0;
+            Core::NativeTempest tempest{};
         };
         [[nodiscard]] static NativeImpact CurrentNativeImpact(const RE::MagicItem* spell) noexcept;
 
@@ -82,6 +84,7 @@ namespace SkyrimPoE::Runtime
         // 투사체를 하나라도 더 쏠 수 있는지. 추적 한도가 차면 거짓이다.
         [[nodiscard]] static bool HasProjectileRoom() noexcept;
         // Main thread: launch the projectile, nova or chain delivery for a ready spell. False when nothing was launched.
+        [[nodiscard]] static bool HitFieldTarget(const Core::TriggeredSpellCast& cast, RE::Actor* target);
         static bool LaunchSpellDelivery(
             const Core::TriggeredSpellCast& cast,
             const RE::NiPoint3& aimOrigin,
@@ -101,7 +104,8 @@ namespace SkyrimPoE::Runtime
             bool skipCenterShot,
             bool sealRepeat,
             float basePower = 1.0f,
-            bool metaFired = false);
+            bool metaFired = false,
+            Core::NativeTempest tempest = {});
 
         // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
         // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.
@@ -119,6 +123,7 @@ namespace SkyrimPoE::Runtime
         {
             RE::MagicSystem::CastingSource source;
             bool enabled;
+            Core::NativeTempest tempest{};
         };
         [[nodiscard]] static RecentEngineShot FindRecentEngineSpellShot(
             const RE::SpellItem* spell, float fallback, float scale = 1.0f, float maxAgeSec = kFreshEngineShotSec,
@@ -135,6 +140,9 @@ namespace SkyrimPoE::Runtime
         // 대상 하나를 고르는 스킬이 겨눈 액터. 적은 조준선 둘레에 있어야 하고 벽 뒤는 고르지 않는다.
         // 자신의 소환수는 겨눈 것이 없으면 가장 가까운 것을 고른다. 주 갱신 스레드에서만 부른다.
         enum class AimedAt { Enemy, OwnMinion };
+        [[nodiscard]] static bool IsOfferingTarget(RE::PlayerCharacter* player, RE::Actor* actor, bool choiceRules);
+        // Only a physical ray hit can initiate combat. Aim assistance is hostile-only.
+        [[nodiscard]] static RE::NiPointer<RE::Actor> FindDirectAim(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
         [[nodiscard]] static RE::NiPointer<RE::Actor> FindAimed(AimedAt kind, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
 
         // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리.

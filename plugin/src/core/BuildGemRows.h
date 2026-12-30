@@ -1,0 +1,107 @@
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+namespace SkyrimPoE::Core
+{
+    // The client can attach a support, a command or a separate attack to a skill.
+    // Keep the order and level cost contract independent of the package being checked.
+    enum class GemRate { None, Spirit, Mana, FreeTriggeredMana, ManaPerMinute, ManaPercentPerMinute };
+    struct BuildGemEffect
+    {
+        std::string_view id, effect;
+        std::uint8_t sets;
+        GemRate rate;
+        bool support;
+    };
+    inline constexpr BuildGemEffect kBuildEffects[] = {
+        { "gem.Shroud", "ShroudPlayer", 1, GemRate::Mana, false },
+        { "gem.Despair", "DespairPlayer", 1, GemRate::Mana, false },
+        { "gem.HeraldOfBlood", "HeraldOfBloodPlayer", 2, GemRate::Spirit, false },
+        { "gem.RendingDash", "RendingDashPlayer", 1, GemRate::Mana, false },
+        { "gem.Eclipse", "EclipsePlayer", 1, GemRate::Mana, false },
+        { "gem.ShockAndAwe", "ShockAndAwePlayer", 1, GemRate::Mana, false },
+        { "gem.ShockAndAwe", "ChargedArcBoltsPlayer", 1, GemRate::None, false },
+        { "gem.WhirlingBlades", "WhirlingBladesPlayer", 1, GemRate::Mana, false },
+        { "gem.LeapSlam", "LeapSlamPlayer", 1, GemRate::Mana, false },
+        { "gem.RavenousSwarm", "RavenousSwarmPlayer", 1, GemRate::Spirit, false },
+        { "gem.GasArrow", "GasArrowPlayer", 3, GemRate::Mana, false },
+        { "gem.Intimidate", "IntimidatePlayer", 1, GemRate::Mana, false },
+        { "gem.Intimidate", "TriggeredIntimidateShockwavePlayer", 1, GemRate::None, false },
+        { "gem.Barrage", "BarragePlayer", 1, GemRate::Mana, false },
+        { "gem.Sunder", "SunderPlayer", 2, GemRate::Mana, false },
+        { "gem.AncestralCry", "AncestralCryPlayer", 1, GemRate::Mana, false },
+        { "gem.AncestralCry", "AncestralCryShockwavePlayer", 1, GemRate::None, false },
+        { "gem.AncestralCry", "AncestralCryProjectilePlayer", 1, GemRate::None, false },
+        { "gem.SlicingWinds", "SlicingWindsPlayer", 1, GemRate::Mana, false },
+        { "gem.SlicingWinds", "SlicingWindsShockwavePlayer", 1, GemRate::None, false },
+        { "gem.Tornado", "TornadoPlayer", 1, GemRate::Mana, false },
+        { "gem.BladeOfNight", "BladeOfNightPlayer", 3, GemRate::Mana, false },
+        { "gem.BladeOfNight", "EngulfedInDarknessPlayer", 1, GemRate::None, false },
+        { "gem.Comet", "CometPlayer", 2, GemRate::Mana, false },
+        { "gem.OilGrenade", "OilGrenadePlayer", 2, GemRate::Mana, false },
+        { "gem.PainOffering", "PainOfferingPlayer", 1, GemRate::Mana, false },
+        { "gem.Contagion", "ContagionPlayer", 1, GemRate::Mana, false },
+        { "gem.Earthshatter", "EarthshatterPlayer", 2, GemRate::Mana, false },
+        { "gem.ShadowAssault", "ShadowAssaultPlayer", 2, GemRate::Mana, false },
+        { "gem.ShadowAssault", "ShadowAssaultShadeStabPlayer", 1, GemRate::None, false },
+        { "gem.EtherealKnives", "EtherealKnivesPlayer", 2, GemRate::Mana, false },
+        { "gem.IncendiaryShot", "IncendiaryShotAmmoPlayer", 1, GemRate::None, false },
+        { "gem.IncendiaryShot", "IncendiaryShotPlayer", 2, GemRate::Mana, false },
+        { "gem.ResonatingShield", "ResonatingShieldPlayer", 1, GemRate::ManaPerMinute, false },
+        { "gem.Entangle", "EntanglePlayer", 2, GemRate::Mana, false },
+        { "gem.Pounce", "WolfPouncePlayer", 1, GemRate::Mana, false },
+        { "gem.Pounce", "SupportWolfPouncePlayer", 1, GemRate::None, true },
+        { "gem.Pounce", "WolfPounceMarkPlayer", 1, GemRate::None, false },
+        { "gem.Pounce", "WolfPounceSummonWolfPlayer", 1, GemRate::None, false },
+        { "gem.OrbOfStorms", "OrbOfStormsPlayer", 1, GemRate::Mana, false },
+        { "gem.FrostWall", "FrostWallPlayer", 2, GemRate::Mana, false },
+        { "gem.GladiatorsProwess", "GladiatorsProwessPlayer", 3, GemRate::Mana, false },
+        { "gem.GladiatorsProwess", "ReadiedStancePlayer", 1, GemRate::None, false },
+        { "gem.IceTippedArrows", "IceTippedArrowsPlayer", 1, GemRate::Mana, false },
+        { "gem.IceTippedArrows", "IceTippedArrowsIceFragmentPlayer", 1, GemRate::None, false },
+        { "gem.EchoingStrikes", "EchoingStrikesPlayer", 1, GemRate::Mana, false },
+        { "gem.Thunderstorm", "ThunderstormPlayer", 1, GemRate::Mana, false },
+        { "gem.BladeConduit", "BladeConduitPlayer", 1, GemRate::Mana, false },
+        { "gem.SkeletalStormMage", "SummonSkeletalStormMagesPlayer", 1, GemRate::Spirit, false },
+        { "gem.SkeletalStormMage", "CommandSkeletalStormMagePlayer", 1, GemRate::Mana, false },
+        { "gem.LivingBomb", "LivingBombPlayer", 1, GemRate::Mana, false },
+        { "gem.BladeVortex", "BladeVortexPlayer", 3, GemRate::ManaPerMinute, false },
+        { "gem.Earthrend", "EarthrendPlayer", 2, GemRate::Mana, false },
+        { "gem.Earthrend", "TriggeredBladePillarPlayer", 2, GemRate::FreeTriggeredMana, false },
+        { "gem.Firestorm", "FirestormPlayer", 3, GemRate::Mana, false },
+        { "gem.ForgeHammer", "ForgeHammerPlayer", 3, GemRate::Mana, false },
+        { "gem.TornadoShot", "TornadoShotPlayer", 2, GemRate::Mana, false },
+        { "gem.BloodiedBlade", "ChannelledBloodiedBladePlayer", 2, GemRate::Mana, false },
+        { "gem.BloodiedBlade", "ReadiedStancePlayer", 1, GemRate::None, false },
+        { "gem.ArmourBreaker", "ArmourBreakerPlayer", 1, GemRate::Mana, false },
+        { "gem.ManaTempest", "ManaTempestPlayer", 1, GemRate::ManaPercentPerMinute, false },
+        { "gem.Berserk", "BerserkPlayer", 1, GemRate::Spirit, false },
+        { "gem.Blasphemy", "BlasphemyPlayer", 1, GemRate::None, false },
+        { "gem.Blasphemy", "SupportBlasphemyPlayer", 1, GemRate::None, true },
+        { "gem.ManaRemnants", "ManaRemnantsPlayer", 1, GemRate::Spirit, false },
+        { "gem.ScavengedPlating", "ScavengedPlatingPlayer", 1, GemRate::Spirit, false },
+        { "gem.WitheringPresence", "WitheringPresencePlayer", 1, GemRate::Spirit, false },
+        { "gem.OverwhelmingPresence", "OverwhelmingPresencePlayer", 1, GemRate::Spirit, false },
+        { "gem.EternalRage", "EternalRagePlayer", 1, GemRate::Spirit, false },
+        { "gem.Convalescence", "ConvalescencePlayer", 1, GemRate::Spirit, false },
+        { "gem.Convalescence", "ConvalescenceActivePlayer", 1, GemRate::Mana, false },
+        { "gem.DefianceBanner", "DefianceBannerReservationPlayer", 1, GemRate::Spirit, false },
+        { "gem.DefianceBanner", "DefianceBannerPlayer", 1, GemRate::None, false },
+        { "gem.ProjectedMirage", "MetaMirageArcherPlayer", 1, GemRate::Spirit, false },
+        { "gem.ProjectedMirage", "SupportMirageArcherPlayer", 1, GemRate::None, true },
+        { "gem.ProjectedMirage", "MirageArcherSpawnPlayer", 1, GemRate::None, false },
+        { "gem.DreadBanner", "DreadBannerReservationPlayer", 1, GemRate::Spirit, false },
+        { "gem.DreadBanner", "DreadBannerPlayer", 1, GemRate::None, false },
+        { "gem.MagmaBarrier", "MagmaBarrierPlayer", 1, GemRate::Spirit, false },
+        { "gem.MagmaBarrier", "MagmaSprayPlayer", 1, GemRate::None, false },
+        { "gem.ElementalConflux", "ElementalConfluxPlayer", 1, GemRate::Spirit, false },
+        { "gem.GrimBargain", "GrimBargainPlayer", 1, GemRate::Spirit, false },
+        { "sup.Efficiency2", "SupportEfficiencyPlayerTwo", 1, GemRate::None, true },
+        { "sup.Rage3", "SupportRagePlayerThree", 1, GemRate::None, true },
+        { "sup.HarmonicRemnants2", "SupportFleetingRemnantsPlayerTwo", 1, GemRate::None, true },
+        { "sup.AbundantRemnants2", "SupportAdditionalRemnantTwoPlayer", 1, GemRate::None, true },
+        { "sup.AncestralCall2", "SupportAncestralCallPlayerTwo", 1, GemRate::None, true },
+    };
+}

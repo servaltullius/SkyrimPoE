@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "core/AttackLungeHold.h"
 #include "core/ChannelResume.h"
@@ -7,6 +8,7 @@
 #include "core/InputAssignment.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CameraShake.h"
@@ -661,6 +663,7 @@ namespace SkyrimPoE::Runtime
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
                     PassiveRuntime::RecordHit({ target.get(), isCrit, true, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0 });
+                    RallyRuntime::OnMeleeHit(target.get(), empowerment, false);
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
                     g_telHealthDealt.fetch_add(std::max(0.0f, healthBefore - healthAfter), std::memory_order_relaxed);
                     if (isCrit) {
@@ -676,6 +679,7 @@ namespace SkyrimPoE::Runtime
                     modifiers.heavyStunCharges = cycStats.supportHeavyStunCharges;
                     modifiers.cannotPoison = cycStats.dealNoChaos;
                     modifiers.rageMeleeHit = true;
+                    modifiers.rageSupport = cycStats.supportDamage.rageMeleeHit;
                     modifiers.rageAxeHit = snap.mainHandAxe;
                     modifiers.hand = Core::AttackHand::Both;
                     if (snap.passiveAilments.choiceRules) {
@@ -718,10 +722,7 @@ namespace SkyrimPoE::Runtime
                                 -static_cast<float>(healthCost));
                         }
                         if (cast->skyrimMagickaCost > 0.0) {
-                            playerAv->ModActorValue(
-                                RE::ACTOR_VALUE_MODIFIER::kDamage,
-                                RE::ActorValue::kMagicka,
-                                -static_cast<float>(cast->skyrimMagickaCost));
+                            CombatHooks::SpendMagicka(*playerAv, cast->skyrimMagickaCost);
                         }
 
                         const bool isNovaSpell = (cast->gemId == "IceNova" || cast->gemId == "ShockNova");
@@ -1232,7 +1233,7 @@ namespace SkyrimPoE::Runtime
     void CycloneRuntime::Tick(double deltaSec, bool gamePaused)
     {
         if (g_skillSystem) {
-            g_skillSystem->TickCooldowns(deltaSec, gamePaused);
+            g_skillSystem->TickCooldowns(deltaSec, gamePaused || DaggerSkillRuntime::Hidden());
         }
 
         if (!g_statEngine || !g_dataPack || !g_config || !g_dataPack->IsLoaded()) {
@@ -1348,8 +1349,7 @@ namespace SkyrimPoE::Runtime
                 RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (avOwner && out.consumeMagicka && out.magickaToConsume > 0.0) {
-            avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,
-                -static_cast<float>(out.magickaToConsume));
+            CombatHooks::SpendMagicka(*avOwner, out.magickaToConsume);
         }
 
         if (out.startOar) {

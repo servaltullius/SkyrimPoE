@@ -1,9 +1,12 @@
 #include "PCH.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/AilmentRuntime.h"
@@ -200,13 +203,16 @@ namespace SkyrimPoE::Runtime
                 auto* killer = event->actorKiller ? event->actorKiller->As<RE::Actor>() : nullptr;
                 // A grace shot can outlive its turret. In that case DoDamage has a null
                 // source, and the damage scope is the only evidence remaining at death start.
-                const bool byTotem = TotemRuntime::IsDealingDamage() || (killer && TotemRuntime::IsTotem(killer));
+                const bool byTotem = RetinueRuntime::IsDealingDamage() || TotemRuntime::IsDealingDamage() || (killer && TotemRuntime::IsTotem(killer));
                 const bool killedByPlayer = !byTotem && killer && killer->IsPlayerRef();
                 const auto notifyDeath = [&] {
                     if (generation != CombatHooks::CombatGeneration() || SaveLoad::WorldGemGeneration() != 1) return;
+                    SpiritRuntime::OnDeath(actor, killedByPlayer, generation);
+                    RetinueRuntime::OnDeath(actor, generation);
                     ElementalFieldRuntime::OnDeath(actor, generation);
                     WarcryRuntime::OnDeath(actor, generation);
-                    if (killedByPlayer) SwordSkillRuntime::OnKill(actorId, generation);
+                    DaggerSkillRuntime::OnDeath(actor, killedByPlayer, generation);
+                    if (killedByPlayer) SwordSkillRuntime::OnKill(actorId, generation, actor);
                 };
                 if (!event->dead) {
                     // 결정 179 개정: 지도·결투장 보스의 처치 판정은 치명타(사망 시작) 시점 기준이다.

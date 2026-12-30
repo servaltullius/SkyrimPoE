@@ -2,6 +2,8 @@
 #include "runtime/BloodLossRuntime.h"
 
 #include "core/BloodLoss.h"
+#include "core/SwordActions.h"
+#include <algorithm>
 #include "core/MapSystem.h"
 #include "core/MonsterModSystem.h"
 #include "core/StatEngine.h"
@@ -83,7 +85,14 @@ namespace SkyrimPoE::Runtime
             const auto snapshot = g_engine->GetSnapshot();
             if (!snapshot) return {};
             const auto rules = Core::BloodLossRules::FromSnapshot(*snapshot);
-            if ((!rules && !WarcryRuntime::IsLinkActive(CombatHooks::CombatGeneration())) || !g_pack->IsLoaded() || SaveLoad::WorldGemGeneration() != 1 ||
+            const bool track = snapshot->gemGeneration == 1 && snapshot->passiveAilments.choiceRules &&
+                std::ranges::any_of(snapshot->slotStats, [](const auto& slot) {
+                    using namespace Core::SwordSkills;
+                    return slot.gemInstanceId && (slot.gemId == kActions[static_cast<std::size_t>(Action::Dash)] ||
+                        (slot.auraActive && slot.gemId == kActions[static_cast<std::size_t>(Action::Herald)]));
+                });
+            if ((!rules && !track && !WarcryRuntime::IsLinkActive(CombatHooks::CombatGeneration())) ||
+                !g_pack->IsLoaded() || SaveLoad::WorldGemGeneration() != 1 ||
                 MapDeviceRuntime::IsUninstallCleanupActive() || MapDeviceRuntime::IsDeathEscapeInFlight()) return {};
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || player->IsDead() || !player->Is3DLoaded()) return {};
@@ -121,6 +130,61 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lock(g_mutex);
         const auto it = g_entries.find(actorId);
         return it != g_entries.end() ? it->second.pool.Amount() : 0.0;
+    }
+
+    double BloodLossRuntime::AtDeath(RE::Actor* actor, std::uint64_t generation)
+    {
+        const auto active = Current();
+        if (!actor || !active || generation != active->scene.generation) return 0;
+        const auto id = actor->GetFormID();
+        if (!Valid(actor, id, active->scene)) return 0;
+        const auto handle = actor->GetHandle();
+        const auto maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+        if (!std::isfinite(maximum) || maximum <= 0) return 0;
+        std::scoped_lock lock(g_mutex);
+        const auto it = g_entries.find(id);
+        if (it == g_entries.end() || it->second.handle != handle || it->second.scene != active->scene) return 0;
+        // Confirm runs after the health write but before the engine sends death.
+        // Read the lethal portion without mutating the pool or paying kill leech twice.
+        auto pool = it->second.pool;
+        const auto* scope = g_current;
+        if (scope && scope->id_ == id && scope->serial_ == it->second.serial &&
+            scope->damage_.playerDamage && scope->lethal_ && scope->confirmedLoss_ > 0) {
+            pool.Clamp(scope->before_, maximum);
+            const double fraction = scope->damage_.physicalFraction *
+                (scope->damage_.damageOverTime ? 1.0 : active->rules.physicalHitPct / 100);
+            return std::min<double>(maximum, pool.Amount() + std::min(scope->before_, scope->confirmedLoss_) * fraction);
+        }
+        return pool.Amount();
+    }
+
+    double BloodLossRuntime::Consume(RE::Actor* actor, double percent, std::uint64_t generation)
+    {
+        const auto active = Current();
+        if (!actor || !active || generation != active->scene.generation || !(percent > 0.0) || !std::isfinite(percent)) return 0;
+        const auto id = actor->GetFormID();
+        if (!Valid(actor, id, active->scene) || actor->IsDead()) return 0;
+        const auto handle = actor->GetHandle();
+        const auto maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+        const auto life = Health(actor);
+        Core::BloodLossPool::Consumption spent;
+        {
+            std::scoped_lock lock(g_mutex);
+            const auto it = g_entries.find(id);
+            if (it == g_entries.end() || it->second.busy || it->second.handle != handle ||
+                it->second.scene != active->scene || generation != CombatHooks::CombatGeneration()) return 0;
+            auto& pool = it->second.pool;
+            pool.Clamp(life, maximum);
+            spent = pool.Consume(active->rules, pool.Amount() * percent / 100.0, life, maximum);
+            if (!pool.Amount()) g_entries.erase(it);
+        }
+        if (spent.leech > 0) {
+            const auto& stats = *active->snapshot;
+            const double poe = Core::MapSystem::EstimateVanillaHitPoe(spent.leech, stats.exileLevel, *g_pack) *
+                AilmentRuntime::VanillaHitDamageScale(stats.exileLevel);
+            if (std::isfinite(poe)) PassiveRuntime::RecordLifeLeech(stats, poe, generation);
+        }
+        return spent.consumed;
     }
 
     void BloodLossRuntime::Reset()

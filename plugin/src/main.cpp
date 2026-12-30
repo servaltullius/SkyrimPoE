@@ -50,6 +50,11 @@
 #include "runtime/ElementalFieldRuntime.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SwordSkillRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RallyRuntime.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/SummonLimitRuntime.h"
 #include "runtime/MeleeReachRuntime.h"
 #include "runtime/BloodLossRuntime.h"
@@ -502,6 +507,11 @@ namespace
         Runtime::ElementalFieldRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::WarcryRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::SwordSkillRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
+        Runtime::CrushRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::DaggerSkillRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::SpiritRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::RallyRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::RetinueRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
         Runtime::MeleeReachRuntime::Install(&g_statEngine);
         Runtime::SummonLimitRuntime::Install(&g_statEngine);
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
@@ -535,6 +545,11 @@ namespace
             Runtime::ElementalFieldRuntime::Reset();
             Runtime::WarcryRuntime::Reset();
             Runtime::SwordSkillRuntime::Reset();
+            Runtime::CrushRuntime::Reset();
+            Runtime::DaggerSkillRuntime::Reset();
+            Runtime::SpiritRuntime::Reset();
+            Runtime::RallyRuntime::Reset();
+            Runtime::RetinueRuntime::Reset();
             Runtime::MeleeReachRuntime::Reset();
             Runtime::BloodLossRuntime::Reset();
             Runtime::RunicWardRuntime::Reset();
@@ -572,6 +587,11 @@ namespace
                     Runtime::ElementalFieldRuntime::Tick(dt);
                     Runtime::WarcryRuntime::Tick(dt);
                     Runtime::SwordSkillRuntime::Tick(dt);
+                    Runtime::CrushRuntime::Tick(dt);
+                    Runtime::DaggerSkillRuntime::Tick(dt);
+                    Runtime::SpiritRuntime::Tick(dt);
+                    Runtime::RallyRuntime::Tick(dt);
+                    Runtime::RetinueRuntime::Tick(dt);
                 }
                 if (!paused) Runtime::MeleeReachRuntime::Tick();
                 if (!paused) Runtime::BloodLossRuntime::Update();
@@ -585,6 +605,11 @@ namespace
                 Runtime::ElementalFieldRuntime::Reset();
                 Runtime::WarcryRuntime::Reset();
                 Runtime::SwordSkillRuntime::Reset();
+                Runtime::CrushRuntime::Reset();
+                Runtime::DaggerSkillRuntime::Reset();
+                Runtime::SpiritRuntime::Reset();
+                Runtime::RallyRuntime::Reset();
+                Runtime::RetinueRuntime::Reset();
                 Runtime::MeleeReachRuntime::Reset();
                 Runtime::BloodLossRuntime::Reset();
                 Runtime::RunicWardRuntime::Reset();

@@ -105,11 +105,13 @@ def runtime_quality(effect_id, stats, count):
 
 def check_quality(gems, rows):
     """Every active gem must have the quality of the pinned client."""
-    owners = {CLIENT_EFFECTS.get(effect["grantedEffectId"], effect["grantedEffectId"]): (key, effect)
+    # ReadiedStancePlayer is shared by two gems. Validate both owners.
+    owners = [(CLIENT_EFFECTS.get(effect["grantedEffectId"], effect["grantedEffectId"]), key, effect)
               for key, gem in gems.items() if key.startswith("gem.")
-              for effect in gem["effects"] if not effect.get("support")}
-    client = review.by_key([{**row, "Id": row["GrantedEffect"]["Id"]} for row in rows], "Id", owners.keys())
-    for effect_id, (key, effect) in owners.items():
+              for effect in gem["effects"] if not effect.get("support")]
+    client = review.by_key([{**row, "Id": row["GrantedEffect"]["Id"]} for row in rows], "Id",
+                           {effect_id for effect_id, _, _ in owners})
+    for effect_id, key, effect in owners:
         expected = [], []
         if row := client.get(effect_id):
             if row["AddTypes"] or row["AddMinionTypes"]:

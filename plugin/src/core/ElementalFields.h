@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/DataPack.h"
+#include "core/FieldSpells.h"
 #include "core/MonsterModSystem.h"
 
 #include <cstddef>
@@ -15,9 +16,14 @@ namespace SkyrimPoE::Core
 
     inline constexpr std::string_view kFrostBombId = "gem.FrostBomb";
     inline constexpr std::string_view kElementalWeaknessId = "gem.ElementalWeakness";
+    inline constexpr std::string_view kDespairId = "gem.Despair";
+    [[nodiscard]] constexpr bool IsFieldCurse(std::string_view id) noexcept
+    {
+        return id == kElementalWeaknessId || id == kDespairId;
+    }
     [[nodiscard]] constexpr bool IsElementalField(std::string_view id) noexcept
     {
-        return id == kFrostBombId || id == kElementalWeaknessId;
+        return id == kFrostBombId || IsFieldCurse(id) || IsPlacedSpell(FieldKindOf(id));
     }
 
     struct ElementalField
@@ -25,6 +31,7 @@ namespace SkyrimPoE::Core
         bool bomb{};
         double radius{}, delay{}, duration{}, maximumLevel{};
         double initialPct{}, incrementPct{}, capPct{}, limit{}, chillMorePct{};
+        bool chaosCurse{}, aura{};
         [[nodiscard]] bool CanAffect(unsigned level) const noexcept { return maximumLevel == 0 || level <= maximumLevel; }
     };
 
@@ -55,9 +62,18 @@ namespace SkyrimPoE::Core
     {
         struct Effect { double raw{}, reduction{}, remaining{}; };
         Effect exposure, curse;
+        // 기본 저주 한도는 하나다. 오라가 아닌 마지막 저주만 전염으로 퍼진다.
+        bool chaosCurse{}, aura{};
+        double curseLevelLimit{};
+        [[nodiscard]] std::optional<ElementalField> SpreadingCurse() const noexcept;
+        [[nodiscard]] static constexpr double RarityFactor(MonsterRarity rarity, bool unique) noexcept
+        {
+            return unique ? 0.5 : rarity == MonsterRarity::Rare ? 0.7 : rarity == MonsterRarity::Magic ? 0.85 : 1.0;
+        }
         void Apply(const ElementalField& field, unsigned pulses, MonsterRarity rarity, bool unique) noexcept;
+        void RemoveAura() noexcept;
         void Advance(double seconds) noexcept;
         [[nodiscard]] bool Empty() const noexcept { return exposure.remaining <= 0 && curse.remaining <= 0; }
-        void AddTo(MonsterHitResistance& resistance) const noexcept;
+        void AddTo(MonsterHitResistance& resistance, double oilExposure = 0.0) const noexcept;
     };
 }

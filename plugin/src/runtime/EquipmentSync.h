@@ -81,6 +81,8 @@ namespace SkyrimPoE::Runtime
         // 스레드 안전 스냅샷 조회(SaveLoad::BuildLayer1FromState 및 UiBridge용)
         [[nodiscard]] static std::array<Core::EquippedSlotInput, Core::kEquipSlotCount> GetCurrentGearSnapshot();
         [[nodiscard]] static EquippedStatsSnapshot GetCurrentEquipment();
+        // 오른손·왼손의 착용 개체 키. 같은 베이스 무기나 방패를 바꾼 경우도 구분한다.
+        [[nodiscard]] static std::array<Core::InventoryItemKey, 2> GetCurrentHandKeys();
         [[nodiscard]] static std::array<EquippedSlotMeta, Core::kEquipSlotCount> GetCurrentGearMeta();
         static void Clear();
     };

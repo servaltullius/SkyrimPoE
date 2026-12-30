@@ -100,6 +100,8 @@ namespace SkyrimPoE::Core
     Gen1CastData BuildGen1CastData(const ComputedSkillStats& stats)
     {
         Gen1CastData data;
+        data.additionalRemnantChancePct = stats.supportDamage.additionalRemnantChancePct;
+        data.remnantPickupRangeIncPct = stats.supportDamage.remnantPickupRangeIncPct;
         if (stats.damageSources.empty()) {
             return data;
         }

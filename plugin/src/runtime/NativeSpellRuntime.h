@@ -2,6 +2,7 @@
 
 #include "core/CommandQueue.h"
 #include "core/DataPack.h"
+#include "core/FieldSpells.h"
 #include "core/NativeBinding.h"
 #include "core/StatEngine.h"
 #include "core/Types.h"
@@ -67,6 +68,23 @@ namespace SkyrimPoE::Runtime
             RE::MagicCaster* caster,
             RE::MagicItem* spell,
             bool dualCast);
+
+        // 원본 SpellCast 안에서 즉시 맞는 주문은 그 호출 동안만 시전 문맥을 참조한다.
+        // 발사된 미사일은 별도 손잡이에 복사한다. 마지막 시전의 주문 폼을 키로 삼지 않는다.
+        struct HandCast
+        {
+            HandCast(RE::MagicCaster* caster, RE::MagicItem* spell, bool dualCast, std::uint64_t generation);
+            ~HandCast();
+            HandCast(const HandCast&) = delete;
+            HandCast& operator=(const HandCast&) = delete;
+            HandCast* previous{};
+            RE::MagicCaster* hand{};
+            RE::MagicItem* item{};
+            Core::NativeFieldCast captured;
+            bool synchronous{}, released{};
+        };
+        [[nodiscard]] static bool EmpowerDirectHit(Core::DamagePacket& base, const BoundNativeSpellEntry& bound,
+            const RE::MagicItem* spell, RE::MagicSystem::CastingSource source, const Core::NativeTempest& missile);
 
         // 주 갱신 틱: Unleash 봉인 누적, 메아리·촉발 지연 재시전, 스냅숏 변경 시 자동 동기화
         static void Tick(double deltaSec, bool gamePaused);

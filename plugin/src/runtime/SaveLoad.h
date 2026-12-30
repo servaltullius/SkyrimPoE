@@ -128,6 +128,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::optional<Core::SkillSlot> SelectedRain(bool bolt, bool sneaking = false,
             const Core::InputReadinessCheck& readiness = {});
         [[nodiscard]] static PersistentState GetStateCopy();
+        [[nodiscard]] static double AppliedMagickaDelta() noexcept;
         [[nodiscard]] static std::optional<Core::SaveGeneration> GetContentGeneration();
         [[nodiscard]] static std::uint32_t WorldGemGeneration() noexcept;
         [[nodiscard]] static LoadDiagnostics GetLastLoadDiagnostics();

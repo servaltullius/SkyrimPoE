@@ -113,6 +113,15 @@ DEV_TEMPLATES.update({
     "sup.ElementalArmament2": ("sup.HeavySwing", BATCH_DECISION),
     "sup.CloseCombat2": ("sup.Fork", BATCH_DECISION),
 })
+BUILD_GEMS_DECISION = "개발판 빌드 젬 64종"
+# Derive the physical template only from the fixed client identity table. A hybrid gem
+# uses a primary-colour model, as in the first development batch. The pack retains colour 4.
+GEM_MODELS = {1: "gem.IronWard", 2: "gem.StormcallerArrow", 3: "gem.ChargeRegulation", 4: "gem.StormcallerArrow"}
+SUPPORT_MODELS = {1: "sup.HeavySwing", 2: "sup.Fork", 3: "sup.MagnifiedArea1"}
+for _id, (_form, _, _, _shape, _, _color) in ids.DEVELOPMENT_GEMS.items():
+    if 0x964 <= int(_form["formId"], 16) <= 0x9A3:
+        _models = SUPPORT_MODELS if _shape == "S11" else GEM_MODELS
+        DEV_TEMPLATES[_id] = (_models[_color], BUILD_GEMS_DECISION)
 DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
 MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
 TOTEM_POWER = {"formId": "0x000951", "editorId": "SPOE_TotemPlacement"}
@@ -442,7 +451,9 @@ def verify_cyclone_poses(package, clips=stamp.ROOT / "prototypes/03-cyclone-clip
 # Models that only the development skills and items show.
 DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif", "banner_plant.nif", "banner_pole.nif",
               "banner_ground.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
-              "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif")
+              "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif",
+              "ravenous_swarm.nif", "skeletal_storm_mage.nif", "pounce_wolf.nif", "pain_offering_spike.nif",
+              "forge_hammer.nif", "earthen_pillar.nif")
 
 
 def install_rain_assets(package):

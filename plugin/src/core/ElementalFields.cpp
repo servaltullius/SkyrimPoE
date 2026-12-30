@@ -9,7 +9,7 @@ namespace SkyrimPoE::Core
     std::optional<ElementalField> ReadElementalField(const DataPack& pack, std::string_view id,
         std::uint8_t level, const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
-        if (!IsElementalField(id) || !level || level > kMaxGemLevel) return {};
+        if ((id != kFrostBombId && !IsFieldCurse(id)) || !level || level > kMaxGemLevel) return {};
         const auto* gem = pack.FindGem(std::string(id), 1, quality);
         const auto* row = gem ? gem->GetCalculationRow(gem->CalculationLevel(level, bonuses)) : nullptr;
         if (!row) return {};
@@ -28,7 +28,9 @@ namespace SkyrimPoE::Core
             out.chillMorePct = row->GetStat("active_skill_chill_as_though_damage_+%_final");
             if (!(out.limit >= 1 && out.limit <= 32 && out.incrementPct > 0 && out.capPct >= out.initialPct)) return {};
         } else {
-            out.initialPct = -row->GetStat("base_skill_buff_all_elements_resistance_%_to_apply") *
+            out.chaosCurse = id == kDespairId;
+            out.initialPct = -row->GetStat(out.chaosCurse ? "base_skill_buff_chaos_damage_resistance_%_to_apply" :
+                "base_skill_buff_all_elements_resistance_%_to_apply") *
                 (1.0 + row->GetStat("curse_effect_+%") / 100.0);
         }
         if (!(out.radius > 0 && out.delay > 0 && out.duration > 0 && out.maximumLevel >= 0 && out.initialPct > 0) ||
@@ -85,31 +87,61 @@ namespace SkyrimPoE::Core
 
     void ElementalDebuffs::Apply(const ElementalField& field, unsigned pulses, MonsterRarity rarity, bool unique) noexcept
     {
-        if (!pulses || !(field.duration > 0)) return;
+        if (!pulses || !(field.duration > 0 && field.initialPct > 0) ||
+            !std::isfinite(field.duration + field.initialPct + field.incrementPct + field.capPct)) return;
         auto& effect = field.bomb ? exposure : curse;
         double raw = field.initialPct;
         if (field.bomb) {
             const double previous = effect.remaining > 0.0 ? effect.raw + field.incrementPct : field.initialPct;
             raw = std::min(field.capPct, std::max(field.initialPct, previous) + field.incrementPct * (pulses - 1));
+        } else {
+            if (field.aura && !aura && curse.remaining > 0.0) return;
+            chaosCurse = field.chaosCurse;
+            curseLevelLimit = field.maximumLevel;
+            aura = field.aura;
         }
         // KeywordPopups.Curse / Exposure. 감폭은 누적이 끝난 값에 단 한 번 적용한다.
-        const double factor = unique ? 0.5 : rarity == MonsterRarity::Rare ? 0.7 : rarity == MonsterRarity::Magic ? 0.85 : 1.0;
+        const double factor = RarityFactor(rarity, unique);
         effect = { raw, raw * factor, field.duration };
+    }
+
+    void ElementalDebuffs::RemoveAura() noexcept
+    {
+        if (!aura) return;
+        curse = {};
+        chaosCurse = aura = false;
+        curseLevelLimit = 0;
     }
 
     void ElementalDebuffs::Advance(double seconds) noexcept
     {
         if (!(seconds > 0) || !std::isfinite(seconds)) return;
         for (auto* effect : { &exposure, &curse }) {
+            // 신성 모독은 범위·장착·예약을 다시 확인하는 시점에만 제거된다.
+            if (effect == &curse && aura) continue;
             effect->remaining -= seconds;
             if (effect->remaining <= 0.0) *effect = {};
         }
+        if (!curse.remaining) {
+            chaosCurse = false;
+            curseLevelLimit = 0;
+        }
     }
 
-    void ElementalDebuffs::AddTo(MonsterHitResistance& resistance) const noexcept
+    std::optional<ElementalField> ElementalDebuffs::SpreadingCurse() const noexcept
+    {
+        if (aura || curse.remaining <= 0) return {};
+        return ElementalField{ .duration = curse.remaining, .maximumLevel = curseLevelLimit,
+            .initialPct = curse.raw, .chaosCurse = chaosCurse };
+    }
+
+    void ElementalDebuffs::AddTo(MonsterHitResistance& resistance, double oilExposure) const noexcept
     {
         if (!resistance.poe2) return;
-        for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning })
-            resistance.resistanceReductionPct[static_cast<std::size_t>(type)] += exposure.reduction + curse.reduction;
+        for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning }) {
+            const auto reduction = std::max(exposure.reduction, oilExposure);
+            resistance.resistanceReductionPct[static_cast<std::size_t>(type)] += reduction + (chaosCurse ? 0.0 : curse.reduction);
+        }
+        if (chaosCurse) resistance.resistanceReductionPct[static_cast<std::size_t>(DamageType::Chaos)] += curse.reduction;
     }
 }

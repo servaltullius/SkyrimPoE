@@ -1,5 +1,8 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
 
 #include "core/BladePillar.h"
 #include "core/StatEngine.h"
@@ -113,6 +116,7 @@ namespace SkyrimPoE::Runtime
                 const auto dealt = DealGrantedAttack(zap ? GrantedHit::BladeZap : GrantedHit::BladeEruption,
                     target.get(), *p.attack, *g_pack, *g_config, p.generation,
                     zap ? p.rules.zapMultiplier : p.rules.eruptionMultiplier, p.bonus);
+                if (dealt > 0 && !zap) RallyRuntime::OnMeleeHit(target.get(), p.bonus, false);
                 if (dealt > 0 && SaveLoad::IsTestSessionOpen()) {
                     std::scoped_lock lock(g_mutex);
                     if (epoch == g_epoch.load() && g_probe.target == target->GetFormID()) {
@@ -182,6 +186,7 @@ namespace SkyrimPoE::Runtime
 
     void BladePillarRuntime::OnLightningBeam(const RE::NiPoint3& from, const RE::NiPoint3& to)
     {
+        SwordSkillRuntime::OnLightningBeam(from, to);
         const auto generation = CombatHooks::CombatGeneration();
         const auto run = MapDeviceRuntime::GetActiveRunId();
         const auto world = Place(RE::PlayerCharacter::GetSingleton());
@@ -209,7 +214,7 @@ namespace SkyrimPoE::Runtime
         const auto gen = CombatHooks::CombatGeneration();
         const auto run = MapDeviceRuntime::GetActiveRunId();
         const auto position = player->GetPosition();
-        const double presence = Core::PassiveRadius(Core::kPresenceRadiusBase,
+        const double presence = DaggerSkillRuntime::Hidden() ? -1.0 : Core::PassiveRadius(Core::kPresenceRadiusBase,
             snapshot->passiveAilments.presenceAreaIncPct, Core::kPoe2ToSkyrimDistanceScale);
         unsigned nearby = 0;
         std::vector<std::pair<Pillar, bool>> pending;

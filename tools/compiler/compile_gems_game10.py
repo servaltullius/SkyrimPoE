@@ -10,6 +10,7 @@ from pathlib import Path
 import preview_gems_poe2 as review
 from client_version import CLIENT_VERSION, TRIAL_BUILD
 import batch_game10
+import popular_game10
 import equipment_skills_game10
 import hail_game10
 import quality_game10
@@ -590,6 +591,10 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
     if added.keys() & additions.keys():
         raise ValueError("Duplicate 1.0 gem additions")
     added.update(additions)
+    popular = popular_game10.build_all(tables, game, extra, hashes)
+    if added.keys() & popular.keys():
+        raise ValueError("Duplicate 1.0 popular gem additions")
+    added.update(popular)
     if added.keys() & gems.keys():
         raise ValueError("New 1.0 gem already exists in the 0.5 gem pack")
     gems.update(added)

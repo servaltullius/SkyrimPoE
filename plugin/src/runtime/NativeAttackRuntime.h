@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/InputAssignment.h"
+#include "core/NativeHitOrder.h"
 #include "core/WeaponPassives.h"
 #include "core/Warcries.h"
 #include "core/StatEngine.h"
@@ -37,6 +38,7 @@ namespace SkyrimPoE::Runtime
     //  - 적중: `HitData`의 강공격 플래그로 일격·내려찍기를, 왼손 플래그로 손을 가른다. 확정분과 다르면 적중 쪽으로 다시 푼다.
     //  - 강공격 비용(결정 322): 시작 때 무기별로 마지막에 잰 엔진 비용으로 판정해 모자라면 그 공격은 원래 공격.
     //    엔진이 실제로 기력을 깎는 순간(공격 상태가 적중으로 넘어감)에 깎인 양 × (비용 배수 − 1)을 더 깎는다.
+    //    효율로 비용이 줄면 같은 무기의 휘두르기 → 적중 전환 때 실제 지불한 차액만 돌려준다.
     //  - 묵직한 휘두르기의 공격 속도 10% 감소는 피해 × 0.9로 환산한다(결정 393).
     //  - 전쟁의 주먹(R3): 주기가 찼으면 다음 강공격이 조상 강화(피해 × 1.3, 여진 반경 +25%). 여진(결정 394): 강공격마다 첫 적중에서
     //    한 번 굴려, 그 적중 피해를 0.3초 뒤 때린 자리 반경 1.4m에 한 번 더 준다.
@@ -46,6 +48,9 @@ namespace SkyrimPoE::Runtime
 
         // 플레이어 그래프에 들어가는 이벤트(어느 스레드든). 원래 함수가 받아들였을 때만 부른다.
         void OnPlayerGraphEvent(std::string_view eventName);
+        // Paid slams share passive counters with native power attacks, once per use.
+        [[nodiscard]] Core::SlamSequence::Result TakeSlamBoost(const Core::StatSnapshot& stats,
+            std::uint64_t generation, bool fissure, double supportInterval = 0.0);
         [[nodiscard]] Core::WarcryEmpowerment MeleeWarcry(const RE::HitData& hit, std::uint64_t generation);
         [[nodiscard]] double MeleeCritInc(const RE::HitData& hit, const Core::StatSnapshot& stats);
 
@@ -64,6 +69,9 @@ namespace SkyrimPoE::Runtime
             Core::SkillAilmentModifiers splashModifiers{};
             Core::WarcryEmpowerment warcry{};
             double physicalDamageMult = 1.0;  // 보조 젬의 물리 피해 증폭. 무기 옵션의 원소 몫에는 붙지 않는다
+            bool nativeAncestralFire{}, ancestralEcho{};
+            std::uint32_t echoSword{};
+            Core::NativeHitOrder hitOrder{};
         };
         void QueueSplash(RE::Actor* primary, const AttackLink& link, const Core::DamagePacket& attackDamage, bool critical,
             bool mace, bool offHand, std::shared_ptr<const Core::StatSnapshot> stats, std::uint64_t generation);
@@ -91,7 +99,7 @@ namespace SkyrimPoE::Runtime
             std::uint32_t elementWeapon, Core::WeaponAilmentElements skillElements,
             std::uint32_t arrowHandle, std::uint64_t bowEpoch, bool axeHit, bool connected, double aftershockDamage,
             double openingExtra = 0.0, double openingLife = 0.0,
-            const Core::DamagePacket* hitTypes = nullptr, const Core::MeleeDistanceDamage& distance = {});  // 여진도 최초 타격과 같은 유형으로 나눠 준다
+            const Core::DamagePacket* hitTypes = nullptr, const Core::MeleeDistanceDamage& distance = {}, const Core::NativeHitOrder& hitOrder = {});  // 여진도 최초 타격과 같은 유형으로 나눠 준다
         void NoteBowEnchantedArrow(std::uint32_t arrow, Core::SkyrimWeaponKind kind, std::uint32_t weapon,
             std::uint32_t enchantment, std::uint64_t epoch, std::optional<double> shotProjectileChance);
         void NoteBowEnchantmentContact(std::uint32_t arrow, std::uint32_t target, std::uint32_t weapon,
@@ -101,7 +109,12 @@ namespace SkyrimPoE::Runtime
             Core::DamageType element, std::uint64_t epoch, const std::function<void(double, double)>& apply);
         // 결정 400: 마법부여 효과가 일어난 순간, 그 효과를 낸 무기(weaponId, 모르면 0)의 방금 적중이 준 생명 피해를 돌려준다.
         // 적중마다 원소별로 한 번만 돌려준다(효과가 여러 개이거나 지속 시간이 있어도 한 번). 세대 0이면 없음.
-        [[nodiscard]] std::optional<double> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
+        struct ElementContact
+        {
+            double damage{};
+            Core::NativeHitOrder order;
+        };
+        [[nodiscard]] std::optional<ElementContact> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
         // 무기 적중이 아닌 플레이어 피해(DLL 직접·원본 주문·지속 피해). 전령 효과가 낸 피해는 전령 효과로 기록된다.
         void NoteSecondaryAttack(RE::FormID targetId, double lifeBefore, double healthDamage);
         void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
@@ -136,6 +149,7 @@ namespace SkyrimPoE::Runtime
             std::uint32_t ancestral = 0;
         };
         [[nodiscard]] TriggerCounts GetTriggerCounts();
+        [[nodiscard]] double AncestralWait(std::uint64_t binding);
 
         // 스킬 칸이 바뀐 직후. 끈 전령이나 구성이 바뀐 전령이 남긴 번개 대기를 버린다. 멈춘 화면에서 껐다 켜도 남지 않는다.
         void SyncHeralds();

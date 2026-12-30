@@ -100,14 +100,15 @@ namespace SkyrimPoE::Core
         }
 
         [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0,
-            bool beginEffect = false)
+            bool beginEffect = false, bool retainFortyPercent = false)
         {
             Refresh(stats);
             if (!gemInstanceId) return false;
             const auto entry = std::ranges::find(entries_, gemInstanceId, &Entry::id);
             if (entry == entries_.end() || entry->current < entry->cost) return false;
             const auto& a = stats.passiveAilments.allies;
-            const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 : entry->cost;
+            const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 :
+                entry->cost * (retainFortyPercent ? 0.60 : 1.0);
             entry->current -= spent;
             if (beginEffect) activeSkills_.insert_or_assign(gemInstanceId, ActiveSkill{ entry->skill, entry->banner });
             if (a.rageAfterGlory > 0.0) rageRemaining_ = 20.0;
@@ -197,7 +198,7 @@ namespace SkyrimPoE::Core
                     entry.skill = skill.gemId;
                 }
                 entry.cost = skill.gloryCost;
-                entry.banner = skill.gemId == kWarBannerGemId;
+                entry.banner = PowerKindOf(skill.gemId) == PowerKind::Banner;
                 entry.capacity = Capacity(stats, entry.cost);
                 entry.current = std::min(entry.current, entry.capacity);
             }

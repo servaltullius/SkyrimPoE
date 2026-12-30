@@ -1,4 +1,5 @@
 #include "core/GemTransaction.h"
+#include "core/HeldSkillSupport.h"
 #include "core/GemForms.h"
 #include "core/NativeBinding.h"
 #include "core/PopularSupports.h"
@@ -102,12 +103,13 @@ namespace SkyrimPoE::Core
             const NativeSpellTypesLookup& nativeMetaChildTypes)
         {
             MetaSocketSupportStatus status;
-            if (metaDef.kind != GemKind::Trigger) {
+            if (metaDef.kind != GemKind::Trigger && !(generation == 1 && GemForms::HoldsSkillGem(metaDef.id))) {
                 return status;
             }
             const auto* hiddenSupport = GemTransaction::FindMetaHiddenSupport(metaDef);
-            const auto extraForMeta = CollectAddedSkillTypes(
+            auto extraForMeta = CollectAddedSkillTypes(
                 metaGem, pack, generation, nullptr, nullptr, skipSocketIndex);
+            AddInnateMarkDuration(metaGem, pack, generation, extraForMeta);
             const auto extraForSpells = CollectAddedSkillTypes(
                 metaGem, pack, generation, nullptr, hiddenSupport, skipSocketIndex);
             const auto* spellExtraTypes = extraForSpells.empty() ? nullptr : &extraForSpells;
@@ -266,7 +268,7 @@ namespace SkyrimPoE::Core
         const SkillEffectDefinition& metaDef,
         const std::unordered_set<std::string>& nativeSpellTypes) noexcept
     {
-        if (metaDef.kind != GemKind::Trigger) {
+        if (metaDef.kind != GemKind::Trigger || GemForms::HoldsSkillGem(metaDef.id)) {
             return false;
         }
         const auto* hiddenSupport = FindMetaHiddenSupport(metaDef);
@@ -295,7 +297,7 @@ namespace SkyrimPoE::Core
             return {};
         }
         const auto* metaDef = pack.FindGem(metaGem.gemId, generation);
-        if (!metaDef || metaDef->kind != GemKind::Trigger) {
+        if (!metaDef || (metaDef->kind != GemKind::Trigger && !(generation == 1 && GemForms::HoldsSkillGem(metaDef->id)))) {
             return {};
         }
         const auto& supInst = metaGem.socketedGems[supportSocketIndex];
@@ -663,6 +665,8 @@ namespace SkyrimPoE::Core
             const auto extraTypes = CollectAddedSkillTypes(rootGem, pack, generation);
             std::unordered_set<std::string> attackTypes;
             if (const auto attack = ParseAttackBindingId(rootGem.gemId)) {
+                if (const auto reason = NativeAttackSupportBlock(rootGem.gemId, subDef->id); !reason.empty())
+                    return { false, std::string(reason) };
                 attackTypes = InferNativeAttackSkillTypes(*attack);
                 if (RequiresAttackHit(subDef->id)) attackTypes.insert("Hit");
                 nativeTargetTypes = &attackTypes;
@@ -695,6 +699,16 @@ namespace SkyrimPoE::Core
         if (!subDef) {
             return { false, "알 수 없는 젬입니다." };
         }
+        if (GemForms::HoldsSkillGem(rootDef->id) && !subDef->isSupport) {
+            if (!pack.CanTriggerSocketSpell(rootDef->id, subDef->id, generation))
+                return { false, rootDef->id == "gem.Pounce" ? "저격수의 징표 또는 동결의 징표만 담을 수 있습니다." :
+                    rootDef->id == "gem.Blasphemy" ? "절망 또는 원소 약화만 담을 수 있습니다." :
+                    "신기루가 쓸 수 있는 활·석궁 공격 젬만 담을 수 있습니다." };
+            const bool taken = std::ranges::any_of(rootGem.socketedGems, [&](const auto& item) {
+                return GemForms::AllowedMetaSkill(rootDef->id, item.gemId);
+            });
+            return taken ? SupportSlotCheck{ false, "담긴 스킬 젬을 먼저 빼세요." } : SupportSlotCheck{ true, {} };
+        }
         if (rootDef->kind == GemKind::Trigger) {
             if (const auto blocked = Gen1MetaChildGemBlockReason(subDef->kind); !blocked.empty()) {
                 return { false, std::string(blocked) };
@@ -705,7 +719,9 @@ namespace SkyrimPoE::Core
         if (HasDuplicateSupportFamily(rootGem.socketedGems, *subDef, pack, generation)) {
             return { false, "같은 계열의 보조 젬이 이미 있습니다." };
         }
-        if (rootDef->kind == GemKind::Trigger) {
+        // Pounce is a power with a held mark. Duration can support the mark even
+        // though the leap itself has no duration. Do not permit native spells here.
+        if (rootDef->kind == GemKind::Trigger || (generation == 1 && GemForms::HoldsSkillGem(rootDef->id))) {
             const auto status = EvaluateMetaSupportForId(
                 rootGem, *rootDef, subDef->id, std::nullopt, pack, generation, nativeMetaChildTypes);
             if (!status.hasTarget) {
@@ -804,13 +820,25 @@ namespace SkyrimPoE::Core
             }
             const auto* subDef = pack.FindGem(std::string(gemId), generation);
 
-            auto taken = inventory.TakeGem(itemKey, gemId, 0, nextInstanceId);
+            const bool child = GemForms::AllowedMetaSkill(rootGem.gemId, gemId);
+            if (child && itemKey.IsValid()) {
+                const auto tracked = inventory.PeekTrackedGem(itemKey);
+                if (!tracked || tracked->gemId != gemId || !tracked->instanceId)
+                    return { false, "가방의 스킬 젬이 바뀌었습니다.", std::nullopt };
+                if (!tracked->socketedGems.empty()) return { false, "담을 스킬 젬의 보조를 먼저 빼세요.", std::nullopt };
+            }
+            auto taken = inventory.TakeGem(itemKey, gemId, child ? DefaultStarterSockets(generation, defaultSockets) : 0, nextInstanceId);
             if (!taken) {
                 return { false, "인벤토리에 해당 젬이 남아 있지 않습니다.", std::nullopt };
             }
-            if (taken->gemId != subDef->id) {
+            if (taken->gemId != subDef->id || (child && (!taken->instanceId || !taken->socketedGems.empty()))) {
                 (void)inventory.ReturnGem(std::move(*taken));
                 return { false, "인벤토리 젬 정보가 요청과 일치하지 않아 취소했습니다.", std::nullopt };
+            }
+            if (child) {
+                // A socketed skill keeps its experience, quality and upgradeable sockets on removal.
+                rootGem.socketedGems.push_back(std::move(*taken));
+                return { true, "스킬 젬을 담았습니다.", std::nullopt };
             }
             taken->level = 1;
             taken->xp = 0;
@@ -1029,7 +1057,7 @@ namespace SkyrimPoE::Core
         case Gen1JewellerResult::Applied:         return "젬의 보조 소켓을 늘렸습니다.";
         case Gen1JewellerResult::AlreadyAtLeast:  return "이미 이 오브가 만드는 소켓 수 이상인 젬입니다.";
         case Gen1JewellerResult::SupportGem:      return "보조 젬에는 쥬얼러 오브를 쓸 수 없습니다.";
-        case Gen1JewellerResult::InsideMeta:      return "메타 젬에 담긴 주문에는 쥬얼러 오브를 쓸 수 없습니다.";
+        case Gen1JewellerResult::InsideMeta:      return "소켓에 담긴 스킬에는 쥬얼러 오브를 쓸 수 없습니다.";
         case Gen1JewellerResult::ItemGranted:     return "아이템이 주는 스킬은 소켓 수가 스킬 레벨로 정해집니다.";
         case Gen1JewellerResult::UnknownGem:      return "쥬얼러 오브를 쓸 수 있는 스킬 젬이 아닙니다.";
         case Gen1JewellerResult::InvalidCurrency: return "쥬얼러 오브가 아닙니다.";

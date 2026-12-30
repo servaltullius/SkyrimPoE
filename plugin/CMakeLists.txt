@@ -121,6 +121,14 @@ add_library(skyrimpoe_core STATIC
     src/core/ElementalFields.cpp
     src/core/PopularSupports.cpp
     src/core/SwordSkills.cpp
+    src/core/SwordActions.cpp
+    src/core/SpiritSkills.cpp
+    src/core/RallySkills.cpp
+    src/core/RetinueSkills.cpp
+    src/core/BowExpansion.cpp
+    src/core/CrushSkills.cpp
+    src/core/DaggerSkills.cpp
+    src/core/FieldSpells.cpp
     src/core/Warcries.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
@@ -226,6 +234,15 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/ElementalFieldRuntime.cpp
         src/runtime/WarcryRuntime.cpp
         src/runtime/SwordSkillRuntime.cpp
+        src/runtime/SwordActionRuntime.cpp
+        src/runtime/SpiritRuntime.cpp
+        src/runtime/RetinueRuntime.cpp
+        src/runtime/RallyRuntime.cpp
+        src/runtime/DaggerSkillRuntime.cpp
+        src/runtime/CrushRuntime.cpp
+        src/runtime/BowExpansionRuntime.cpp
+        src/runtime/BowMirageRuntime.cpp
+        src/runtime/FieldSpellRuntime.cpp
         src/runtime/MeleeReachRuntime.cpp
         src/runtime/SummonLimitRuntime.cpp
         src/runtime/GrantedAttack.cpp
@@ -333,6 +350,18 @@ add_executable(skyrimpoe_tests
     tests/test_elemental_fields.cpp
     tests/test_popular_supports.cpp
     tests/test_sword_skills.cpp
+    tests/test_field_spells.cpp
+    tests/test_spirit_skills.cpp
+    tests/test_popular_showcase.cpp
+    tests/test_retinue_skills.cpp
+    tests/test_gem_help30.cpp
+    tests/test_extra_banners.cpp
+    tests/test_mana_overflow.cpp
+    tests/test_sword_actions.cpp
+    tests/test_crush_skills.cpp
+    tests/test_dagger_skills.cpp
+    tests/test_bow_expansion.cpp
+    tests/test_rally_skills.cpp
     tests/test_warcries.cpp
     tests/test_fragment_shot.cpp
     tests/test_spirit_breakdown.cpp

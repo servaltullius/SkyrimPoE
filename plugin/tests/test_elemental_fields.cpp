@@ -91,8 +91,11 @@ POE_TEST("Exposure increments before rarity, curses refresh separately, other re
     POE_CHECK(state.exposure.reduction == 30);
 }
 
+void CheckDevFieldSpells(const SkyrimPoE::Core::DataPack& pack);
+
 void CheckDevElementalFields(const SkyrimPoE::Core::DataPack& pack)
 {
+    CheckDevFieldSpells(pack);
     POE_CHECK(!ReadElementalField(pack, kFrostBombId, 0));
     POE_CHECK(!ReadElementalField(pack, "gem.IceNova", 1));
     const auto frost = ReadElementalField(pack, kFrostBombId, 1);

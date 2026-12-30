@@ -3,6 +3,8 @@
 
 #include "core/SkillSystem.h"
 #include "runtime/FieldScene.h"
+#include "runtime/FieldSpellRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
 #include "runtime/InfusionRuntime.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/MonsterRuntime.h"
@@ -123,26 +125,88 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
         }
     }
 
-    void Initialize(Core::StatEngine* engine, const Core::DataPack* pack, const Core::Config*)
+    void ApplyCurse(const FieldScene& scene, RE::Actor* actor, const Core::ElementalField& curse)
+    {
+        if (!actor || curse.bomb || !scene.Eligible(actor)) return;
+        const auto epoch = g_epoch.load();
+        const auto id = actor->GetFormID();
+        const auto map = MapDeviceRuntime::GetMapKillContext(id, 0);
+        if (!curse.CanAffect(map.rewardMonsterLevel ? map.rewardMonsterLevel : actor->GetLevel())) return;
+        const auto handle = actor->GetHandle();
+        if (!handle) return;
+        const auto profile = MonsterRuntime::GetProfileCopy(id);
+        const bool unique = SkillExecution::IsBossOrDragon(actor);
+        std::scoped_lock lock(g_lock);
+        if (epoch != g_epoch.load() || scene.generation != CombatHooks::CombatGeneration()) return;
+        if (g_state.scene != scene) {
+            g_state = {};
+            g_state.scene = scene;
+        }
+        auto& current = g_state.affected[id];
+        if (current.actor != handle) current = { handle, {} };
+        current.debuffs.Apply(curse, 1, profile ? profile->rarity : Core::MonsterRarity::Normal, unique);
+    }
+
+    void RefreshCurseAura(const FieldScene& scene, const RE::NiPoint3& at, const Core::ElementalField* curse)
+    {
+        const auto epoch = g_epoch.load();
+        struct Target { RE::FormID id; RE::ActorHandle actor; Core::MonsterRarity rarity; bool unique; };
+        std::vector<Target> targets;
+        if (curse && curse->aura && !curse->bomb) {
+            for (const auto& actor : scene.Collect(at, curse->radius)) {
+                const auto id = actor->GetFormID();
+                const auto map = MapDeviceRuntime::GetMapKillContext(id, 0);
+                if (!curse->CanAffect(map.rewardMonsterLevel ? map.rewardMonsterLevel : actor->GetLevel())) continue;
+                const auto handle = actor->GetHandle();
+                if (!handle) continue;
+                const auto profile = MonsterRuntime::GetProfileCopy(id);
+                targets.push_back({ id, handle, profile ? profile->rarity : Core::MonsterRarity::Normal,
+                    SkillExecution::IsBossOrDragon(actor.get()) });
+            }
+        }
+        if (scene != FieldScene::Current()) return;
+        std::scoped_lock lock(g_lock);
+        if (epoch != g_epoch.load() || scene.generation != CombatHooks::CombatGeneration()) return;
+        if (g_state.scene != scene) {
+            if (targets.empty()) return;
+            g_state = {};
+            g_state.scene = scene;
+        }
+        // 같은 잠금 안에서 나간 적만 해제한다. 수동 저주와 노출은 유지한다.
+        for (auto& [id, entry] : g_state.affected) entry.debuffs.RemoveAura();
+        for (const auto& target : targets) {
+            auto& current = g_state.affected[target.id];
+            if (current.actor != target.actor) current = { target.actor, {} };
+            current.debuffs.Apply(*curse, 1, target.rarity, target.unique);
+        }
+        std::erase_if(g_state.affected, [](const auto& entry) { return entry.second.debuffs.Empty(); });
+    }
+
+    void Initialize(Core::StatEngine* engine, const Core::DataPack* pack, const Core::Config* config)
     {
         g_engine = engine;
         g_pack = pack;
+        FieldSpellRuntime::Initialize(engine, pack, config);
         Reset();
     }
 
     void Reset()
     {
+        FieldSpellRuntime::Reset();
         std::scoped_lock lock(g_lock);
         ++g_epoch;
         g_state = {};
     }
 
-    bool CanHandCast(const Core::StatSnapshot& stats, std::uint8_t slotIndex, const Core::SkillSlot& saved)
+    bool CanHandCast(const Core::StatSnapshot& stats, std::uint8_t slotIndex, const Core::SkillSlot& saved,
+        const RE::NiPoint3& origin, const RE::NiPoint3& dir)
     {
         const auto epoch = g_epoch.load();
         if (!saved.occupied || slotIndex >= stats.slotStats.size() || !g_pack || !g_engine ||
             g_engine->GetSnapshot().get() != &stats) return false;
         const auto& slot = stats.slotStats[slotIndex];
+        if (Core::IsPlacedSpell(Core::FieldKindOf(saved.gem.gemId)))
+            return FieldSpellRuntime::Ready(stats, slot, saved.gem, origin, dir);
         const auto field = Core::PrepareElementalField(*g_pack, stats, slot, saved.gem, Core::BuildGen1CastData(slot));
         if (!field) return false;
         const auto scene = FieldScene::Current();
@@ -150,11 +214,14 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
         return PlanLocked(*field, scene, epoch) != Core::FieldPlacement::Reject;
     }
 
-    bool Cast(const Core::TriggeredSpellCast& live, const RE::NiPoint3& center, Detonate detonate)
+    bool Cast(const Core::TriggeredSpellCast& live, const RE::NiPoint3& center, Detonate detonate,
+        const RE::NiPoint3& origin, const RE::NiPoint3& dir)
     {
         const auto epoch = g_epoch.load();
         const auto scene = FieldScene::Current();
         if (!scene || !Core::IsElementalField(live.gemId) || !std::isfinite(center.x + center.y + center.z)) return false;
+        if (Core::IsPlacedSpell(Core::FieldKindOf(live.gemId)))
+            return FieldSpellRuntime::Cast(live, center, detonate, origin, dir);
         const auto field = Read(live);
         if (!field || (field->bomb && !detonate)) return false;
         Pending pending{ *field, {}, center, {}, detonate };
@@ -204,20 +271,26 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
         const auto epoch = g_epoch.load();
         {
             std::scoped_lock lock(g_lock);
-            if (g_state.pending.empty() && g_state.affected.empty()) return;
+            // 직전 구간만 경과시킨다. 전염 대기열은 사망 때의 잔여 시간을 따로 정산한다.
+            for (auto& [id, entry] : g_state.affected) entry.debuffs.Advance(dt);
+            std::erase_if(g_state.affected, [](const auto& entry) { return entry.second.debuffs.Empty(); });
+        }
+        FieldSpellRuntime::Tick(dt);
+        {
+            std::scoped_lock lock(g_lock);
+            if (epoch != g_epoch.load() || (g_state.pending.empty() && g_state.affected.empty())) return;
         }
         const auto scene = FieldScene::Current();
+        const auto stats = g_engine ? g_engine->GetSnapshot() : nullptr;
         struct Work { Pending pending; Core::FieldTimer::Step step; };
         std::vector<Work> work;
         {
             std::scoped_lock lock(g_lock);
             if (epoch != g_epoch.load()) return;
-            if (!scene || *scene != g_state.scene) {
+            if (!stats || stats->gemGeneration != 1 || !scene || *scene != g_state.scene) {
                 g_state = {};
                 return;
             }
-            for (auto& [id, entry] : g_state.affected) entry.debuffs.Advance(dt);
-            std::erase_if(g_state.affected, [](const auto& entry) { return entry.second.debuffs.Empty(); });
             work.reserve(g_state.pending.size());
             for (auto& p : g_state.pending) {
                 const auto step = p.timer.Advance(p.field, dt);
@@ -240,11 +313,12 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
                 Pulse(*scene, p, step.pulses, epoch, step.overflow);
                 ModelEffects::Play(ModelEffects::kSnapCold, p.at, static_cast<float>(p.field.radius) / ModelEffects::kModelRadius, 0.25f);
             }
-            if (step.finish && epoch == g_epoch.load() && p.explode(*p.cast, p.at, *scene)) {
+            if (step.finish && epoch == g_epoch.load() && p.explode(*p.cast, p.at, *scene, nullptr)) {
                 SoundEffects::Play(Core::SoundCue::NovaCold, p.at);
                 // infusions_have_infinite_pickup_range. 가득 찬 동안에는 폭발 지점에 남는다.
                 if (epoch == g_epoch.load() && scene == FieldScene::Current())
-                    InfusionRuntime::LeaveRemnants(Core::InfusionKind::Cold, 1, p.at, scene->generation, true);
+                    InfusionRuntime::LeaveRemnants(Core::InfusionKind::Cold, 1, p.at, scene->generation, true,
+                        p.cast->gen1.additionalRemnantChancePct, p.cast->gen1.remnantPickupRangeIncPct);
             }
         }
     }
@@ -252,23 +326,35 @@ namespace SkyrimPoE::Runtime::ElementalFieldRuntime
     void ApplyResistance(RE::FormID actorId, Core::MonsterHitResistance& resistance, std::uint64_t generation, RE::Actor* actor)
     {
         if (!resistance.poe2) return;
+        FieldSpellRuntime::Defence(actorId, resistance, generation, actor);
+        const auto oil = BowExpansionRuntime::OilExposure(actorId);
         Affected effect;
         {
             std::scoped_lock lock(g_lock);
-            if (generation != g_state.scene.generation) return;
             const auto it = g_state.affected.find(actorId);
-            if (it == g_state.affected.end()) return;
-            effect = it->second;
+            if (generation == g_state.scene.generation && it != g_state.affected.end()) effect = it->second;
         }
-        if ((!actor || actor->GetHandle() == effect.actor) && generation == CombatHooks::CombatGeneration())
-            effect.debuffs.AddTo(resistance);
+        if (generation != CombatHooks::CombatGeneration()) return;
+        if (actor && effect.actor && actor->GetHandle() != effect.actor) effect = {};
+        effect.debuffs.AddTo(resistance, oil);
     }
 
     void OnDeath(RE::Actor* actor, std::uint64_t generation)
     {
         if (!actor) return;
         const auto id = actor->GetFormID();
-        std::scoped_lock lock(g_lock);
-        if (generation == g_state.scene.generation) g_state.affected.erase(id);
+        const auto handle = actor->GetHandle();
+        std::optional<Core::ElementalField> curse;
+        {
+            std::scoped_lock lock(g_lock);
+            if (generation == g_state.scene.generation) {
+                const auto it = g_state.affected.find(id);
+                if (it != g_state.affected.end() && it->second.actor == handle) {
+                    curse = it->second.debuffs.SpreadingCurse();
+                    g_state.affected.erase(it);
+                }
+            }
+        }
+        FieldSpellRuntime::Died(actor, generation, curse);
     }
 }

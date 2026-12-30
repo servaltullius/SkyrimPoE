@@ -2629,6 +2629,18 @@ void CheckDevElementalFields(const DataPack& pack);
 void CheckDevPopularSupports(const DataPack& pack);
 void CheckDevSwordSkills(const DataPack& pack);
 void CheckDevWarcries(const DataPack& pack);
+void CheckDevSpiritSkills(const DataPack& pack);
+void CheckDevPopularShowcase(const DataPack& pack);
+void CheckDevRetinueSkills(const DataPack& pack);
+void CheckDevGemHelp30(const DataPack& pack);
+void CheckDevNativeMelee(const DataPack& pack);
+void CheckDevExtraBanners(const DataPack& pack);
+void CheckDevManaOverflow(const DataPack& pack);
+void CheckDevSwordActions(const DataPack& pack);
+void CheckDevCrushSkills(const DataPack& pack);
+void CheckDevDaggerSkills(const DataPack& pack);
+void CheckDevBowExpansion(const DataPack& pack);
+void CheckDevRallySkills(const DataPack& pack);
 
 // Test process only. No package, game installation or persistence hooks are involved.
 int CheckClientTrial(const std::filesystem::path& source)
@@ -2667,6 +2679,18 @@ int CheckClientTrial(const std::filesystem::path& source)
     CheckDevPopularSupports(core);
     CheckDevSwordSkills(core);
     CheckDevWarcries(core);
+    CheckDevSpiritSkills(core);
+    CheckDevPopularShowcase(core);
+    CheckDevRetinueSkills(core);
+    CheckDevGemHelp30(core);
+    CheckDevNativeMelee(core);
+    CheckDevExtraBanners(core);
+    CheckDevManaOverflow(core);
+    CheckDevSwordActions(core);
+    CheckDevCrushSkills(core);
+    CheckDevDaggerSkills(core);
+    CheckDevBowExpansion(core);
+    CheckDevRallySkills(core);
     CheckDevArmour(items);
     CheckTrialSkills(core, root.at("core").at("meta").at("gemSource").at("cyclone"));
     POE_CHECK(core.ExpectedDefense(80).bestArmour == 1411);
@@ -2790,6 +2814,18 @@ int CheckDevPackage(const std::filesystem::path& root)
     CheckDevPopularSupports(core);
     CheckDevSwordSkills(core);
     CheckDevWarcries(core);
+    CheckDevSpiritSkills(core);
+    CheckDevPopularShowcase(core);
+    CheckDevRetinueSkills(core);
+    CheckDevGemHelp30(core);
+    CheckDevNativeMelee(core);
+    CheckDevExtraBanners(core);
+    CheckDevManaOverflow(core);
+    CheckDevSwordActions(core);
+    CheckDevCrushSkills(core);
+    CheckDevDaggerSkills(core);
+    CheckDevBowExpansion(core);
+    CheckDevRallySkills(core);
     CheckDevArmour(gen1);
     CheckTrialSkills(core, meta[0].at("gemSource").at("cyclone"));
     std::cout << "Verified development build " << check.identity->buildId << "\n";

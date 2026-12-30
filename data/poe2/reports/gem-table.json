@@ -14613,7 +14613,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_deadly_heralds_damage_+%_final"
+              }
+            ]
           }
         }
       ],

@@ -46,7 +46,7 @@ namespace SkyrimPoE::Core
     struct ArmourBreakState
     {
         void ApplyFullyBroken(double nowSeconds, bool targetIsPlayer) noexcept;
-        [[nodiscard]] bool Sunder(double nowSeconds) noexcept;
+        [[nodiscard]] bool Sunder(double nowSeconds, double durationMult = 1.0) noexcept;
         [[nodiscard]] bool Accumulate(double nowSeconds, double armour, double amount,
             const PassiveStatTotals& stats) noexcept;
         [[nodiscard]] bool Active(double nowSeconds) const noexcept { return expiresAt_ > nowSeconds; }
@@ -67,10 +67,12 @@ namespace SkyrimPoE::Core
     {
     public:
         void ApplyFullyBroken(std::uint32_t actorHandle, std::uint64_t generation);
-        bool TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct);
+        bool TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct,
+            double durationMult = 1.0);
         [[nodiscard]] bool Accumulate(std::uint32_t actor, std::uint64_t generation, double armour,
             double amount, const PassiveStatTotals& stats);
         [[nodiscard]] bool IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const;
+        [[nodiscard]] bool ConsumeFullyBroken(std::uint32_t actor, std::uint64_t generation);
         [[nodiscard]] DamageTypeValues HitDamageTakenPercent(std::uint32_t actor, std::uint64_t generation) const;
         void Remove(std::uint32_t actor);
         void Clear(std::uint64_t generation);

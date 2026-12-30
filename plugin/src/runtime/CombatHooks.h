@@ -94,6 +94,11 @@ namespace SkyrimPoE::Runtime
         static void TickPlayerPools(double deltaSec, bool gamePaused);
         // 플레이어가 지금 쓸 수 있는 매지카. 쓰기로 예약했지만 아직 빼지 않은 몫(결정 119)을 뺀 값이다. 비용을 확인하는 곳은 이것을 쓴다.
         [[nodiscard]] static double SpendableMagicka(const RE::ActorValueOwner& values);
+        // 비용이 승인된 DLL 결제만 여기서 한 번 뺀다. 원본 주문의 기본 비용은 엔진이 처리한다.
+        static void SpendMagicka(RE::ActorValueOwner& values, double amount);
+        static void GainRemnantMana(const Core::StatSnapshot& stats, double amountPoe, std::uint64_t generation);
+        static void ClearRemnantMana() noexcept;
+        [[nodiscard]] static double RemnantMana() noexcept;
         // 다음 갱신에서 뺄 매지카를 예약한다. 피해를 대신 받는 몫과 원본 주문의 추가 비용이 같은 매지카를 두 번 쓰지 않게 한다.
         static void ReserveMagicka(double amount) noexcept;
         [[nodiscard]] static bool HasReservedMagicka() noexcept;

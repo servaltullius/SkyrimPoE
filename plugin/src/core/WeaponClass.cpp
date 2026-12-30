@@ -82,6 +82,9 @@ namespace SkyrimPoE::Core
     bool MeetsWeaponRequirement(const std::unordered_set<std::string>& gemWeaponTypes,
         const std::unordered_set<std::string>& poeTypes)
     {
+        // Preserve Skyrim's unarmed classification. Only skills explicitly listing the
+        // 1.0 client spelling may treat it as an alternative to the older "None".
+        if (gemWeaponTypes.contains("Unarmed") && poeTypes.contains("None")) return true;
         return gemWeaponTypes.empty() || std::ranges::any_of(gemWeaponTypes,
             [&](const auto& type) { return poeTypes.contains(type); });
     }

@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/PopularSupports.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
@@ -450,6 +451,9 @@ namespace SkyrimPoE::Runtime
         }
 
         const double confirmedLoss = std::max(hitRes.absorbedByEs, actualHpLoss);
+        // Totems and detached companions share this route. Neither can award a player-hit proc.
+        if (origin == Origin::Totem && confirmedLoss > 0.0 && !isDamageOverTime)
+            DaggerSkillRuntime::OnIndirectHit(generation);
         const double hitLoss = hitRes.HitLoss(actualHpLoss, engineDiffMult);
         // 사망 통지가 DoDamage 안에서 먼저 오더라도 그 공격이 실제로 줄인 생명력만 공유한다.
         if (origin != Origin::Totem && hitRes.ChaosDealt() > 0 && WarcryRuntime::IsLinkActive(generation)) {

@@ -1,7 +1,9 @@
 #include "PCH.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/MonsterRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/PassiveRuntime.h"
@@ -9,6 +11,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/ElementalFieldRuntime.h"
+#include "runtime/FieldSpellRuntime.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "core/ContentFeatures.h"
 #include "core/DamageConversion.h"
@@ -494,9 +497,10 @@ namespace SkyrimPoE::Runtime
             // This entry point is for damage owned by the player. Refresh live effects
             // even for projectiles with a launch snapshot and ailments created before allocation.
             const auto& active = current ? current->passiveAilments : snap->passiveAilments;
-            resistance.fromTotem = TotemRuntime::IsDealingDamage();
+            resistance.fromTotem = TotemRuntime::IsDealingDamage() || RetinueRuntime::IsDealingDamage();
             if (active.guardNodes.markedTakenPct && SkillBuffRuntime::IsMarked(actorId))
                 resistance.markedTakenIncPct = active.guardNodes.markedTakenPct;
+            resistance.markedTakenIncPct += RetinueRuntime::MarkedTakenPct(actorId);
             if (!resistance.fromTotem) {
                 resistance.witheringDisintegration = active.HasWitheringDisintegration();
                 resistance.crusadeDamage = active.crusadeDamage;
@@ -522,8 +526,10 @@ namespace SkyrimPoE::Runtime
         if (extractsImpale && resistance.poe2 && !resistance.fromTotem && adjustedDmg > 0.0 && isAttack && !isDamageOverTime && targetActor &&
             impales.Active() && !targetActor->IsDead() && !targetActor->IsDeleted() && !MapDeviceRuntime::IsUninstallCleanupActive() &&
             !SkillExecution::IsAllyOfPlayer(RE::PlayerCharacter::GetSingleton(), targetActor)) {
-            const double impale = impales.Extract(actorId, generation.value_or(CombatHooks::CombatGeneration()));
-            if (impale > 0.0) {
+            const auto epoch = generation.value_or(CombatHooks::CombatGeneration());
+            const auto impale = DaggerSkillRuntime::SkipsExtraction(hitTypes) ? Core::Impale{} :
+                impales.ExtractTyped(actorId, epoch);
+            if (impale.damage > 0.0) {
                 impaleHit.emplace();
                 const double typed = hitTypes ? hitTypes->TotalAverage() : 0.0;
                 if (typed > 0.0) {
@@ -536,9 +542,12 @@ namespace SkyrimPoE::Runtime
                     const auto type = dominantType < Core::DamageType::Count ? dominantType : Core::DamageType::Physical;
                     impaleHit->byType[static_cast<std::size_t>(type)] = { adjustedDmg, adjustedDmg };
                 }
-                const double extra = impale * shockMultiplier;
-                impaleHit->byType[0].min += extra;
-                impaleHit->byType[0].max += extra;
+                const double extra = impale.damage * shockMultiplier;
+                const auto type = impale.spectral ? Core::DamageType::Chaos : Core::DamageType::Physical;
+                auto& part = impaleHit->byType[static_cast<std::size_t>(type)];
+                part.min += extra;
+                part.max += extra;
+                DaggerSkillRuntime::OnExtraction(targetActor, impale.damage, impale.spectral, epoch);
                 adjustedDmg += extra;
                 hitTypes = &*impaleHit;
             }
@@ -659,6 +668,9 @@ namespace SkyrimPoE::Runtime
             res.ClampHealthDamage(MapDeviceRuntime::FilterArena4BossIncomingDamage(
                 targetActor, res.EngineDamage(), engineDiffMult, generation));
         }
+        if (resistance.poe2 && targetActor && res.hadAnyImpact)
+            FieldSpellRuntime::ObservedHit(targetActor, res.remainingHealthDamage + res.absorbedByEs,
+                generation.value_or(CombatHooks::CombatGeneration()));
         return res;
     }
 
@@ -685,7 +697,8 @@ namespace SkyrimPoE::Runtime
         }
         const auto debuffs = AilmentRuntime::Debuffs(actorId);
         const double reducedDamage = debuffs.IntimidatePct() +
-            (debuffs.witherSeconds > 0 ? debuffs.witheredDamageReductionPct : 0.0);
+            std::max(debuffs.witherSeconds > 0 ? debuffs.witheredDamageReductionPct : 0.0,
+                FieldSpellRuntime::WitherDamageReduction(actorId));
         out.damageMultiplier *= std::max(0.0, 1.0 - reducedDamage / 100.0);
         // 결정 170: 희귀도와 무관하게 공격자 소속 회차의 피해 배율과 지도 어픽스를 적용한다.
         Core::MapModSummary mods{};

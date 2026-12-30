@@ -107,8 +107,15 @@ namespace SkyrimPoE::Core
             }
         } else if (const auto* def = pack.FindGem(slot.gem.gemId, pack.Generation());
                    def && !MeetsWeaponRequirement(def->weaponTypes, PoeWeaponTypes(weapon.kind, weapon.isWarhammer))) {
-            out.disabledReason = InputDisabledReason::WeaponMismatch;
-            return out;
+            // Skyrim has no talisman. Restrict this input exception to Pounce, without
+            // changing other skills that may allow a talisman among their weapon types.
+            const bool pounce = slot.gem.gemId == "gem.Pounce" && pack.Generation() == 1 &&
+                def->weaponTypes.size() == 1 && def->weaponTypes.contains("Talisman") &&
+                (weapon.kind == SkyrimWeaponKind::HandToHand || IsMeleeWeapon(weapon.kind));
+            if (!pounce) {
+                out.disabledReason = InputDisabledReason::WeaponMismatch;
+                return out;
+            }
         }
         if (readiness) {
             switch (readiness(slot)) {

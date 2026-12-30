@@ -182,6 +182,18 @@ POE_TEST("Weapon passives: second and third slam count uses, not targets; reset 
     (void)sequence.Use(p.weaponNodes, 1, true);
     const auto clean = sequence.Use(p.weaponNodes, 2, true);
     POE_CHECK(!clean.ancestral && !clean.aftershocks);
+    // Two fissures advance the boost but never the three non-fissure uses.
+    POE_CHECK(sequence.Use(p.weaponNodes, 2, true, true).ancestral);
+    POE_CHECK(!sequence.Use(p.weaponNodes, 2, true, true).aftershocks);
+    const auto second = sequence.Use(p.weaponNodes, 2, true);
+    POE_CHECK(second.ancestral && !second.aftershocks);
+    POE_CHECK(sequence.Use(p.weaponNodes, 2, true).aftershocks);
+    std::optional<double> shared;
+    POE_CHECK(!SlamSequence::TryBoost(shared, 0.0, 0.0));
+    POE_CHECK(SlamSequence::TryBoost(shared, 0.0, 6.0));
+    POE_CHECK(!SlamSequence::TryBoost(shared, 5.999, 6.0));
+    POE_CHECK(!SlamSequence::TryBoost(shared, 6.0, 0.0));
+    POE_CHECK(SlamSequence::TryBoost(shared, 6.0, 6.0));
 }
 
 POE_TEST("Weapon passives: melee, projectile, charge and non-instant spell histories stay distinct")

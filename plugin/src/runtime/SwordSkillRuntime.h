@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/NativeHitOrder.h"
+
 #include <cstdint>
+#include <memory>
 #include <string>
 
 namespace RE { class Actor; class HitData; class NiPoint3; }
@@ -12,6 +15,10 @@ namespace SkyrimPoE::Core
     struct Config;
     struct StatSnapshot;
     struct SkillAilmentModifiers;
+    struct SkillBuffs;
+    struct TargetAilmentHitDamage;
+    struct TargetCriticalBonus;
+    struct DamagePacket;
     struct WarcryEmpowerment;
     struct WeaponClassification;
 }
@@ -33,7 +40,16 @@ namespace SkyrimPoE::Runtime
         void OnAttackStart(bool power, bool leftHand, bool enginePair, std::uint64_t generation,
             Core::WeaponClassification weapon, std::uint32_t weaponForm);
         void OnBlock(RE::Actor* attacker, const RE::HitData& hit, std::uint64_t generation);
-        void OnKill(std::uint32_t actorId, std::uint64_t generation) noexcept;
+        void OnKill(std::uint32_t actorId, std::uint64_t generation, RE::Actor* actor = nullptr);
+        void OnLightningBeam(const RE::NiPoint3& from, const RE::NiPoint3& to);
+        void OnShock(RE::Actor* target, const Core::StatSnapshot& stats, std::uint64_t generation);
+        void ApplyAttackBuffs(Core::SkillBuffs& buffs);
+        double BleedMultiplier(const Core::StatSnapshot& stats);
+        void OnWeaponContact(RE::Actor* target, const RE::HitData& hit, const Core::StatSnapshot& stats,
+            std::uint64_t generation, double attackDamage, double physicalBeforeMitigation,
+            const Core::DamagePacket* types, bool critical, const NativeAttackRuntime::AttackLink& link,
+            const Core::SkillAilmentModifiers& modifiers, const std::shared_ptr<const Core::StatSnapshot>& snapshot,
+            const Core::TargetAilmentHitDamage* conditions, const Core::TargetCriticalBonus& criticalBonus);
         void OnHit(const PassiveRuntime::HitReport& hit);
         [[nodiscard]] bool BlocksFrenzy(std::uint64_t generation) noexcept;
         [[nodiscard]] bool AttachDisk(double radiusPoe, std::uint64_t generation);

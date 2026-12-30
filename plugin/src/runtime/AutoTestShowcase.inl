@@ -480,12 +480,12 @@
         }
 
         // 손에 든 대리 주문을 실제로 한 번 시전한다. 준비가 끝날 때까지 갱신마다 부른다.
-        void PumpShowcaseCast(RE::PlayerCharacter* player, std::string_view gemId)
+        void PumpShowcaseCast(RE::PlayerCharacter* player, std::string_view gemId, std::uint8_t slot = 0, bool keepAim = false)
         {
             auto& show = g_showcase;
             if (show.cast) return;
             std::string failure;
-            if (!PumpHandProxy(*player, 0, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) {
+            if (!PumpHandProxy(*player, slot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) {
                 if (!failure.empty()) {
                     show.cast = true;
                     ShowcaseFailed(std::format("{} 준비: {}", gemId, failure));
@@ -493,9 +493,9 @@
                 return;
             }
             show.cast = true;
-            AimPlayerAtPoint(player, ShowcaseSpot(player, kShowcaseAhead, 0.0f, 70.0f));
+            if (!keepAim) AimPlayerAtPoint(player, ShowcaseSpot(player, kShowcaseAhead, 0.0f, 70.0f));
             auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
-            auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[0]);
+            auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[slot]);
             float strength = 0.0f;
             auto reason = RE::MagicSystem::CannotCastReason::kOK;
             if (!caster || !proxy || !caster->CheckCast(proxy, false, &strength, &reason, false)) {

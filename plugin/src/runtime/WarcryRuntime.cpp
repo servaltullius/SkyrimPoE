@@ -1,11 +1,15 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/WarcryRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
 
 #include "core/DamageConversion.h"
 #include "core/GrantedSkills.h"
 #include "core/PowerSkills.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/FieldScene.h"
+#include "runtime/FieldSpellRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/MonsterRuntime.h"
@@ -94,6 +98,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
             const auto& stats = *mark.stats;
             const auto& slot = stats.slotStats[mark.slot];
             const double radius = skill.explosionRadius;
+            BowExpansionRuntime::IgniteArea(burst.at, static_cast<float>(radius), scene.generation);
             SkillExecution::SpawnAreaVfx(burst.at, FormIds::kVfxFireBurst, static_cast<float>(radius));
             SoundEffects::Play(Core::SoundCue::CastFire, burst.at);
             static thread_local std::mt19937_64 rng{ std::random_device{}() };
@@ -119,6 +124,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
                 if (!SkillExecution::DealDirectSkillDamage(target, raw, type, false, false, false,
                         Core::PhysicalDamageFraction(damage.hit), &damage.hit, &slot.penetrationPct, &stats,
                         false, &dealt, SkillExecution::Origin::SecondaryAttack) || epoch != g_epoch.load()) continue;
+                FieldSpellRuntime::FromCorpse(mark.actor, target, scene.generation);
                 PassiveRuntime::RecordHit({ target, attack.critical, true, &stats, scene.generation, damage.openingLife });
                 Core::SkillAilmentModifiers modifiers;
                 modifiers.damageDealtPoe = dealt * poe / raw;
@@ -247,6 +253,7 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
                 if (g_state.linked.size() >= 2) g_linkGeneration.store(scene->generation);
             }
         }
+        CrushRuntime::OnWarcry(skill->radius);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
         ModelEffects::Play(skill->infernal ? ModelEffects::kBannerPlant : ModelEffects::kOfferingAura, at,
             static_cast<float>(skill->radius) / ModelEffects::kModelRadius, 0.8f);
@@ -259,10 +266,12 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
         Core::WarcryEmpowerment result;
         {
             std::scoped_lock lock(g_lock);
-            if (generation != g_state.scene.generation || generation != CombatHooks::CombatGeneration()) return {};
-            result = { g_state.infernal.Take(melee), g_state.whispers.Take(true) };
+            if (generation != CombatHooks::CombatGeneration()) return {};
+            if (generation == g_state.scene.generation)
+                result = { g_state.infernal.Take(melee), g_state.whispers.Take(true) };
         }
-        if (!(result.firePct || result.chaosPct)) return {};
+        result.rallyAction = RallyRuntime::TakeAttack(melee, generation);
+        if (!(result.firePct || result.chaosPct || result.rallyAction)) return {};
         const auto stats = g_engine ? g_engine->GetSnapshot() : nullptr;
         if (!stats || stats->gemGeneration != 1 || generation != CombatHooks::CombatGeneration()) return {};
         if (stats->dealNoElemental) result.firePct = 0;

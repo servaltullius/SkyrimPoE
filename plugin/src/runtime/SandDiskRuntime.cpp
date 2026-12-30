@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/SpiritRuntime.h"
 #include "runtime/SandDiskRuntime.h"
 
 #include "runtime/GrantedAttack.h"

@@ -44,6 +44,12 @@ Outputs under data/vfx/:
   - mark_burst.nif     : a critical hit spending that mark
   - offering_raise.nif : the bones of Soul Offering breaking out of the ground
   - offering_spike.nif : the bones standing through the minion (looping)
+  - ravenous_swarm.nif : three banks of flying insects, origin at mid-height (looping)
+  - skeletal_storm_mage.nif : storm caster, feet at the origin (looping)
+  - pounce_wolf.nif    : crouching companion, facing +Y (looping)
+  - pain_offering_spike.nif : inward hooks and a pulsing core (looping)
+  - forge_hammer.nif   : hot steel hammer, impact face at ground level (looping)
+  - earthen_pillar.nif : broken strata left by Earthshatter (looping)
   - offering_break.nif : the bones giving way
   - offering_aura.nif  : the buff on the caster (looping)
   - tailwind.nif       : gaining a stack of Tailwind
@@ -5205,6 +5211,386 @@ def build_cyclone_wind(ending: bool = False) -> bytes:
     return model.build()
 
 
+# The retinue stands on z=0, facing +Y. Their outlines, armour and light sources
+# are separate from the host's combat effects. No external creature meshes.
+class Carved:
+    """A batch of shaded, closed lofts. Keep connected pieces on one draw call."""
+
+    def __init__(self) -> None:
+        self.vertices = []
+        self.triangles = []
+
+    def mesh(self) -> Mesh:
+        return self.vertices, self.triangles
+
+    def tube(self, color, *rows, sides=7, phase=0.0, alpha=255):
+        """Each row gives x,y,z, radius and optional second radius. Transport the
+        section along the curve so sharp turns do not flip the texture or seam."""
+        first = len(self.vertices)
+        across = None
+        for i, row in enumerate(rows):
+            before = rows[max(0, i - 1)]
+            after = rows[min(len(rows) - 1, i + 1)]
+            axis = normalize3(tuple(b - a for a, b in zip(before[:3], after[:3])))
+            if across is None or abs(sum(a*b for a, b in zip(axis, across))) > 0.995:
+                across = (1, 0, 0) if abs(axis[0]) < 0.90 else (0, 1, 0)
+            up = normalize3(cross3(axis, across))
+            across = cross3(up, axis)
+            rx, ry = row[3], row[4] if len(row) > 4 else row[3]
+            dr = (before[3] - after[3]) / max(0.001, math.dist(before[:3], after[:3]))
+            for j in range(sides):
+                a = math.tau * j / sides + phase
+                x, y = math.cos(a), math.sin(a)
+                p = tuple(row[k] + rx*x*across[k] + ry*y*up[k] for k in range(3))
+                normal = tuple(ry*x*across[k] + rx*y*up[k] + rx*dr*axis[k] for k in range(3))
+                self.vertices.append((p, FLAT, shade(color, normal, alpha)))
+                if i:
+                    lo = first + (i - 1) * sides
+                    p0, p1 = lo + j, lo + (j + 1) % sides
+                    self.triangles.extend(((p0, p1, p1 + sides), (p0, p1 + sides, p0 + sides)))
+        end = len(self.vertices) - sides
+        for j in range(1, sides - 1):
+            self.triangles.extend(((first, first + j + 1, first + j), (end, end + j, end + j + 1)))
+
+    def oval(self, color, center, size, sides=8):
+        x, y, z = center
+        a, b, h = size
+        self.tube(color, *((x, y, z + h*u, a*w, b*w)
+                           for u, w in ((-0.98, 0.20), (-0.66, 0.75), (0, 1), (0.72, 0.69), (0.98, 0.20))), sides=sides)
+
+    def hang(self, model, name, duration, **options):
+        return model.layer(name, self.mesh(), GLOW, duration=duration, strength=1.32, solid=True, lit=0.78, **options)
+
+
+def retinue_shadow(model, width, depth, y=0):
+    shadow = make_card((0, y, 0.8), (width, 0, 0), (0, depth, 0), (0, 0, 1, 1))
+    model.layer("Shadow", shadow, GLOW, duration=2, strength=0, cover=True, soft=0.8, alpha=pulse(2, 0.58, 0.66))
+
+
+def build_ravenous_swarm() -> bytes:
+    """Beetles circle in three banks. Wingbeats and luminous abdomens move
+    with their own bank. The origin is midair, 55 units above the ground."""
+    model = EffectModel("RavenousSwarm", loop=True)
+    for band, (period, direction, count, radius, height) in enumerate(((1.17, 1, 6, 27, 9), (0.87, -1, 5, 21, -11), (1.48, 1, 4, 12, 2))):
+        shell, wing, abdomen = Carved(), Carved(), Carved()
+        for i in range(count):
+            theta = math.tau * i / count + 0.27 * math.sin(i * 7 + band)
+            x, y = math.cos(theta), math.sin(theta)
+            z = height + 6 * math.sin(2.1 * i + band)
+            r = radius + 3 * math.sin(i * 4.67 + band)
+
+            def part(dx, dy, dz, w, d):
+                return (x*(r + dx) - direction*y*dy, y*(r + dx) + direction*x*dy, z + dz, w, d)
+
+            shell.tube((69, 51, 28), part(0, -4.4, -0.9, 0.35, 0.28), part(0, -2.1, -0.4, 1.9, 1.55),
+                       part(0, 0.7, 0, 1.6, 1.5), part(0, 2.5, 0, 1.18, 1), part(0, 3.7, -0.1, 0.5, 0.4), sides=5)
+            abdomen.tube((234, 241, 74), part(0, -4.65, -0.9, 0.32, 0.3), part(0, -3.0, -0.5, 1.5, 1.35), sides=5)
+            for side in (-1, 1):
+                shell.tube((89, 69, 31), part(side*0.5, 2, 0, 0.3, 0.2), part(side*1.9, 4.8, 1, 0.12, 0.14), sides=3)
+                wing.tube((211, 223, 152), part(side*0.7, 0.9, 0.7, 0.4, 0.3), part(side*4, -0.9, 2, 1.55, 0.39),
+                          part(side*6.1, -2.7, 2.5, 0.3, 0.23), sides=4, alpha=175)
+        beat = 0.078 + 0.005*band
+        wings = model.layer(f"Wings{band}", wing.mesh(), GLOW, strength=1.1, duration=beat,
+                            move=[(0, (0, 0, -1.15)), (beat/2, (0, 0, 0.5)), (beat, (0, 0, -1.15))],
+                            alpha=pulse(beat, 0.28, 0.92), cover=True, lit=0.5)
+        lantern = model.layer(f"Lantern{band}", abdomen.mesh(), GLOW, strength=2.0, duration=period,
+                              alpha=pulse(period, 0.55, 1.0))
+        # Bank and drift instead of rigid, concentric rings.
+        flight = [(period*j/12, (2*math.cos(j*math.pi/6), 2*math.sin(j*math.pi/6), 4*math.sin(j*math.pi/3))) for j in range(13)]
+        shell.hang(model, f"Flight{band}", period, spin=(0, 0, direction), move=flight, carry=[wings, lantern])
+    return model.build()
+
+
+def build_skeletal_storm_mage() -> bytes:
+    """A hoodless skeleton under a broken copper crown. An arc closes the
+    circuit between its staff forks; the free hand cradles a smaller charge."""
+    model = EffectModel("SkeletalStormMage", loop=True)
+    retinue_shadow(model, 34, 22)
+    bone, ochre, cloth = (218, 208, 182), (194, 133, 70), (53, 52, 94)
+    ink, blue = (28, 21, 35), (93, 102, 163)
+    legs, trunk, skull, eyes, staff = (Carved() for _ in range(5))
+    for side in (-1, 1):
+        s = side
+        step = s*5
+        legs.oval(ink, (10*s, step + 4, 4), (5, 9, 4))
+        legs.tube(bone, (10*s, step, 4, 3), (9*s, step + 1, 18, 1.5), (10*s, 3, 34, 3), sides=6)
+        legs.tube(bone, (10*s, 3, 33, 4), (8*s, 1, 47, 2.2), (7*s, 0, 61, 4), sides=6)
+        legs.tube(ochre, (10*s, step, 8, 3.3), (10*s, step, 13, 3.5), sides=8)
+    # A split mantle with uneven panels; leave the spine and ribs exposed.
+    for i in range(11):
+        theta = 0.61 + i * (math.tau - 1.22) / 10
+        x, y = math.sin(theta), math.cos(theta)
+        legs.tube(blue if i in (0, 10) else cloth, (17*x, 18*y - 4, 13 + (i*11)%14, 1.1),
+                  (16*x, 14*y - 2, 39, 5.7), (10*x, 8*y, 65, 4.8), sides=5)
+    legs.oval(ochre, (0, 0, 62), (15, 11, 5))
+    legs.hang(model, "Vestments", 2)
+    trunk.tube(bone, (0, 0, 59, 4), (0, -4, 88, 3), (0, 0, 107, 3.8))
+    trunk.tube(ochre, (0, 8, 68, 1.4), (0, 10, 94, 2.5))
+    for s in (-1, 1):
+        for j in range(6):
+            h = 71 + j*4
+            width = 10.5 + 4.8*math.sin((j + 0.3)*0.54)
+            trunk.tube(bone, (0, -4, h, 1.5), (width*s, -1, h + 0.8, 1.6),
+                       (width*s*0.78, 6, h - 1, 1.35), (1.0*s, 9, h - 2.8, 1.05), sides=5)
+        trunk.tube(bone, (0, 3, 95, 2.4), (18*s, 0, 96, 3))
+        trunk.oval(cloth, (19*s, 0, 94), (8, 9, 6))
+        trunk.tube(ochre, (15*s, -1, 99, 4), (21*s, -1, 99, 3), (26*s, -2, 104, 0.4))
+        y = 17 if s > 0 else 13
+        trunk.tube(bone, (18*s, 0, 94, 3.2), (23*s, 2, 78, 2), (25*s, 4, 77, 3.5))
+        for dx in (-1, 1):
+            trunk.tube(bone, (25*s + dx, 4, 77, 1.45), (28*s + dx, y, 92, 1.2))
+        trunk.oval(bone, (28*s, y, 93), (3, 3.8, 3.5))
+        for j in range(4):
+            x = 28*s + j*1.45 - 2.2
+            trunk.tube(bone, (x, y+1, 93, 0.7), (x, y+3, 96, 0.6), (x, y+1, 98, 0.42), sides=4)
+    # Local skull coordinates pivot at the neck.
+    skull.oval(bone, (0, 1, 10), (10, 9, 10))
+    skull.oval(bone, (0, 4, 3), (7, 6, 4.2))
+    skull.oval(ink, (0, 9.4, 3.4), (5, 1.5, 1.6))
+    for i in range(-2, 3):
+        skull.tube(bone, (1.6*i, 10.9, 4.5, 0.72), (1.6*i, 10.9, 2.4, 0.57), sides=4)
+    for s in (-1, 1):
+        skull.oval(ink, (4.1*s, 8.5, 10), (3.4, 2, 3.5))
+        eyes.oval((92, 188, 255), (4.1*s, 10.4, 10), (1.5, 1, 1.3), sides=6)
+        skull.tube(ochre, (0, 10, 14, 1.5), (8*s, 6, 16, 2.4), (10*s, -2, 20, 2), (11*s, -6, 27, 0.45))
+    sockets = model.layer("Eyes", eyes.mesh(), GLOW, duration=1.1, strength=3.7, alpha=pulse(1.1, 0.66, 1))
+    head = skull.hang(model, "Skull", 4.2, at=(0, 0, 102), carry=[sockets],
+                      sway=[(0, (-0.09, 0, -0.16)), (2.1, (0.08, 0, 0.2)), (4.2, (-0.09, 0, -0.16))])
+    staff.tube((107, 75, 47), (-28, 13, 1, 1.55), (-28, 13, 118, 2.0))
+    for z in (4, 78, 86, 108, 114):
+        staff.tube(ochre, (-28, 13, z, 2.45), (-28, 13, z+2, 2.45))
+    for s in (-1, 1):
+        staff.tube(ochre, (-28, 13, 113, 2.7), (-28+7*s, 13, 119, 1.8), (-28+5*s, 13, 130, 0.4))
+    staff.hang(model, "Staff", 2.2)
+    orb = model.layer("Palm", make_glow_ball(16, 20, 0), GLOW, duration=0.9, strength=1.5, tint=VOLT,
+                      alpha=pulse(0.9, 0.5, 1.0), at=(28, 17, 103))
+    trunk.hang(model, "Ribs", 2.6, carry=[head, orb], move=[(0, (0, 0, 0)), (1.3, (0, 0, 1.2)), (2.6, (0, 0, 0))])
+    for i in range(2):
+        bolt = make_bolt_path((-33, 13, 128), (-23, 13, 128), 0.31, 59 + i, levels=3)
+        length = 0.45 + 0.19*i
+        model.layer(f"Arc{i}", make_bolt_ribbon(bolt, 1.4), GLOW, duration=length, strength=3.6, tint=VOLT,
+                    alpha=[(0, 0.12), (0.09, 1), (0.14, 0.42), (0.18, 0.95), (length, 0.12)])
+    return model.build()
+
+
+def build_pounce_wolf() -> bytes:
+    """Low, staggered stance facing +Y, with bent hocks, long forearms, a
+    light underside, lifted hackles and split jaws. Feet stay planted."""
+    model = EffectModel("PounceWolf", loop=True)
+    retinue_shadow(model, 26, 62, 1)
+    fur, sable, ruff, snow = (102, 119, 131), (44, 52, 64), (169, 176, 177), (224, 223, 205)
+    black, gum = (22, 22, 31), (114, 45, 53)
+    legs, body, head, eyes, tail = (Carved() for _ in range(5))
+    for s in (-1, 1):
+        # The hock bends back behind the knee. The wrist slopes into the toes.
+        for front in (False, True):
+            y = 30 + 4*s if front else -27 - 4*s
+            x = 8.6*s
+            if front:
+                legs.tube(fur, (x, 22, 43, 7.7), (x, 15, 29, 4.5), (x, y-6, 10, 2.8), (x, y, 5, 3.6))
+                legs.tube(ruff, (x, y-6, 10, 2.9), (x, y, 5, 3.8), sides=6)
+            else:
+                legs.tube(fur, (x, -24, 42, 9.2), (x, -16, 29, 7), (x, y-6, 18, 3.7), (x, y, 4, 3.5))
+                legs.tube(sable, (x, y-6, 19, 2.8), (x, y, 4, 3.7), sides=6)
+            legs.oval(ruff, (x, y, 4), (4.8, 6, 3.9))
+            for j in (-1, 0, 1):
+                legs.oval(fur, (x+2.7*j, y+4, 2.8), (1.9, 3, 2.6), sides=6)
+                legs.tube(black, (x+2.7*j, y+6, 3, 0.95), (x+2.7*j, y+8.3, 1.1, 0.16), sides=4)
+    legs.hang(model, "Paws", 2)
+    body.tube(fur, (0, -37, 40, 3, 4), (0, -28, 41, 13, 12), (0, -9, 40, 11, 10),
+              (0, 10, 39, 14, 15), (0, 22, 41, 14, 16), (0, 30, 43, 10, 12), sides=12)
+    body.tube(ruff, (0, -9, 34, 7, 4), (0, 13, 29, 10, 6), (0, 25, 33, 11, 9),
+              (0, 35, 41, 10, 8), sides=9)
+    body.tube(sable, (0, -33, 45, 4, 5), (0, -20, 51, 7, 3), (0, 8, 52, 7, 4), (0, 27, 54, 8, 6), sides=10)
+    for s in (-1, 1):
+        body.oval(fur, (8*s, -24, 39), (9.3, 13, 13.5))
+        body.oval(fur, (8*s, 18, 42), (8, 13, 15))
+        for j in range(6):
+            y = 29 - j*3.4
+            z = 50 - 3.8*(j%3)
+            body.tube(ruff if j%2 else sable, (10*s, y, z, 4.2), (15*s, y-5, z+1, 2.9),
+                      (17*s, y-12, z-3, 0.24), sides=5)
+        for j in range(3):
+            body.tube(sable, (4*s, 29-j*5, 53, 4), (5*s, 21-j*5, 63-j, 0.22), sides=5)
+    # Local coordinates relative to the neck, not the scene origin.
+    head.oval(fur, (0, 8, 1), (11.4, 13.5, 11.2), sides=11)
+    head.tube(ruff, (0, 9, 1, 9, 6.5), (0, 19, 0, 6.8, 4.8), (0, 29, -2, 4.6, 3.2))
+    head.oval(black, (0, 29, -1), (4.5, 3.4, 3.1))
+    head.tube(gum, (0, 12, -4, 7, 4), (0, 24, -7, 4, 1.8))
+    head.tube(snow, (0, 10, -7, 7, 3), (0, 24, -10, 4, 2))
+    for s in (-1, 1):
+        head.tube(sable, (7*s, 4, 6, 5.6, 4.5), (9*s, 2, 14, 3.7, 3.4), (10*s, -1, 22, 0.28), sides=6)
+        head.tube(ruff, (7*s, 7, 8, 2.8, 2.1), (9*s, 5, 13, 2.4, 1.8), (10*s, 1, 19, 0.3), sides=5)
+        head.tube(sable, (3*s, 20, 4, 1), (7*s, 16, 5, 3.5), (10*s, 10, 7, 1.5))
+        eyes.oval((255, 163, 37), (7*s, 17.9, 5), (1.35, 1.7, 1), sides=6)
+        head.tube(snow, (5*s, 22, -3, 1.1), (4.9*s, 21, -8, 0.23), sides=5)
+        head.tube(snow, (7*s, 13, -3, 4.2), (12*s, 7, -5, 3.6), (14*s, -2, -9, 0.24), sides=6)
+    gaze = model.layer("Eyes", eyes.mesh(), GLOW, duration=2.4, strength=2.8, alpha=pulse(2.4, 0.64, 1))
+    muzzle = head.hang(model, "Head", 3.2, carry=[gaze], at=(0, 30, 45),
+                       sway=[(0, (0.05, 0, -0.16)), (1.2, (-0.09, 0, 0.04)), (1.75, (0.06, 0, 0.16)), (3.2, (0.05, 0, -0.16))])
+    tail.tube(sable, (0, 0, 0, 5), (0, -13, -4, 6), (0, -23, -16, 6.5), (2, -32, -20, 4.7))
+    tail.tube(ruff, (2, -30, -19, 5.1), (4, -41, -18, 0.3))
+    brush = tail.hang(model, "Tail", 1.8, at=(0, -31, 44),
+                      sway=[(0, (0, 0, 0.2)), (0.9, (-0.11, 0, -0.32)), (1.8, (0, 0, 0.2))])
+    body.hang(model, "Mantle", 1.75, carry=[muzzle, brush],
+              move=[(0, (0, 0, 0)), (0.75, (0, -0.5, 1.6)), (1.75, (0, 0, 0))])
+    return model.build()
+
+
+def build_pain_offering_spike() -> bytes:
+    """Four hooked thorns descend toward a red pulse along an ivory spine.
+    The inward hooks and dark centre distinguish it from Soul Offering."""
+    model = EffectModel("PainOfferingSpike", loop=True)
+    retinue_shadow(model, 47, 47)
+    ivory, dried, red = (222, 205, 179), (93, 45, 54), (247, 50, 27)
+    stake, veins = Carved(), Carved()
+    stake.tube(dried, (0, 0, -7, 15), (0, 0, 19, 12), (0, 0, 57, 7), (0, 0, 94, 6), (0, 0, 125, 0.6))
+    for j in range(4):
+        a = j*math.pi/2 + 0.34
+        x, y = math.cos(a), math.sin(a)
+        h = 68 + (j%2)*18
+        stake.tube(ivory, (14*x, 14*y, -3, 6), (10*x, 10*y, 27, 5), (5*x, 5*y, 88, 3.1),
+                   (2*x, 2*y, 112, 2), (0, 0, 126, 0.26), sides=6)
+        stake.tube(ivory, (7*x, 7*y, h, 5.8), (20*x, 20*y, h-9, 4.6), (26*x, 26*y, h-25, 3.1),
+                   (21*x, 21*y, h-37, 1.9), (14*x, 14*y, h-43, 0.2), sides=6)
+        veins.tube(red, (10*x, 10*y, h, 1.4), (21*x, 21*y, h-7, 1.4),
+                   (29*x, 29*y, h-25, 1.0), (21*x, 21*y, h-40, 0.22), sides=5)
+        stake.tube(dried, (19*x, 19*y, -4, 8), (28*x, 28*y, 19, 4), (36*x, 36*y, 32, 0.3), sides=5)
+    for j in range(8):
+        h = 25 + 9*j
+        stake.oval(dried, (0, 0, h), (16-j, 16-j, 3.9))
+        veins.oval(red, (0, 0, h+1.6), (16-j, 16-j, 1.9))
+    stake.hang(model, "Hooks", 2)
+    beat = [(0, 0.38), (0.09, 1), (0.18, 0.61), (0.28, 0.92), (0.8, 0.41), (1.45, 0.38)]
+    model.layer("Veins", veins.mesh(), GLOW, duration=1.45, strength=2.8, alpha=beat)
+    model.layer("Heart", make_glow_ball(72, 102, 51), GLOW, duration=1.45, strength=0.65,
+                tint=(1, 0.09, 0.04), alpha=beat, soft=9)
+    model.layer("Blood", make_ground_disc(39, 0.9, 1.4, 225, 73, segments=40, wobble=0.12), SWIRL, duration=4, strength=1.1,
+                tint=(0.79, 0.045, 0.09), spin=(0, 0, -1), alpha=pulse(4, 0.43, 0.76), soft=1)
+    return model.build()
+
+
+def build_forge_hammer() -> bytes:
+    """A broad steel face with a hot bevel, two straps and an ash haft.
+    Plant the impact face on the ground to leave the handle visible."""
+    model = EffectModel("ForgeHammer", loop=True)
+    iron, basalt, brass = (107, 105, 112), (52, 40, 39), (199, 119, 51)
+    metal, hot = Carved(), Carved()
+    metal.tube(iron, (-24, 0, 12, 13), (-20, 0, 12, 16), (-10, 0, 12, 14.2),
+               (10, 0, 12, 14.2), (20, 0, 12, 16), (24, 0, 12, 13), sides=4, phase=math.pi/4)
+    for s in (-1, 1):
+        for d in (8, 18):
+            metal.tube(brass, (d*s, 0, 12, 16.6), ((d+2)*s, 0, 12, 16.6), sides=4, phase=math.pi/4)
+        hot.tube((255, 95, 14), (20.4*s, 0, 12, 16.1), (22.5*s, 0, 12, 14.7), sides=4, phase=math.pi/4)
+    metal.tube(basalt, (0, 0, 20, 4.5), (0, -7, 75, 3.5), (0, -8, 84, 4.3), sides=9)
+    for z in (24, 30, 51, 72, 81):
+        y = -(z-20)/8
+        metal.tube(brass, (0, y, z, 4.9), (0, y-0.35, z+2.8, 4.9))
+    # Dark binding at the socket, alternating leather wraps and a flared cap.
+    metal.tube((67, 72, 79), (0, 0, 19, 7.3), (0, -0.7, 26, 6.2), (0, -1.8, 35, 4.9), sides=8)
+    metal.tube(iron, (0, -7.8, 80, 5.1), (0, -8.25, 84, 6.5), (0, -8.7, 88, 4.4), sides=8)
+    for i in range(10):
+        z = 39 + i * 3.38
+        y = -(z - 20) / 8
+        leather = (117, 69, 46) if i % 3 else (90, 51, 38)
+        metal.tube(leather, (0, y, z, 4.28), (0, y - 0.21, z + 1.7, 4.52),
+                   (0, y - 0.37, z + 2.98, 4.2), sides=8, phase=0.05*i)
+    # A glowing forge mark on both cheeks remains readable while the hammer spins.
+    for s in (-1, 1):
+        metal.tube((51, 51, 64), (0, s*9, 12, 8.3), (0, s*11.6, 12, 8.8),
+                   (0, s*12.6, 12, 7.9), sides=8, phase=math.pi/8)
+        metal.tube(brass, (0, s*12.5, 12, 7.6), (0, s*13.3, 12, 7.1), sides=8, phase=math.pi/8)
+        metal.tube(basalt, (0, s*13.2, 12, 6.4), (0, s*13.5, 12, 6), sides=8, phase=math.pi/8)
+        for side in (-1, 1):
+            hot.tube((255, 168, 50), (0, s*13.55, 17, 0.54), (side*3.9, s*13.55, 12.9, 0.87),
+                     (0, s*13.55, 7.2, 0.51), sides=4)
+            for height in (6, 18):
+                metal.tube(brass, (side*14, s*10.3, height, 1.6),
+                           (side*14, s*11.8, height, 1.2), sides=6)
+        hot.oval((255, 222, 120), (0, s*13.7, 12.2), (1.4, 0.8, 2), sides=5)
+    metal.hang(model, "Anvil", 2)
+    model.layer("Seams", hot.mesh(), GLOW, duration=1.3, strength=3.0, alpha=pulse(1.3, 0.61, 1))
+    model.layer("Heat", make_glow_ball(74, 50, 14), GLOW, duration=1.3, strength=1.15,
+                tint=EMBER, alpha=pulse(1.3, 0.5, 0.92))
+    return model.build()
+
+
+def build_earthen_pillar() -> bytes:
+    """Strata thrust up at different angles from a fan of loose chips."""
+    model = EffectModel("EarthenPillar", loop=True)
+    retinue_shadow(model, 50, 50)
+    shale, seam = Carved(), Carved()
+    # Split planes and different crown heights keep a group of pillars readable
+    # from above. The light sits in the fractures, below the overhanging lips.
+    def facet(batch, tone, a, b, c):
+        n = cross3(tuple(q-p for p, q in zip(a, b)), tuple(q-p for p, q in zip(a, c)))
+        paint = shade(tone, n)
+        start = len(batch.vertices)
+        batch.vertices.extend((point, FLAT, paint) for point in (a, b, c))
+        batch.triangles.append((start, start + 1, start + 2))
+
+    def ledge(index, foot, lean, height, width, depth, breaks):
+        # The same six corners follow a block through adjacent fractured surfaces.
+        # Radii vary across the strata, while each fracture shares exactly one rim.
+        bearing = 2.37 * index
+        cs, sn = math.cos(bearing), math.sin(bearing)
+        rim = []
+        for j, (u, v) in enumerate(((1, 0.4), (0.22, 1), (-0.78, 0.78), (-1, -0.4), (-0.3, -1), (0.86, -0.63))):
+            x, y = width*u, depth*v
+            rim.append((cs*x-sn*y, sn*x+cs*y, math.sin(index*2.17+j*4.16)))
+
+        def section(level, radius, off=0.0):
+            result = []
+            for j, (dx, dy, rough) in enumerate(rim):
+                # A sloping fracture line that zigzags from one face to the next.
+                lift = (0.43*dx - 0.29*dy + width*0.24*rough) * min(1, level*4)
+                k = radius * (1 + 0.13*math.sin(4*level + 2.8*j + index))
+                result.append((foot[0] + lean[0]*level + dx*k, foot[1] + lean[1]*level + dy*k,
+                               -6 + level*height + lift + off))
+            return result
+
+        def connect(batch, a, b, tone):
+            for j in range(len(rim)):
+                facet(batch, tone, a[j-1], a[j], b[j])
+                facet(batch, tone, a[j-1], b[j], b[j-1])
+
+        tones = ((126, 99, 83), (88, 74, 70), (162, 122, 90), (108, 94, 88))
+        cut = section(0.0, 1.15)
+        for j in range(1, len(rim)-1):
+            facet(shale, tones[1], cut[0], cut[j+1], cut[j])
+        for j, level in enumerate(breaks):
+            radius = 1.0 - 0.26*level
+            lip = section(level, radius, -2.4)
+            split = section(level, radius*0.87, -0.68)
+            glow = section(level, radius*0.90, 0.85)
+            cap = section(level, radius*1.09, 2.15)
+            connect(shale, cut, lip, tones[(index+j) % 4])
+            connect(shale, lip, split, tones[2])
+            connect(seam, split, glow, (255, 122, 29))
+            connect(shale, glow, cap, (72, 43, 38))
+            cut = cap
+        top = section(0.98, 0.65)
+        crown = section(1.0, 0.5, 1.0)
+        connect(shale, cut, top, tones[(index+len(breaks)) % 4])
+        connect(shale, top, crown, (182, 145, 109))
+        for j in range(1, len(rim)-1):
+            facet(shale, (170, 133, 94), crown[0], crown[j], crown[j+1])
+
+    ledge(0, (0, 1), (-11, 5), 103, 20, 12, (0.28, 0.59, 0.78))
+    ledge(1, (14, -3), (10, -14), 73, 12, 10, (0.36, 0.71))
+    ledge(2, (7, 13), (22, 12), 54, 14, 9, (0.47,))
+    ledge(3, (-11, -6), (-22, -8), 55, 13, 11, (0.55,))
+    ledge(4, (-6, 13), (-8, 9), 65, 14, 10, (0.32, 0.73))
+    ledge(5, (17, 5), (14, 6), 28, 14, 7, ())
+    ledge(6, (2, -17), (4, -18), 39, 12, 9, (0.52,))
+    ledge(7, (-16, 7), (-20, 14), 30, 10, 7, ())
+    shale.hang(model, "Strata", 2)
+    model.layer("Cracks", seam.mesh(), GLOW, duration=2.1, strength=1.65, alpha=pulse(2.1, 0.4, 0.84))
+    model.layer("Rubble", make_chips(19, 15, 42, 4.1, (131, 109, 87), 39, stretch=1.3, dark=(61, 55, 47)),
+                GLOW, duration=2.1, strength=1.2, solid=True, lit=0.84)
+    return model.build()
+
+
 ALL_BUILDERS = (
     ("ball_lightning.nif", build_ball_lightning),
     ("spark_proj.nif", build_spark_proj),
@@ -5257,6 +5643,12 @@ ALL_BUILDERS = (
     ("mark_burst.nif", build_mark_burst),
     ("offering_raise.nif", build_offering_raise),
     ("offering_spike.nif", build_offering_spike),
+    ("ravenous_swarm.nif", build_ravenous_swarm),
+    ("skeletal_storm_mage.nif", build_skeletal_storm_mage),
+    ("pounce_wolf.nif", build_pounce_wolf),
+    ("pain_offering_spike.nif", build_pain_offering_spike),
+    ("forge_hammer.nif", build_forge_hammer),
+    ("earthen_pillar.nif", build_earthen_pillar),
     ("offering_break.nif", build_offering_break),
     ("offering_aura.nif", build_offering_aura),
     ("tailwind.nif", build_tailwind),

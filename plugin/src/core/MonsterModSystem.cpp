@@ -86,6 +86,8 @@ namespace SkyrimPoE::Core
         if (profile.rarity == MonsterRarity::Magic) mult *= 0.75;
         else if (profile.rarity == MonsterRarity::Rare) mult *= 0.55;
 
+        if (resistance.poe2 && dominantType < DamageType::Count)
+            mult *= std::max(0.0, 1.0 + resistance.outgoingMorePct[static_cast<std::size_t>(dominantType)] / 100.0);
         if (resistance.poe2 && (dominantType < DamageType::Count || resistance.markedTakenIncPct > 0.0 ||
                 resistance.jaggedTakenIncPct > 0.0 || resistance.intimidateTakenPct > 0.0 || resistance.holyflameTakenPct > 0.0 ||
                 (resistance.isDamageOverTime && resistance.witheredDotTakenPct > 0.0))) {

@@ -28,6 +28,14 @@ namespace SkyrimPoE::Core
         Sandblast,
         InfernalCry,
         WhispersOfTheDamned,
+        SwordAction,
+        Dagger,
+        Crush,
+        Barrage,
+        IceTippedArrows,
+        Rally,
+        Recovery,
+        Retinue,
     };
 
     inline constexpr std::string_view kWarBannerGemId = "gem.WarBanner";
@@ -65,8 +73,28 @@ namespace SkyrimPoE::Core
     [[nodiscard]] constexpr bool PowerCostsMana(PowerKind kind) noexcept
     {
         return kind == PowerKind::Guard || IsMarkPower(kind) || kind == PowerKind::Offering ||
-            kind == PowerKind::Sandblast || IsWarcryPower(kind);
+            kind == PowerKind::Sandblast || IsWarcryPower(kind) || kind == PowerKind::SwordAction ||
+            kind == PowerKind::Dagger || kind == PowerKind::Crush || kind == PowerKind::Barrage ||
+            kind == PowerKind::IceTippedArrows || kind == PowerKind::Rally || kind == PowerKind::Recovery ||
+            kind == PowerKind::Retinue;
     }
+
+    inline constexpr std::array<std::string_view, 3> kBannerIds{
+        kWarBannerGemId, "gem.DefianceBanner", "gem.DreadBanner"
+    };
+    [[nodiscard]] constexpr std::optional<std::size_t> BannerIndex(std::string_view id) noexcept
+    {
+        for (std::size_t i = 0; i < kBannerIds.size(); ++i) if (id == kBannerIds[i]) return i;
+        return {};
+    }
+
+    struct BannerClock
+    {
+        double remaining{}, elapsed{}, linger{};
+        bool inside{};
+        enum class Result { Active, Expired, Cancelled };
+        [[nodiscard]] Result Advance(double dt, bool present, bool covered, double lingerSeconds) noexcept;
+    };
 
     struct BannerSkill
     {
@@ -92,6 +120,8 @@ namespace SkyrimPoE::Core
 
     // 보유 레벨(1~20)과 품질의 값. 젬이나 필수 스탯이 없으면 비어 있다. 지속 시간·범위 증가는 넣지 않은 값이다.
     [[nodiscard]] std::optional<BannerSkill> ReadBannerSkill(const DataPack& pack, std::uint8_t level,
+        const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
+    [[nodiscard]] std::optional<BannerSkill> ReadBannerSkill(const DataPack& pack, std::string_view id, std::uint8_t level,
         const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
     [[nodiscard]] std::optional<MarkSkill> ReadMarkSkill(const DataPack& pack, std::uint8_t level,
         const SkillLevelBonuses& bonuses = {}, std::uint8_t quality = 0);
