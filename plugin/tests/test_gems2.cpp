@@ -517,6 +517,9 @@ POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
     std::istringstream gems("only=showcase\nscenes=gems\nout_save=showcase_probe\nquit=true\n");
     const auto parsed = ParseMarker(gems);
     POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
+    std::istringstream coc("only=showcase\nscenes=coc\nout_save=showcase_probe\nquit=true\n");
+    const auto measured = ParseMarker(coc);
+    POE_CHECK(measured && measured->showcaseScenes == ShowcaseScenes::Coc);
     for (const auto* marker : { "only=showcase\nscenes=gem\nout_save=showcase_probe\nquit=true\n", "only=gems2\nscenes=gems\nquit=true\n" }) {
         std::istringstream invalid(marker);
         POE_CHECK(!ParseMarker(invalid));

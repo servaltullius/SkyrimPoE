@@ -1252,7 +1252,7 @@ namespace SkyrimPoE::Runtime
             bool right = true;        // Tap·Hold 손
             std::function<void(RE::PlayerCharacter*)> run;  // Custom. Hold와 Wait에 있으면 그동안 매 틱 부른다
             std::function<bool()> skipIf;                   // 참이면 이 동작을 건너뜀(이미 이룬 뒤의 재시도 공격)
-            std::function<bool()> until;                    // Wait를 시간이 다 되기 전에 끝낼 조건
+            std::function<bool()> until;                    // Wait와 Hold를 시간이 다 되기 전에 끝낼 조건
         };
 
         struct MeleeTestState
@@ -13282,7 +13282,7 @@ namespace SkyrimPoE::Runtime
                 if (action.run) {
                     action.run(player);
                 }
-                if (elapsed < action.value) {
+                if (elapsed < action.value && !(action.until && action.until())) {
                     g_melee.sentButtons += MeleeProbe::SendAttackButton(action.right, 1.0f, elapsed);
                     MeleeProbe::Mark(std::format("누르는 중 {:.2f}초", elapsed));
                     return false;

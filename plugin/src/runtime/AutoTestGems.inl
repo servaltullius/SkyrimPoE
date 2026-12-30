@@ -1,17 +1,21 @@
 // 젬 장면(-Only showcase -Scenes gems). 쓸 수 있는 스킬 젬을 하나도 빼지 않고 실제 시전, 발사, 권능으로 보이고,
 // 같은 스킬이 보조에 따라 어떻게 달라지는지 견준 뒤 스킬 화면으로 젬을 바꿔 끼운다(결정 557).
 // 끝에서 토템의 저장과 불러오기를 보려고 -OutSave 슬롯에 한 번 저장한다. 비어 있는 슬롯이 아니면 시작하지 않는다.
+constexpr std::uint8_t kBuildGemLevel = 14;
+constexpr std::uint8_t kBuildSockets = 5;  // 쥬얼러 오브로 늘릴 수 있는 가장 많은 수(결정 270)
+
 struct GemBuild
 {
     std::string_view gem;
     std::vector<std::string_view> supports;
+    std::uint8_t level = kBuildGemLevel;
+    std::uint8_t sockets = kBuildSockets;
 };
 
-constexpr std::uint8_t kBuildGemLevel = 14;
-constexpr std::uint8_t kBuildSockets = 5;  // 쥬얼러 오브로 늘릴 수 있는 가장 많은 수(결정 270)
 constexpr std::uint8_t kSpellSlot = 0;
 constexpr std::uint8_t kPowerSlot = 1;        // 권능과 정신력 젬의 장면이 쓰는 칸
 constexpr std::uint8_t kSecondPowerSlot = 2;
+constexpr std::uint16_t kPowerMask = 1u << kPowerSlot;
 constexpr std::uint8_t kSpinSlot = 7;
 constexpr float kCrowdLife = 40000.0f;
 constexpr RE::NiPoint2 kGemCameraTurn{ -0.5f, 0.0f };  // 왼쪽 뒤에서 본다. 몸은 화면 왼쪽에, 스킬은 가운데에 온다
@@ -47,7 +51,7 @@ void FillGemSlot(std::uint8_t slot, const GemBuild& build)
 {
     SaveLoad::UpdateState([&](PersistentState& st) {
         Core::SkillSlot filled{ .slotIndex = slot, .occupied = true, .gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
-            .gemId = std::string(build.gem), .level = kBuildGemLevel, .socketCount = kBuildSockets } };
+            .gemId = std::string(build.gem), .level = build.level, .socketCount = build.sockets } };
         for (const auto support : build.supports) {
             const auto check = g_dataPack ? Core::GemTransaction::EvaluateSupportForSlot(filled, support, *g_dataPack, 1, true) : Core::SupportSlotCheck{};
             if (!check.ok) {
@@ -143,6 +147,71 @@ constexpr int kGemPanelSec = 32;
     return std::format("{}번 계산해 공격 특전으로 0이 {}번, 방어 특전으로 0이 {}번. 표적의 방어 특전:{}", kRolls, dealt, taken, ids);
 }
 
+void ClearShowcaseCrowd(ShowcaseScript& script)
+{
+    script.Custom([](RE::PlayerCharacter*) {
+        for (const auto& handle : g_melee.targets) QueueTestActorDelete(handle);
+        g_melee.targets.clear();
+        g_showcase.crowdAt.clear();
+        g_showcase.lifeSeen.clear();
+    });
+    script.Wait(0.8f);
+}
+
+// offset은 화면에서 플레이어의 등에 가리지 않게 옮기는 거리다. 둘러싼 적은 옮기지 않는다.
+void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float, float>> spots, float life, float offset)
+{
+    ClearShowcaseCrowd(script);
+    script.Custom([=](RE::PlayerCharacter* p) {
+        PullShowcaseCamera(true);
+        // 앞에 벌려 세운 적에게 쏠 때는 옆에서 보고, 둘러싸였을 때는 뒤에서 내려다본다. 회전하며 도는 몸은 옆 카메라까지 돌린다.
+        const bool around = offset == 0.0f;
+        if (around) StopShowcaseCameraTurn();
+        else g_showcase.cameraTurn = kGemCameraTurn;
+        g_showcase.lookDown = around ? 0.32f : 0.06f;
+        p->SetAngle({ g_showcase.lookDown, 0.0f, g_showcase.yaw });
+        for (const auto& [forward, side] : spots) {
+            if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, life, false); handle.get()) {
+                handle.get()->EnableAI(false);
+                // 생명을 크게 늘려 회복량도 크다. 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
+                handle.get()->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
+                g_melee.targets.push_back(handle);
+            }
+        }
+    });
+    script.Wait(1.5f);
+    // 3D가 올라온 뒤 제자리로 옮긴다. 연쇄와 전령은 적대인 적만 고른다.
+    script.Custom([=](RE::PlayerCharacter* p) {
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* dodge = data ? data->LookupForm<RE::BGSKeyword>(kDodgeKeywordLocalId, kDodgePlugin) : nullptr;
+        for (std::size_t i = 0; i < spots.size() && i < g_melee.targets.size(); ++i) {
+            const auto actor = g_melee.targets[i].get();
+            if (!actor) continue;
+            if (auto* base = actor->GetActorBase(); dodge && base && base->HasKeyword(dodge)) base->RemoveKeyword(dodge);
+            g_showcase.crowdAt.push_back(ShowcaseSpot(p, spots[i].first, spots[i].second + offset - kShowcaseRight, 8.0f));
+            actor->SetPosition(g_showcase.crowdAt.back(), true);
+            if (!actor->IsHostileToActor(p)) actor->StartCombat(p);
+        }
+    });
+    script.Wait(0.6f);
+}
+
+// 스카이림 원본 주문을 품은 메타 젬으로 칸을 채우고 켠다.
+void FillMetaSlot(RE::PlayerCharacter* p, const GemBuild& build, std::span<const std::uint32_t> children)
+{
+    auto* data = RE::TESDataHandler::GetSingleton();
+    FillGemSlot(kPowerSlot, build);
+    SaveLoad::UpdateState([&](PersistentState& st) {
+        for (const auto id : children) {
+            auto* spell = data ? data->LookupForm<RE::SpellItem>(id, "Skyrim.esm") : nullptr;
+            if (!spell) continue;
+            if (!p->HasSpell(spell)) p->AddSpell(spell);
+            st.slots[kPowerSlot].gem.socketedGems.push_back({ .instanceId = st.nextGemInstanceId++, .gemId = Core::FormatSpellBindingId("Skyrim.esm", id), .level = 1 });
+        }
+        st.activeAuraMask = kPowerMask;
+    });
+}
+
 std::vector<MeleeProbeAction> BuildGemSceneActions()
 {
     using K = MeleeProbeAction::Kind;
@@ -159,51 +228,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // 앞의 셋은 곧 죽고, 회전이 닿는 뒤의 둘은 살아남아 터진 전령을 맞는다.
     static constexpr std::array kFallen{ std::pair{ 110.0f, 0.0f }, std::pair{ 50.0f, -120.0f }, std::pair{ 50.0f, 120.0f }, std::pair{ 140.0f, -95.0f }, std::pair{ 140.0f, 95.0f } };
     static constexpr std::size_t kFaint = 3;
-    const auto clear = [&] {
-        custom([](RE::PlayerCharacter*) {
-            for (const auto& handle : g_melee.targets) QueueTestActorDelete(handle);
-            g_melee.targets.clear();
-            g_showcase.crowdAt.clear();
-            g_showcase.lifeSeen.clear();
-        });
-        wait(0.8f);
-    };
-    // offset은 화면에서 플레이어의 등에 가리지 않게 옮기는 거리다. 둘러싼 적은 옮기지 않는다.
-    const auto crowd = [&](std::span<const std::pair<float, float>> spots, float life, float offset) {
-        clear();
-        custom([=](RE::PlayerCharacter* p) {
-            PullShowcaseCamera(true);
-            // 앞에 벌려 세운 적에게 쏠 때는 옆에서 보고, 둘러싸였을 때는 뒤에서 내려다본다. 회전하며 도는 몸은 옆 카메라까지 돌린다.
-            const bool around = offset == 0.0f;
-            if (around) StopShowcaseCameraTurn();
-            else g_showcase.cameraTurn = kGemCameraTurn;
-            g_showcase.lookDown = around ? 0.32f : 0.06f;
-            p->SetAngle({ g_showcase.lookDown, 0.0f, g_showcase.yaw });
-            for (const auto& [forward, side] : spots) {
-                if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, life, false); handle.get()) {
-                    handle.get()->EnableAI(false);
-                    // 생명을 크게 늘려 회복량도 크다. 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
-                    handle.get()->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
-                    g_melee.targets.push_back(handle);
-                }
-            }
-        });
-        wait(1.5f);
-        // 3D가 올라온 뒤 제자리로 옮긴다. 연쇄와 전령은 적대인 적만 고른다.
-        custom([=](RE::PlayerCharacter* p) {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            auto* dodge = data ? data->LookupForm<RE::BGSKeyword>(kDodgeKeywordLocalId, kDodgePlugin) : nullptr;
-            for (std::size_t i = 0; i < spots.size() && i < g_melee.targets.size(); ++i) {
-                const auto actor = g_melee.targets[i].get();
-                if (!actor) continue;
-                if (auto* base = actor->GetActorBase(); dodge && base && base->HasKeyword(dodge)) base->RemoveKeyword(dodge);
-                g_showcase.crowdAt.push_back(ShowcaseSpot(p, spots[i].first, spots[i].second + offset - kShowcaseRight, 8.0f));
-                actor->SetPosition(g_showcase.crowdAt.back(), true);
-                if (!actor->IsHostileToActor(p)) actor->StartCombat(p);
-            }
-        });
-        wait(0.6f);
-    };
+    const auto clear = [&] { ClearShowcaseCrowd(script); };
+    const auto crowd = [&](std::span<const std::pair<float, float>> spots, float life, float offset) { StandShowcaseCrowd(script, spots, life, offset); };
     // 다음 장면을 위해 생명을 채우고, 폭발에 밀려난 적을 제자리로 되돌린다.
     const auto heal = [&] {
         custom([](RE::PlayerCharacter*) {
@@ -464,7 +490,6 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             if (!done()) ShowcaseFailed(std::format("{} 안 됨", name));
         });
     };
-    static constexpr std::uint16_t kPowerMask = 1u << kPowerSlot;
     static constexpr std::uint16_t kBothPowers = kPowerMask | (1u << kSecondPowerSlot);
     const auto buff = [] { return BuffRuntime::GetBuffViews()[kPowerSlot]; };
     const auto charges = [](Core::ChargeKind kind) {
@@ -594,17 +619,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // ---- 스카이림 원본 주문을 품고 저절로 쏘는 메타 젬. 채우는 데 드는 시간을 줄이려고 에너지는 큰 적중 하나로 채운다. ----
     const auto meta = [&](const std::string& name, std::string_view gem, std::vector<std::uint32_t> children, bool ailment) {
         custom([=](RE::PlayerCharacter* p) {
-            auto* data = RE::TESDataHandler::GetSingleton();
-            FillGemSlot(kPowerSlot, { gem, {} });
-            SaveLoad::UpdateState([&](PersistentState& st) {
-                for (const auto id : children) {
-                    auto* spell = data ? data->LookupForm<RE::SpellItem>(id, "Skyrim.esm") : nullptr;
-                    if (!spell) continue;
-                    if (!p->HasSpell(spell)) p->AddSpell(spell);
-                    st.slots[kPowerSlot].gem.socketedGems.push_back({ .instanceId = st.nextGemInstanceId++, .gemId = Core::FormatSpellBindingId("Skyrim.esm", id), .level = 1 });
-                }
-                st.activeAuraMask = kPowerMask;
-            });
+            FillMetaSlot(p, { gem, {} }, children);
             const auto stats = RefreshShowcaseStats();
             if (!stats || (stats->effectiveActiveAuraMask & kPowerMask) == 0) ShowcaseFailed(std::format("{}: 켜지지 않음", name));
             g_showcase.beats = 0;

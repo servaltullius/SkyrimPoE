@@ -86,28 +86,31 @@ void TakeOffShowcaseGear(RE::PlayerCharacter* p, Core::EquipSlot slot)
     });
 }
 
-// 고정 옵션의 굴림값은 value로 모두 덮는다. 옵션의 범위를 벗어난 값은 무시되므로 0을 주면 옵션 없는 장비가 된다.
-bool WearShowcaseGear(RE::PlayerCharacter* p, Core::EquipSlot slot, std::span<const RE::FormID> forms, std::string_view baseId,
-    std::optional<double> value = std::nullopt, std::vector<Core::Gen1RolledAffix> affixes = {})
+// 기록을 그대로 가진 물건을 만들어 입는다. 둘째 반지는 스카이림에 칸이 없어 가방에 둔 채 가상 칸에 끼운다.
+bool WearShowcaseRecord(RE::PlayerCharacter* p, Core::EquipSlot slot, std::span<const RE::FormID> forms, const Core::Gen1ItemRecord& record)
 {
     const auto* pack = EquipmentSync::Gen1Items();
-    const auto* base = pack ? pack->FindBase(baseId) : nullptr;
+    const auto* base = pack ? pack->FindBase(record.baseId) : nullptr;
+    const auto& baseId = record.baseId;
     TakeOffShowcaseGear(p, slot);
     auto* form = PickItemsTempForm(p, forms, 0);
     if (!base || !form) {
         ShowcaseFailed(std::format("{}: 베이스 {}, 쓸 물건 {}", baseId, base != nullptr, form != nullptr));
         return false;
     }
-    std::mt19937_64 rng(549);
-    Core::Gen1ItemRecord record{ .baseId = std::string(baseId), .itemLevel = std::max<std::uint32_t>(base->dropLevel, affixes.empty() ? 1 : 82),
-        .implicitValues = Core::RollGen1ItemValues(base->implicitLines, rng), .affixes = std::move(affixes) };
-    if (!record.affixes.empty()) record.rarity = Core::Gen1Rarity::Rare;
-    if (value) std::ranges::fill(record.implicitValues, *value);
+    const auto wear = [&](const Core::InventoryItemKey& key) {
+        if (slot != Core::EquipSlot::Ring2)
+            return EquipItemsTracked(p, RE::ActorEquipManager::GetSingleton(), { form->GetFormID(), key, record },
+                slot == Core::EquipSlot::OffHand ? RE::TESForm::LookupByID<RE::BGSEquipSlot>(kLeftHandSlotId) : nullptr);
+        SaveLoad::UpdateState([&](PersistentState& st) {
+            st.virtualRing2Key = key;
+            st.virtualRing2BaseFormId = form->GetFormID();
+        });
+        return true;
+    };
     const auto key = ItemTracker::AddObjectWithTrackedUniqueId(p, form, UniqueIdUtil::CreateGameExtraDataList(), nullptr,
         ItemTracker::UntrackedAddPolicy::RemoveAgain, nullptr, true);
-    if (!key.IsValid() || !ItemTracker::UpsertGen1(key, form->GetFormID(), record, false, true) ||
-        !EquipItemsTracked(p, RE::ActorEquipManager::GetSingleton(), { form->GetFormID(), key, record },
-            slot == Core::EquipSlot::OffHand ? RE::TESForm::LookupByID<RE::BGSEquipSlot>(kLeftHandSlotId) : nullptr)) {
+    if (!key.IsValid() || !ItemTracker::UpsertGen1(key, form->GetFormID(), record, false, true) || !wear(key)) {
         ShowcaseFailed(std::format("{}: 추적·기록·착용 실패(키 {})", baseId, key.IsValid()));
         return false;
     }
@@ -119,6 +122,24 @@ bool WearShowcaseGear(RE::PlayerCharacter* p, Core::EquipSlot slot, std::span<co
         return false;
     }
     return true;
+}
+
+// 고정 옵션의 굴림값은 value로 모두 덮는다. 옵션의 범위를 벗어난 값은 무시되므로 0을 주면 옵션 없는 장비가 된다.
+bool WearShowcaseGear(RE::PlayerCharacter* p, Core::EquipSlot slot, std::span<const RE::FormID> forms, std::string_view baseId,
+    std::optional<double> value = std::nullopt, std::vector<Core::Gen1RolledAffix> affixes = {})
+{
+    const auto* pack = EquipmentSync::Gen1Items();
+    const auto* base = pack ? pack->FindBase(baseId) : nullptr;
+    if (!base) {
+        ShowcaseFailed(std::format("{}: 베이스가 없음", baseId));
+        return false;
+    }
+    std::mt19937_64 rng(549);
+    Core::Gen1ItemRecord record{ .baseId = std::string(baseId), .itemLevel = std::max<std::uint32_t>(base->dropLevel, affixes.empty() ? 1 : 82),
+        .implicitValues = Core::RollGen1ItemValues(base->implicitLines, rng), .affixes = std::move(affixes) };
+    if (!record.affixes.empty()) record.rarity = Core::Gen1Rarity::Rare;
+    if (value) std::ranges::fill(record.implicitValues, *value);
+    return WearShowcaseRecord(p, slot, forms, record);
 }
 
 bool WearShowcaseBody(RE::PlayerCharacter* p, std::string_view baseId, std::optional<double> value = std::nullopt)

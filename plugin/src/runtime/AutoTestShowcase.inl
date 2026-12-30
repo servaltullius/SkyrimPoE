@@ -46,6 +46,7 @@
             bool drainStamina = false;     // 매 틱 지구력을 0으로 둔다
             bool drainMagicka = false;
             bool keepWound = false;        // 매 틱 생명을 채우지 않는다. 회복량을 잴 때 쓴다
+            bool keepMagicka = false;      // 매 틱 매지카를 채우지 않는다. 회전과 발동의 비용까지 볼 때 쓴다
             float staminaRateTaken = 0.0f;
             RE::NiPoint3 spinFrom{};       // 회전을 시작한 자리
             std::optional<float> runYaw;   // 달리며 도는 장면이 나아갈 방향
@@ -96,6 +97,16 @@
             double totemLeft = 0.0;             // 저장하기 직전 토템의 남은 시간
             bool totemSaved = false;
             std::vector<RE::ObjectRefHandle> litter;  // 토템 자리에 흩어 놓은 무기와 화살
+            // 치명타 시 시전 측정을 시작한 때의 값. seen은 마지막으로 본 에너지, gains는 그때부터 오른 몫, hit부터 perCrit까지는 도는 동안의 능력치와 그것으로 계산한 치명타 한 번의 몫이다.
+            struct CocMark
+            {
+                Clock::time_point at{};
+                CycloneTelemetry spin{};
+                double energy = 0.0;
+                std::uint32_t triggers = 0, skipped = 0;
+                double seen = 0.0, hit = 0.0, critPct = 0.0, mult = 1.0, perCrit = 0.0;
+                std::vector<double> gains;
+            } coc{};
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -276,7 +287,7 @@
         {
             constexpr float kRadius = 5000.0f;
             TurnShowcaseCamera();
-            RestorePlayerVitals(player, true, !g_showcase.keepWound);
+            RestorePlayerVitals(player, !g_showcase.keepMagicka, !g_showcase.keepWound);
             if (auto* values = player->AsActorValueOwner()) {
                 const auto drain = [&](RE::ActorValue value) { values->DamageActorValue(value, std::max(0.0f, values->GetActorValue(value))); };
                 if (g_showcase.drainStamina) drain(RE::ActorValue::kStamina);
@@ -631,6 +642,7 @@
 
 #include "AutoTestGear.inl"
 #include "AutoTestGems.inl"
+#include "AutoTestCoc.inl"
 
         std::vector<MeleeProbeAction> BuildShowcaseActions()
         {
@@ -641,6 +653,7 @@
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Tree) return BuildTreeActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) return BuildGemSceneActions();
+            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc) return BuildCocActions();
             ShowcaseScript script;
             auto& list = script.list;
             const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
@@ -1462,6 +1475,7 @@
                 // 금방 닫힌 창도 회전은 끝내므로 창이 끝낸 회전의 수도 본다.
                 show.since += frame;
                 show.sceneStart += frame;
+                show.coc.at += frame;
                 g_melee.actionStart += frame;
                 PressShowcaseSpinAgain(player);
                 return;
@@ -1508,7 +1522,8 @@
                 player->SetAngle({ 0.0f, 0.0f, show.yaw });
                 if (auto* map = RE::ControlMap::GetSingleton()) map->ToggleControls(static_cast<RE::ControlMap::UEFlag>(kNamesPlayerControls), true, false);
                 if (auto* calendar = RE::Calendar::GetSingleton(); calendar && calendar->gameHour) calendar->gameHour->value = 13.0f;
-                if (g_config && !g_cfg.dev10 && !g_hasSavedEnforceGemReq) {
+                // 치명타 시 시전 측정은 실제로 갖출 수 있는 빌드여야 하므로 요구 능력치를 그대로 본다.
+                if (g_config && !g_cfg.dev10 && !g_hasSavedEnforceGemReq && g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Coc) {
                     g_savedEnforceGemReq = std::exchange(g_config->enforceGemRequirements, false);
                     g_hasSavedEnforceGemReq = true;
                 }
@@ -1516,7 +1531,8 @@
                 // 개발판 시험은 화살 하나가 둘을 꿰뚫도록 한 줄로 세운다.
                 // 장비 장면은 은신과 조준을 보고 젬 장면은 적을 벌려 세우므로, 필요한 적만 그때그때 세운다.
                 const auto spots = g_cfg.dev10 ? std::vector{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
-                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems ? std::vector<std::pair<float, float>>{} :
+                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems ||
+                        g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc ? std::vector<std::pair<float, float>>{} :
                     std::vector{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
                 for (const auto& [forward, side] : spots) {
                     const auto handle = SpawnNpcInFrontOfPlayer(player, kGemsTargetNpcId, forward, side, 5000.0f, false);
