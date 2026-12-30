@@ -1238,8 +1238,22 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
 
     // ---- 저장과 불러오기. 불러온 뒤에도 같은 토템 하나가 남은 시간만큼 이어져야 한다. ----
+    // 해골 마법사의 몸도 저장에 섞여 들어간다. 불러온 뒤에는 옛 몸이 치워지고 하나만 서 있어야 한다.
+    const auto mageBodies = [] {
+        int count = 0;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (auto* tes = RE::TES::GetSingleton(); tes && player)
+            tes->ForEachReferenceInRange(player, 6000.0f, [&](RE::TESObjectREFR* ref) {
+                const auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (TotemWorld::IsCompanion(actor) && !actor->IsDisabled() && !actor->IsDeleted()) ++count;
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        return count;
+    };
     learnTotems({ 12054 });
-    script.Title("토템: 저장하고 불러온 뒤");
+    script.Title("토템과 해골 마법사: 저장하고 불러온 뒤");
+    light(kPowerSlot, { "gem.SkeletalStormMage", {} }, static_cast<std::uint16_t>(1u << kPowerSlot));
+    expect("저장할 해골 마법사", 4.0f, [mageBodies] { return RetinueRuntime::ViewForTest().mages == 1 && mageBodies() == 1; });
     placeTotem(230.0f, 40.0f, 1);
     custom([](RE::PlayerCharacter* p) {
         g_showcase.totemLeft = TotemRuntime::Save().state.entries[0].remaining;
@@ -1265,11 +1279,19 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         int standing = 0;
         if (const auto* lists = RE::ProcessLists::GetSingleton())
             for (const auto& handle : lists->highActorHandles)
-                if (const auto actor = handle.get(); actor && TotemRuntime::IsTotem(actor.get()) && !actor->IsDisabled() && !actor->IsDeleted()) ++standing;
+                if (const auto actor = handle.get(); actor && TotemRuntime::IsTotem(actor.get()) && !TotemWorld::IsCompanion(actor.get()) && !actor->IsDisabled() && !actor->IsDeleted()) ++standing;
         const double left = totems.count ? totems.entries[0].remaining : 0.0;
         LogInfo(std::format("showcase 토템 저장과 불러오기: 기록 {}기, 서 있는 포대 {}기, 남은 시간 {:.1f} → {:.1f}초.", totems.count, standing, g_showcase.totemLeft, left));
         if (totems.count != 1 || standing != 1 || !(left > 0.0) || left > g_showcase.totemLeft) ShowcaseFailed("토템이 저장과 불러오기 뒤에 이어지지 않음");
     });
     expect("불러온 토템이 제시간에 사라짐", 10.0f, [] { return TotemRuntime::Save().state.count == 0; });
+    // 옛 몸을 끄고 지우는 데 몇 초가 걸린다. 토템이 사라질 때까지 기다린 뒤에 센다.
+    custom([mageBodies](RE::PlayerCharacter*) {
+        if (!g_showcase.totemSaved) return;
+        const auto mages = RetinueRuntime::ViewForTest().mages;
+        const auto bodies = mageBodies();
+        LogInfo(std::format("showcase 해골 마법사 저장과 불러오기: 기록 {}기, 서 있는 몸 {}기.", mages, bodies));
+        if (mages != 1 || bodies != 1) ShowcaseFailed("해골 마법사의 몸이 저장과 불러오기 뒤에 하나가 아님");
+    });
     return list;
 }

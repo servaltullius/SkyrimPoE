@@ -45,7 +45,7 @@ param(
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @(),
     # showcase에서 한 묶음만 돌린다. cyclone은 회오리바람, gear는 고정 옵션 장비와 그 장비가 쓰는 젬, tree는 패시브 트리의 작동 표시, gems는 젬을 가득 채운 스킬 화면과 보조에 따라 달라지는 전투, coc는 갖춘 빌드의 치명타 시 시전 발동 횟수 측정이다.
-    [ValidateSet("", "cyclone", "gear", "tree", "gems", "coc")]
+    [ValidateSet("", "cyclone", "gear", "tree", "gems", "coc", "popular", "conditions")]
     [string]$Scenes = ""
 )
 
