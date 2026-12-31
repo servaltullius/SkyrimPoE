@@ -232,13 +232,13 @@ POE_TEST("Eviscerate counts native first hit once and extends final hits by vict
     POE_CHECK(seq.remaining == 8 && seq.strikes == 1 && seq.kills == 0);
 }
 
-POE_TEST("Eviscerate rejects unmeasured floor, a ledge or gradual excessive elevation")
+POE_TEST("Eviscerate crosses a hillside but rejects unmeasured floor or a ledge")
 {
-    POE_CHECK(Sword::Walkable(30, 0, 15));
-    POE_CHECK(!Sword::Walkable(33, 0, 26));
-    POE_CHECK(!Sword::Walkable(-17, 0, 0));
-    POE_CHECK(!Sword::Walkable(std::numeric_limits<double>::quiet_NaN(), 0, 0));
-    POE_CHECK(!Sword::Walkable(0, 0, std::numeric_limits<double>::infinity()));
+    double height = 0;
+    for (int i = 0; i < 20; ++i, height += 9) POE_CHECK(Sword::Walkable(height + 9, height));
+    POE_CHECK(Sword::Walkable(-16, 0) && !Sword::Walkable(-17, 0));
+    POE_CHECK(!Sword::Walkable(std::numeric_limits<double>::quiet_NaN(), 0));
+    POE_CHECK(!Sword::Walkable(0, std::numeric_limits<double>::infinity()));
 }
 
 POE_TEST("Sandblast grows by new disk radius without resetting ticks or extending forever")

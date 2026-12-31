@@ -868,7 +868,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             for (unsigned i = 1; i <= steps; ++i) {
                 auto point = from + dir * (length * static_cast<float>(i) / static_cast<float>(steps));
                 point.z = ProjectileRuntime::GroundZ(Player::GetSingleton(), point);
-                if (!Sword::Walkable(point.z, from.z, prev.z) || !Visible(prev + kChest, point + kChest)) return {};
+                if (!Sword::Walkable(point.z, prev.z) || !Visible(prev + kChest, point + kChest)) return {};
                 path.push_back(point);
                 prev = point;
             }
@@ -967,7 +967,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 const auto prev = e.at;
                 auto next = prev + e.direction * static_cast<float>(e.disk.intervalMs * 0.30);
                 next.z = ProjectileRuntime::GroundZ(Player::GetSingleton(), next);
-                if (!Sword::Walkable(next.z, prev.z, prev.z) || !Visible(prev + kChest, next + kChest)) return false;
+                if (!Sword::Walkable(next.z, prev.z) || !Visible(prev + kChest, next + kChest)) return false;
                 e.at = next;
                 const auto radius = static_cast<float>(e.disk.RadiusSkyrim((pulses.first + i) * e.disk.intervalMs));
                 for (const auto& t : Targets(scene, e.at, radius))

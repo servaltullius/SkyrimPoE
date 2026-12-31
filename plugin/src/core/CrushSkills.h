@@ -159,6 +159,6 @@ namespace SkyrimPoE::Core
         };
         [[nodiscard]] std::vector<std::size_t> Propagate(std::span<Trace> traces, Node at, double radius, double now);
 
-        [[nodiscard]] bool LeapSample(double first, double previous, double current) noexcept;
+        [[nodiscard]] bool LeapSample(double previous, double current) noexcept;
     }
 }

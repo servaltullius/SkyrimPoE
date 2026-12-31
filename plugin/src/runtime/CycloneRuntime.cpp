@@ -27,6 +27,7 @@
 #include "runtime/SoundEffects.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
+#include "runtime/SwordSkillRuntime.h"
 
 #include <random>
 
@@ -960,7 +961,7 @@ namespace SkyrimPoE::Runtime
                 // (결정 63 프렌지 양보 검사 뒤에 위치하므로 프렌지 양보 우선권 유지)
                 if (Core::CycloneStateMachine::IsStaggerStartEvent(evName)) {
                     const auto snap = g_statEngine->GetSnapshot();
-                    if (snap && snap->unwaveringStance) {
+                    if ((snap && snap->unwaveringStance) || SwordSkillRuntime::KeepsFooting()) {
                         g_telStaggersSwallowed.fetch_add(1, std::memory_order_relaxed);
                         return false;
                     }

@@ -260,7 +260,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
             PassiveRuntime::QueueInstantRecovery(stats.poeMaxLife * a.bannerLifePct / 100.0,
                 stats.bloodMagic ? 0.0 : stats.poeMaxMana * a.bannerManaPct / 100.0, generation);
             if (a.bannerCleanse) AilmentRuntime::ClearPlayerDamagingAilments(false);
-            ModelEffects::Play(ModelEffects::kBannerPlant, at, static_cast<float>(radius) / ModelEffects::kModelRadius, Core::kBannerPlantSec);
+            ModelEffects::Play(ModelEffects::kBanners[*index].plant, at, static_cast<float>(radius) / ModelEffects::kModelRadius, Core::kBannerPlantSec);
             SoundEffects::Play(SoundEffects::SoundCue::BannerPlant, at);
             return {};
         }
@@ -275,7 +275,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         [[nodiscard]] Sigil SigilOver(RE::Actor* target)
         {
             const float height = std::max(60.0f, target->GetHeight());
-            return { target->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, height + 46.0f }, std::clamp(height / 128.0f, 0.8f, 2.2f) };
+            // 넘어진 몸은 선 키만큼 위가 비어 있다. 가슴에서 재어 몸을 따라가게 한다.
+            const float above = std::max(0.0f, height - ModelEffects::ChestHeight(*target)) + 46.0f;
+            return { ModelEffects::BodyCenter(*target) + RE::NiPoint3{ 0.0f, 0.0f, above }, std::clamp(height / 128.0f, 0.8f, 2.2f) };
         }
 
         [[nodiscard]] std::string ApplyMarkTo(RE::Actor* target, const SlottedGem& gem,
@@ -384,11 +386,9 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
                 if (!(banner.clock.remaining > 0)) continue;
                 const auto scale = static_cast<float>(banner.radius) / ModelEffects::kModelRadius;
                 const float height = Core::BannerDrop(banner.clock.elapsed) - Core::BannerSunk(banner.clock.remaining);
-                ModelEffects::Hold(Owner::Banner, i * 2, ModelEffects::kBannerPole,
+                ModelEffects::Hold(Owner::Banner, i * 2, ModelEffects::kBanners[i].pole,
                     banner.at + RE::NiPoint3{ 0, 0, height }, 1.0f, banner.yaw);
-                ModelEffects::Hold(Owner::Banner, i * 2 + 1, ModelEffects::kBannerGround, banner.at, scale);
-                if (i) ModelEffects::Hold(Owner::Banner, 10 + i, i == 1 ? ModelEffects::kIronShards : ModelEffects::kDecayCoat,
-                    banner.at + RE::NiPoint3{ 0, 0, height + (i == 1 ? 0.0f : 95.0f) }, 0.75f);
+                ModelEffects::Hold(Owner::Banner, i * 2 + 1, ModelEffects::kBanners[i].ground, banner.at, scale);
                 if (!nearest || banner.at.GetDistance(feet) < nearest->at.GetDistance(feet)) nearest = &banner;
             }
             if (nearest) SoundEffects::Hold(SoundEffects::SoundCue::BannerLoop, nearest->at);

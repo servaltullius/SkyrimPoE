@@ -18,18 +18,18 @@ namespace SkyrimPoE::Runtime::CameraHold
         struct CloseUp
         {
             double left{}, age{};
-            bool walking{};  // 적을 베기 전부터 이동 키를 누르고 있었다
+            bool walking{};     // 적을 베기 전부터 이동 키를 누르고 있었다
+            bool approached{};  // 다가섰다. 다가설 자리가 없으면 넓은 장면을 그대로 둔다
         };
 
         struct State
         {
             Core::CameraHold hold;
             Core::CameraStyle style{};
-            Core::CameraPoint center{};
+            Core::CameraPoint start{}, center{};  // 시작한 자리의 가슴과 지금 화면의 한가운데
             Core::CameraAim wide{}, aim{};  // 처음 세운 방향과 지금 방향
             float way{ 1.0f };              // 천천히 도는 쪽
             double age{};
-            unsigned shot{};
             std::optional<CloseUp> closing;
             float distance{};
             float halfHeight{};     // 시작할 때의 시야. 도중에 시야각이 바뀌어도 앞뒤로 움직이지 않게 그대로 쓴다
@@ -41,9 +41,6 @@ namespace SkyrimPoE::Runtime::CameraHold
         State g_state;
         bool g_enabled{};
         std::atomic_bool g_reset{ false };
-        std::optional<Core::CameraStyle> g_styleForTest;
-
-        Core::CameraStyle Style() { return g_styleForTest.value_or(UserSettingsStore::Get()->flurryCamera); }
 
         const void* Space(const Player& player)
         {
@@ -82,7 +79,7 @@ namespace SkyrimPoE::Runtime::CameraHold
             if (!cell || !cell->GetbhkWorld()) return wanted;
             const auto forward = Core::ForwardOf(aim);
             const float reach = ProjectileRuntime::WallDistance(&player, { center[0], center[1], center[2] },
-                { -forward[0], -forward[1], -forward[2] }, wanted + kGap, true);
+                { -forward[0], -forward[1], -forward[2] }, wanted + kGap);
             return std::max(80.0f, reach - kGap);
         }
 
@@ -141,21 +138,42 @@ namespace SkyrimPoE::Runtime::CameraHold
             s.hold.Keep({ EyeOf(s.center, s.aim, s.distance), Core::TurnOf(s.aim), s.distance });
         }
 
-        // 그 자리에서 볼 때 다른 몸들이 캐릭터를 가리는 정도
-        float Blocked(const Player& player, const Core::CameraPoint& center, Core::CameraAim aim, float distance)
+        // 캐릭터 둘레에 선 다른 몸들의 가슴. 바닥에 누운 몸은 화면을 가리지 않는다.
+        std::vector<Core::CameraPoint> Standing(const Player& player, float height)
         {
+            std::vector<Core::CameraPoint> out;
             const auto* lists = RE::ProcessLists::GetSingleton();
-            if (!lists) return 0.0f;
-            const auto eye = EyeOf(center, aim, distance);
-            float sum = 0.0f;
+            if (!lists) return out;
             for (const auto& handle : lists->highActorHandles) {
                 const auto actor = handle.get();
                 if (!actor || actor.get() == &player || !actor->Is3DLoaded()) continue;
                 const auto at = ModelEffects::BodyCenter(*actor);
-                constexpr float kLying = 45.0f;  // 바닥에 누운 몸은 화면을 가리지 않는다
-                if (at.z > center[2] - kLying && at.z < center[2] + 160.0f) sum += Core::InTheWay(eye, aim.yaw, distance, { at.x, at.y, at.z });
+                constexpr float kLying = 45.0f;
+                if (at.z > height - kLying && at.z < height + 160.0f) out.push_back({ at.x, at.y, at.z });
             }
-            return sum;
+            return out;
+        }
+
+        // 한가운데를 카메라 쪽으로 미리 옮겨, 카메라 가까이 선 적에게 뛰어도 발이 화면 안에 남게 한다. 뛸 때마다 카메라가 따라가면 어지럽다.
+        Core::CameraPoint Lean(Player& player, const Core::CameraPoint& chest, Core::CameraAim aim, float distance, float halfHeight, std::span<const Point> foes)
+        {
+            constexpr float kPast = 160.0f;  // 적을 스쳐 지나 뒤에 서는 가장 먼 거리
+            float closest = 0.0f;
+            for (const auto& at : foes) closest = std::max(closest, Core::Nearer(chest, { at.x, at.y, at.z }, aim.yaw) + kPast);
+            const float reach = Core::NearReach(distance, aim.pitch, halfHeight, ModelEffects::ChestHeight(player));
+            const float wanted = std::min(closest - reach, 0.35f * distance);
+            if (!(wanted > 1.0f)) return chest;
+            const float shift = std::min(wanted, Room(player, chest, { aim.yaw, 0.0f }, wanted));
+            return { chest[0] - std::sin(aim.yaw) * shift, chest[1] - std::cos(aim.yaw) * shift, chest[2] };
+        }
+
+        // 시작한 자리와 벨 적들이 모두 들어오게 한가운데와 거리를 정한다.
+        void Settle(Player& player, float wanted, std::span<const Point> foes)
+        {
+            auto& s = g_state;
+            s.distance = Room(player, s.start, s.aim, wanted);
+            s.center = Lean(player, s.start, s.aim, s.distance, s.halfHeight, foes);
+            s.distance = Room(player, s.center, s.aim, wanted);
         }
 
         // 다가선 동안에는 화면 표시를 감춘다. 다른 창이 열리면 바로 돌려준다.
@@ -205,16 +223,21 @@ namespace SkyrimPoE::Runtime::CameraHold
 
     void Enable() { g_enabled = true; }
 
-    void Keep(Player& player, float radius, double dt)
+    void Keep(Player& player, float radius, std::span<const Point> foes, double dt)
     {
         auto* camera = RE::PlayerCamera::GetSingleton();
         const auto* root = camera ? camera->cameraRoot.get() : nullptr;
         auto& s = g_state;
-        const auto style = Style();
+        const auto style = UserSettingsStore::Get()->flurryCamera;
         if (!root || !g_enabled || g_reset.load() || style == Core::CameraStyle::Follow) return;
         const auto chest = ChestOf(player);
         const bool starting = !s.hold.Active();
-        if (starting) s.halfHeight = HalfHeight();
+        // 1인칭과 3인칭의 시야각이 다른 구성이 있다. 3인칭으로 바뀐 뒤의 값을 알 때까지 다시 잰다.
+        constexpr double kSwitchSec = 0.25;
+        constexpr float kSame = 0.01f;
+        const float seen = starting || (s.firstPerson && s.age < kSwitchSec) ? HalfHeight() : s.halfHeight;
+        const bool resized = !starting && std::abs(seen - s.halfHeight) > kSame;
+        if (starting || resized) s.halfHeight = seen;
         const float wanted = Core::HoldDistance(radius, s.halfHeight);
         if (starting) {
             const bool first = camera->IsInFirstPerson();
@@ -222,16 +245,15 @@ namespace SkyrimPoE::Runtime::CameraHold
             Wrap();
             const auto live = PoseOf(*root);
             const auto aim = Core::AimOf(live.turn);
-            s.center = chest;
             s.style = style;
             s.wide = { aim.yaw, Core::HoldPitch(aim.pitch, wanted, [&](float pitch) { return Room(player, chest, { aim.yaw, pitch }, wanted); }) };
             const auto beside = [&](float way) { return Room(player, chest, { s.wide.yaw + way * Core::CameraDrift::kMost, s.wide.pitch }, wanted); };
             s.way = beside(1.0f) >= beside(-1.0f) ? 1.0f : -1.0f;  // 트인 쪽으로 돈다
             s.age = 0.0;
-            s.shot = 0;
             s.closing.reset();
             s.aim = s.wide;
-            s.distance = Room(player, chest, s.aim, wanted);
+            s.start = chest;
+            Settle(player, wanted, foes);
             s.space = Space(player);
             s.firstPerson = first;
             s.seconds = s.unseen = 0.0;
@@ -242,15 +264,17 @@ namespace SkyrimPoE::Runtime::CameraHold
                 SlowMoment::Stop();
                 s.hold.Glide(Core::CameraHold::kInSec);
             }
+            if (resized) {
+                Settle(player, wanted, foes);
+                s.hold.Glide(Core::CameraHold::kInSec);
+            }
             s.age += dt;
             const auto shot = Core::ShotAt(s.style, s.wide, s.way, s.age);
-            const bool cut = std::exchange(s.shot, shot.index) != shot.index;
             s.aim = shot.aim;
-            // 카메라 쪽으로 다가온 캐릭터의 발이 화면 아래로 잘리지 않을 만큼만 놓아둔다.
-            s.center = cut ? chest : Core::FollowSlowly(s.center, chest, 0.36f * s.distance, dt);
-            const float room = Room(player, s.center, s.aim, wanted * shot.distance);
-            s.distance = cut ? room : Core::EaseDistance(s.distance, room, dt);
-            if (cut) s.hold.Glide(0.0);
+            // 캐릭터가 화면을 벗어나려 할 때만 천천히 따라간다.
+            const float leash = Core::Leash(s.center, chest, s.aim, s.distance, s.halfHeight, ModelEffects::ChestHeight(player));
+            s.center = Core::FollowSlowly(s.center, chest, leash, dt);
+            s.distance = Core::EaseDistance(s.distance, Room(player, s.center, s.aim, wanted * shot.distance), dt);
         }
         Place();
     }
@@ -258,32 +282,39 @@ namespace SkyrimPoE::Runtime::CameraHold
     bool Finish(Player& player, const Point& toward, std::span<const Point> fallen)
     {
         auto& s = g_state;
-        const bool cut = s.style == Core::CameraStyle::Cuts;
-        if (!s.hold.Active() || s.hold.Leaving() || (!cut && s.style != Core::CameraStyle::Film)) return false;
+        if (!s.hold.Active() || s.hold.Leaving() || s.style != Core::CameraStyle::Film) return false;
         const float facing = std::atan2(toward.x, toward.y), wanted = Core::CloseDistance(s.halfHeight);
         const auto chest = ChestOf(player);
-        // 덜 돌고, 벽에 막히지 않고, 다른 몸이 앞을 가리지 않고, 벤 적이 캐릭터 옆에 함께 보이는 자리를 고른다.
-        struct View { Core::CameraAim aim; Core::CameraPoint center; float room, cost; } best{ .cost = std::numeric_limits<float>::max() };
+        const auto bodies = Standing(player, chest[2]);
+        constexpr float kTouch = 60.0f, kGraze = 100.0f;  // 이보다 가까이 지나면 머리나 어깨를 뚫고, 이만큼 떨어지면 스치지 않는다
+        // 덜 돌고, 벽에 막히지 않고, 지나는 길이나 앞에 선 몸이 없고, 벤 적이 캐릭터 옆에 함께 보이는 자리를 고른다.
+        struct View { Core::CameraAim aim; Core::CameraPoint center; float room, passing, cost; } best{ .cost = std::numeric_limits<float>::max() };
         for (const float aside : { Core::kCloseAside, 0.35f, 1.0f, 1.4f }) {
             for (const float side : { 1.0f, -1.0f }) {
-                const auto aim = Core::CloseAim(s.aim, facing, side * aside, cut ? std::numbers::pi_v<float> : Core::kCloseTurnMost);
+                const auto aim = Core::CloseAim(s.aim, facing, side * aside);
                 const auto center = fallen.empty() ? chest : Core::BetweenThem(chest, { fallen[0].x, fallen[0].y, fallen[0].z }, aim.yaw);
                 const float room = Room(player, center, aim, wanted);
                 const auto eye = EyeOf(center, aim, room);
                 float missing = 0.0f, weight = 0.9f;  // 방금 벤 적이 가장 중요하다
                 for (const auto& at : fallen) missing += std::exchange(weight, 0.4f) * Core::OutOfFrame(eye, aim.yaw, { at.x, at.y, at.z });
-                const float cost = missing + (cut ? 0.2f : 0.5f) * std::abs(aim.yaw - s.aim.yaw) + 0.4f * std::abs(aside - Core::kCloseAside) +
-                    1.5f * Blocked(player, center, aim, room) + 6.0f * std::max(0.0f, 0.8f - room / wanted);
-                if (cost < best.cost) best = { aim, center, room, cost };
+                float hidden = 0.0f, passing = kGraze;
+                for (const auto& body : bodies) {
+                    hidden += Core::InTheWay(eye, aim.yaw, room, body);
+                    passing = std::min(passing, Core::Passing(s.hold.Shown(), { eye, Core::TurnOf(aim), room }, body));
+                }
+                const float cost = missing + 0.5f * std::abs(aim.yaw - s.aim.yaw) + 0.4f * std::abs(aside - Core::kCloseAside) +
+                    1.5f * hidden + 6.0f * std::max(0.0f, 0.8f - room / wanted) + 4.0f * (1.0f - passing / kGraze) + (passing < kTouch ? 100.0f : 0.0f);
+                if (cost < best.cost) best = { aim, center, room, passing, cost };
             }
         }
         s.closing = CloseUp{ .left = 2.5, .walking = Walks() };
-        // 좁은 곳에서는 몸이 화면을 덮으므로 넓은 장면을 그대로 둔다.
-        if (best.room >= 0.55f * wanted) {
+        // 좁은 곳에서는 몸이 화면을 덮고, 길이 막힌 곳에서는 카메라가 몸을 뚫는다. 그때는 넓은 장면을 그대로 둔다.
+        if (best.room >= 0.55f * wanted && best.passing >= kTouch) {
+            s.closing->approached = true;
             s.center = best.center;
             s.aim = best.aim;
             s.distance = best.room;
-            s.hold.Glide(cut ? 0.0 : Core::CameraHold::kCloseSec);
+            s.hold.Glide(Core::CameraHold::kCloseSec);
         }
         SlowMoment::Start(0.28f, 0.34);
         return true;
@@ -292,19 +323,23 @@ namespace SkyrimPoE::Runtime::CameraHold
     void FinalBeat()
     {
         if (!g_state.closing) return;
-        // 끊어 돌아오는 방식은 적이 공중에 떠 있는 동안 끊지 않게 더 머문다.
-        g_state.closing->left = g_state.style == Core::CameraStyle::Cuts ? 1.20 : 0.95;
+        g_state.closing->left = 0.95;
         SlowMoment::Start(0.32f, 0.26);
     }
 
-    void Release()
+    // 다가선 장면을 끝내고 천천히 물러난다. 화면 표시는 카메라가 다 돌아온 뒤에 돌아온다.
+    static void LetGo()
     {
         auto& s = g_state;
         if (!std::exchange(s.closing, std::nullopt)) return;
         SlowMoment::Stop();
-        // 끊어 바꾸는 방식은 돌아올 때도 끊는다. 앞에서 등 뒤까지 돌아가면 어지럽다.
-        if (s.style == Core::CameraStyle::Cuts) Leave(RE::PlayerCamera::GetSingleton());
-        else s.hold.Release(0.70);
+        s.hold.Release(0.70);
+    }
+
+    void Release()
+    {
+        LetGo();
+        HideDisplay(false);
     }
 
     std::optional<float> Heading() { return g_state.hold.Active() ? std::optional{ g_state.aim.yaw } : std::nullopt; }
@@ -333,21 +368,22 @@ namespace SkyrimPoE::Runtime::CameraHold
         if (!s.closing) return;
         s.closing->age += dt;
         s.closing->left -= dt;
-        if (s.closing->left <= 0.0 || Taken(*player, *s.closing)) {
-            Release();
-            return;
+        if (Taken(*player, *s.closing)) return Release();
+        if (s.closing->left <= 0.0) return LetGo();
+        if (s.closing->approached) {
+            s.center = Core::FollowSlowly(s.center, ChestOf(*player), Core::kCloseShift + 15.0f, dt);
+            // 다가선 뒤에도 조금씩 더 다가간다.
+            const float closer = Core::CloseDistance(s.halfHeight) * (1.0f - 0.12f * static_cast<float>(std::min(1.0, s.closing->age / 2.0)));
+            s.distance = Core::EaseDistance(s.distance, Room(*player, s.center, s.aim, closer), dt);
         }
-        s.center = Core::FollowSlowly(s.center, ChestOf(*player), Core::kCloseShift + 15.0f, dt);
-        // 다가선 뒤에도 조금씩 더 다가간다.
-        const float closer = Core::CloseDistance(s.halfHeight) * (1.0f - 0.12f * static_cast<float>(std::min(1.0, s.closing->age / 2.0)));
-        s.distance = Core::EaseDistance(s.distance, Room(*player, s.center, s.aim, closer), dt);
         Place();
     }
 
     void Update(double dt, bool paused)
     {
         if (!paused) Advance(dt);
-        HideDisplay(g_state.closing.has_value() && !g_reset.load() && !MenuTakes());
+        const bool closing = g_state.closing.has_value() || (g_hidden.load() && g_state.hold.Leaving());
+        HideDisplay(closing && !g_reset.load() && !MenuTakes());
     }
 
     void Reset()
@@ -361,5 +397,4 @@ namespace SkyrimPoE::Runtime::CameraHold
     bool Settled() { return g_state.hold.Settled(); }
     float Distance() { return g_state.distance; }
     bool Closing() { return g_state.closing.has_value(); }
-    void SetStyleForTest(std::optional<Core::CameraStyle> style) { g_styleForTest = style; }
 }

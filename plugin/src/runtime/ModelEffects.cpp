@@ -72,7 +72,16 @@ namespace SkyrimPoE::Runtime::ModelEffects
         void Place(RE::BSTempEffectParticle& effect, F&& change)
         {
             change(effect.particleEffectTransform);
-            if (auto* node = effect.particleObject.get()) change(node->local);
+            auto* node = effect.particleObject.get();
+            if (!node) return;
+            // 엔진은 화면 밖의 이펙트를 갱신하지 않는다. 그대로 두면 화면 밖에서 태어난 것은 그 자리에 멈춰 화면으로 들어오지 못한다.
+            // 지난번에 옮긴 자리가 아직 반영되지 않았으면 직접 갱신한다.
+            const bool stuck = node->world.translate.GetDistance(node->local.translate) > 1.0f;
+            change(node->local);
+            if (stuck) {
+                RE::NiUpdateData data{};
+                node->Update(data);
+            }
         }
 
         // forward의 길이가 없으면 돌리지 않는다.
@@ -98,7 +107,9 @@ namespace SkyrimPoE::Runtime::ModelEffects
                 return nullptr;
             }
             // NiPoint3를 받는 쪽은 회전이 아니라 법선이라 영벡터를 주면 모델이 점으로 찌그러진다. 행렬을 받는 쪽을 쓴다.
-            return RE::BSTempEffectParticle::Spawn(cell, seconds, model, turned, at, scale, kCloneModel, nullptr);
+            auto* effect = RE::BSTempEffectParticle::Spawn(cell, seconds, model, turned, at, scale, kCloneModel, nullptr);
+            if (!effect) Complain(model, "엔진이 이펙트를 만들지 않음");
+            return effect;
         }
     }
 

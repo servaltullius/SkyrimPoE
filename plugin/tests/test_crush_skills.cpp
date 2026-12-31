@@ -231,10 +231,9 @@ POE_TEST("Fissure propagation follows connected paths and observes each individu
     traces[1].until = 1;
     POE_CHECK(Crush::Propagate(traces, {}, 5, 1).size() == 1);
     POE_CHECK(Crush::Propagate(traces, {}, 5, 8).empty());
-    POE_CHECK(Crush::LeapSample(0, 28, 48));
-    POE_CHECK(!Crush::LeapSample(0, 30, 49));
-    POE_CHECK(!Crush::LeapSample(0, 0, -21));
-    POE_CHECK(!Crush::LeapSample(0, 0, std::numeric_limits<double>::quiet_NaN()));
+    POE_CHECK(Crush::LeapSample(80, 100));
+    POE_CHECK(!Crush::LeapSample(0, -21));
+    POE_CHECK(!Crush::LeapSample(0, std::numeric_limits<double>::quiet_NaN()));
 }
 
 void CheckDevCrushSkills(const SkyrimPoE::Core::DataPack& pack)

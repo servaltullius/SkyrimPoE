@@ -240,8 +240,8 @@ namespace SkyrimPoE::Core::SwordSkills
         return gloryPerPower * MonsterPower(rarity, unique) * (unique ? uniqueMult : 1.0);
     }
 
-    bool Walkable(double height, double fromHeight, double lastHeight) noexcept
+    bool Walkable(double height, double lastHeight) noexcept
     {
-        return std::isfinite(height) && std::abs(height - fromHeight) <= 32 && std::abs(height - lastHeight) <= 16;
+        return std::isfinite(height) && std::abs(height - lastHeight) <= 16;
     }
 }

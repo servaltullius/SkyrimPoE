@@ -163,6 +163,14 @@ POE_TEST("Frost Wall tracks fast projectile segments including side, top and dep
     POE_CHECK(CrossesCrystal({ 0, 0, 120 }, { 0, 0, -100 }));
     POE_CHECK(!CrossesCrystal({ -120, 36, 80 }, { 140, 36, 80 }));
     POE_CHECK(!CrossesCrystal({ 0, 0, 120 }, { 0, 0, 106 }));
+    for (const double start : { -57.0, -26.0, -10.0, 0.0, 40.0 }) {
+        double across = start;
+        int steps = 0;
+        for (; WallShove(across, 1.0 / 60) != 0 && steps < 60; ++steps) across += WallShove(across, 1.0 / 60);
+        POE_CHECK_NEAR(across, start < -25 ? -58.0 : 58.0, 1e-6);
+        POE_CHECK(steps <= 13);
+    }
+    POE_CHECK(WallShove(58, 1) == 0 && WallShove(-300, 1) == 0 && WallShove(0, 0) == 0);
     POE_CHECK(!CrossesCrystal({ 0, 0, -5 }, { 0, 0, -2 }));
 }
 

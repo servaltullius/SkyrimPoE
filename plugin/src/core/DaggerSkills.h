@@ -171,6 +171,6 @@ namespace SkyrimPoE::Core
         // 돌진 선에서 지금까지 나아간 거리(along)를 뺀, 이번에 더 옮길 거리. 스스로 걸어서 이미 지났으면 0이다.
         [[nodiscard]] double DashAdvance(double length, unsigned segments, unsigned segment, double along) noexcept;
         [[nodiscard]] unsigned Contacts(double oldAngle, double newAngle, double angle) noexcept;
-        [[nodiscard]] bool Walkable(double z, double start, double last) noexcept;
+        [[nodiscard]] bool Walkable(double z, double last) noexcept;
     }
 }

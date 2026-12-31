@@ -28,6 +28,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             std::uint64_t linked{};
             RE::NiPoint3 origin, feet;
             float yaw{};  // 겨누는 쪽
+            std::uint32_t shots{};  // 쏠 때마다 시위와 팔의 모델을 새로 튼다
             Core::MirageStats data;
             Core::SkillSlot skill;
             Core::CrossbowMagazine magazine;
@@ -174,6 +175,7 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             current.yaw = std::atan2(-source.direction[0], source.direction[1]);
             const auto launched = BowCombatRuntime::LaunchDerived(shot, flight, epoch);
             if (!launched) return retry;
+            ++current.shots;
             if (recharge > 0) (void)grenades.SpendVolley(launched, recharge);
             if (gem.IsHail()) {
                 (void)current.hail.Reserve(item.instanceId);
@@ -275,8 +277,10 @@ namespace SkyrimPoE::Runtime::BowMirageRuntime
             if (current.linked != current.skill.gem.instanceId) current.clock.remaining = 0;
             else current.clock.untilNext = Shoot(current, player, weapon, stats, epoch);
         }
-        if (current.clock.remaining > 0)
+        if (current.clock.remaining > 0) {
             ModelEffects::Hold(ModelEffects::Owner::Status, kShape, ModelEffects::kMirageArcher, current.feet, player->GetScale(), current.yaw);
+            ModelEffects::Hold(ModelEffects::Owner::Status, kShape + 1 + current.shots % 4, ModelEffects::kMirageShot, current.feet, player->GetScale(), current.yaw);
+        }
         std::scoped_lock lock(guard);
         if (epoch == BowCombatRuntime::Epoch()) mirage = std::move(current);
     }

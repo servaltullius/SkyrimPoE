@@ -170,6 +170,9 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Sword },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분이 없으면 보통 강공격", 2.0f },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분 셋을 쓰는 연타", 3.4f, {}, {}, Given::Frenzy },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 적이 모두 막아도 이어지는 연타", 3.4f, {}, {}, Given::Frenzy, false, true },
+        { Action::Close },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 1인칭에서 시작한 연타", 3.4f, {}, {}, Given::Frenzy, true },
         { Action::Frail },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 마지막 적까지 쓰러뜨리는 연타", 5.0f, {}, {}, Given::Frenzy },
     };

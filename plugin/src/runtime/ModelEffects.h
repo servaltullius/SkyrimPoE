@@ -75,9 +75,18 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr TrailModel kCycloneLightning{ "SkyrimPoE\\vfx\\cyclone_lightning.nif", "SkyrimPoE\\vfx\\cyclone_lightning_end.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low.nif", "SkyrimPoE\\vfx\\cyclone_lightning_low_end.nif" };
 
     // 포효 키로 쓰는 스킬과 새 석궁 젬(결정 549)
-    inline constexpr const char* kBannerPlant = "SkyrimPoE\\vfx\\banner_plant.nif";    // 꽂는 순간의 물결. 반경에 맞춘다
-    inline constexpr const char* kBannerPole = "SkyrimPoE\\vfx\\banner_pole.nif";      // 서 있는 깃발. 반복. 발밑
-    inline constexpr const char* kBannerGround = "SkyrimPoE\\vfx\\banner_ground.nif";  // 범위를 알리는 바닥. 반복. 반경에 맞춘다
+    // 깃발 하나의 모델 셋. 천과 문양과 빛이 깃발마다 다르다.
+    struct BannerModel
+    {
+        const char* plant;   // 꽂는 순간의 물결. 반경에 맞춘다
+        const char* pole;    // 서 있는 깃발. 반복. 발밑
+        const char* ground;  // 범위를 알리는 바닥. 반복. 반경에 맞춘다
+    };
+    inline constexpr std::array<BannerModel, 3> kBanners{ {
+        { "SkyrimPoE\\vfx\\banner_plant.nif", "SkyrimPoE\\vfx\\banner_pole.nif", "SkyrimPoE\\vfx\\banner_ground.nif" },                             // 전쟁
+        { "SkyrimPoE\\vfx\\banner_plant_defiance.nif", "SkyrimPoE\\vfx\\banner_pole_defiance.nif", "SkyrimPoE\\vfx\\banner_ground_defiance.nif" },  // 저항
+        { "SkyrimPoE\\vfx\\banner_plant_dread.nif", "SkyrimPoE\\vfx\\banner_pole_dread.nif", "SkyrimPoE\\vfx\\banner_ground_dread.nif" },           // 공포
+    } };
     inline constexpr const char* kMarkSigil = "SkyrimPoE\\vfx\\mark_sigil.nif";        // 머리 위 징표. 반복
     inline constexpr const char* kMarkBurst = "SkyrimPoE\\vfx\\mark_burst.nif";        // 징표의 발동. 가슴
     inline constexpr const char* kOfferingRaise = "SkyrimPoE\\vfx\\offering_raise.nif";  // 말뚝이 솟는 순간. 발밑
@@ -221,7 +230,8 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kWindStage = "SkyrimPoE\\vfx\\wind_stage.nif";  // 바람의 무희 한 단계. 반복. 고리의 한가운데
     inline constexpr const char* kGhostStage = "SkyrimPoE\\vfx\\ghost_stage.nif";  // 혼의 춤에 모인 혼 하나. 반복. 도는 원의 한가운데
     inline constexpr const char* kLivingBomb = "SkyrimPoE\\vfx\\living_bomb.nif";  // 몸에 붙은 살아있는 폭탄. 반복. 가슴
-    inline constexpr const char* kMirageArcher = "SkyrimPoE\\vfx\\mirage_archer.nif";  // 신기루 궁수. 반복. 발밑, +Y가 겨누는 쪽
+    inline constexpr const char* kMirageArcher = "SkyrimPoE\\vfx\\mirage_archer.nif";  // 신기루 궁수의 몸과 활. 반복. 발밑, +Y가 겨누는 쪽
+    inline constexpr const char* kMirageShot = "SkyrimPoE\\vfx\\mirage_shot.nif";  // 같은 자리에 겹치는 시위와 당기는 팔. 한 발마다 새로 튼다. 끝나면 당긴 채로 멈춘다
     inline constexpr const char* kOilPool = "SkyrimPoE\\vfx\\oil_pool.nif";  // 기름 웅덩이. 반복. 바닥. 반경에 맞춘다
     inline constexpr const char* kOilCoat = "SkyrimPoE\\vfx\\oil_coat.nif";  // 기름이 묻은 적. 반복. 발밑
     inline constexpr const char* kWhisperLink = "SkyrimPoE\\vfx\\whisper_link.nif";  // 저주받은 자의 속삭임에 묶인 두 몸. +Y로 200
@@ -251,6 +261,8 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kArrowStreakLightning = "SkyrimPoE\\vfx\\arrow_streak_lightning.nif";  // 방금 지나간 화살의 자취. +Y로 100, 끝이 맞은 자리
     inline constexpr const char* kArrowStreakCold = "SkyrimPoE\\vfx\\arrow_streak_cold.nif";
     inline constexpr const char* kArrowStreakPoison = "SkyrimPoE\\vfx\\arrow_streak_poison.nif";
+    inline constexpr const char* kBoltStreak = "SkyrimPoE\\vfx\\bolt_streak.nif";  // 쇠뇌 토템의 화살이 지나간 자취. +Y로 100, 끝이 맞은 자리
+    inline constexpr const char* kBoltLaunch = "SkyrimPoE\\vfx\\bolt_launch.nif";  // 쇠뇌 토템이 쏘는 순간. +Y가 앞
     inline constexpr const char* kIcePuff = "SkyrimPoE\\vfx\\ice_puff.nif";  // 얼음 화살이 맞은 자리
     inline constexpr const char* kOilSplash = "SkyrimPoE\\vfx\\oil_splash.nif";  // 기름 유탄이 깨진 자리. 바닥. 반경에 맞춘다
 

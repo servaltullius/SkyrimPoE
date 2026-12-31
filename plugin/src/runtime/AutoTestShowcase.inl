@@ -88,6 +88,7 @@
             unsigned beats = 0;
             std::map<RE::FormID, float> lifeSeen;  // 바로 앞 프레임에 본 표적의 생명
             bool guarded = false;               // 세운 적이 모두 막는다
+            bool guardChain = false;            // 내장 적출의 연타가 열리면 막기 시작한다
             bool bracing = false;               // 플레이어가 방패를 들고 버틴다
             bool lively = false;                // 세운 적이 숨 쉬고 움찔한다. AI를 끄면 동작까지 멈춘다
             float refillLife = 0.0f;            // 0보다 크면 최대 생명이 이 값 이상인 적은 절반까지 줄 때마다 다시 채운다
@@ -116,13 +117,13 @@
             // 카메라를 세워 둔 동안 카메라와 캐릭터가 한 갱신에 옮겨 간 가장 먼 거리
             struct CameraWatch
             {
-                unsigned ticks = 0, closing = 0;
-                float slowest = 1.0f;
+                unsigned ticks = 0, closing = 0, cropped = 0;
+                float slowest = 1.0f, lowest = 0.0f;  // lowest는 넓은 장면에서 두 발과 발끝이 가장 낮았던 자리. 1이 화면의 맨 아래다
+                float brushed = std::numeric_limits<float>::max();  // 다가서는 카메라가 다른 사람의 머리에 가장 가까웠던 거리
                 float step = 0.0f, turnedDeg = 0.0f, leap = 0.0f, away = 0.0f, distance = 0.0f, halfHeight = 0.0f;
                 bool settled = false;
                 RE::NiPoint3 at{}, forward{}, player{};
             } camera{};
-            Core::CameraStyle style{ Core::CameraStyle::Film };
             std::string scene;                 // 지금 장면의 이름
             HitImpact::Stats impacts{};        // 이 장면이 시작할 때까지의 맞은 반응
             HitReaction::Stats reactions{};
@@ -302,6 +303,13 @@
             return minions;
         }
 
+        std::optional<RE::NiPoint3> BoneAt(const RE::Actor& actor, const char* name)
+        {
+            auto* root = actor.Get3D(false);
+            const auto* bone = root ? root->GetObjectByName(name) : nullptr;
+            return bone ? std::optional{ bone->world.translate } : std::nullopt;
+        }
+
         void SampleShowcaseCamera(const RE::PlayerCharacter* player)
         {
             const auto* camera = RE::PlayerCamera::GetSingleton();
@@ -323,7 +331,22 @@
                 seen.distance = std::max(seen.distance, CameraHold::Distance());
                 const auto& view = eye->GetRuntimeData2().viewFrustum;
                 seen.halfHeight = (view.fTop - view.fBottom) / 2;
+                if (!CameraHold::Closing() && seen.halfHeight > 0.0f) {
+                    const auto below = camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -1.0f };
+                    float low = 0.0f;
+                    for (const char* bone : { "NPC L Foot [Lft ]", "NPC R Foot [Rft ]", "NPC L Toe0 [LToe]", "NPC R Toe0 [RToe]" }) {
+                        const auto way = BoneAt(*player, bone).value_or(here) - at;
+                        const float ahead = way.Dot(forward);
+                        low = std::max(low, ahead > 1.0f ? way.Dot(below) / ahead / seen.halfHeight : 9.0f);
+                    }
+                    seen.lowest = std::max(seen.lowest, low);
+                    seen.cropped += low > 1.0f;
+                }
             }
+            if (CameraHold::Closing())
+                for (const auto& handle : g_melee.targets)
+                    if (const auto foe = handle.get())
+                        if (const auto head = BoneAt(*foe, "NPC Head [Head]")) seen.brushed = std::min(seen.brushed, head->GetDistance(at));
             seen.settled = settled;
             seen.at = at;
             seen.forward = forward;
@@ -345,6 +368,7 @@
 
         void KeepShowcaseFoes()
         {
+            if (g_showcase.guardChain && CameraHold::Active()) g_showcase.guarded = true;
             for (std::size_t i = 0; i < g_melee.targets.size(); ++i) {
                 const auto& handle = g_melee.targets[i];
                 const auto foe = handle.get();

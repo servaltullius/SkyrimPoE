@@ -169,6 +169,52 @@ POE_TEST("The held view follows only when the player leaves it far behind (decis
     POE_CHECK_NEAR(center[0], 550.0, 1.0);
 }
 
+POE_TEST("A leap toward the held camera keeps the feet in the picture (decision 581)")
+{
+    constexpr float kChest = 78.0f;
+    // 화면에서 발이 놓이는 높이. 1이 화면의 맨 아래다.
+    const auto foot = [](float distance, float pitch, float half, float toward) {
+        const CameraAim aim{ 0.0f, pitch };
+        const auto forward = ForwardOf(aim);
+        const float y = forward[1] * distance - toward, z = forward[2] * distance - kChest;  // 카메라에서 발까지
+        return -(y * std::sin(pitch) + z * std::cos(pitch)) / (y * forward[1] + z * forward[2]) / half;
+    };
+    for (const float distance : { 600.0f, 930.0f, 1150.0f }) {
+        for (const float pitch : { 0.12f, 0.35f, 0.52f, 0.95f }) {
+            for (const float half : { 0.36f, 0.47f }) {
+                const float reach = NearReach(distance, pitch, half, kChest);
+                POE_CHECK(reach > 0.0f && reach < distance);
+                POE_CHECK_NEAR(foot(distance, pitch, half, reach), 0.84, 0.01);
+            }
+        }
+    }
+    const CameraAim aim{ 1.1f, 0.52f };
+    const auto away = [&](float toward, float side) {
+        return CameraPoint{ -std::sin(aim.yaw) * toward + std::cos(aim.yaw) * side, -std::cos(aim.yaw) * toward - std::sin(aim.yaw) * side, 0 };
+    };
+    POE_CHECK_NEAR(Nearer({}, away(300, 80), aim.yaw), 300.0, 0.01);
+    const float behind = Leash({}, away(-400, 0), aim, 930, 0.36f, kChest), ahead = Leash({}, away(400, 0), aim, 930, 0.36f, kChest);
+    POE_CHECK_NEAR(behind, 0.36 * 930, 0.01);
+    POE_CHECK(ahead < behind);
+    POE_CHECK_NEAR(ahead, NearReach(930, aim.pitch, 0.36f, kChest), 0.01);
+    POE_CHECK(Leash({}, away(400, 0), aim, 150, 0.36f, kChest) >= 0.2f * 150);  // 좁은 방에서도 뛸 때마다 따라다니지는 않는다
+}
+
+POE_TEST("The gliding camera sees who stands along its way, not only at its end (decision 581)")
+{
+    const auto pose = [](CameraPoint center, CameraAim aim, float distance) {
+        const auto forward = ForwardOf(aim);
+        return CameraPose{ { center[0] - forward[0] * distance, center[1] - forward[1] * distance, center[2] - forward[2] * distance }, TurnOf(aim), distance };
+    };
+    const auto wide = pose({ 0, 0, 78 }, { 0, 0.52f }, 930);
+    const auto straight = pose({ 0, 100, 78 }, { 0, -0.10f }, 326), aside = pose({ 0, 100, 78 }, { 0.35f, -0.10f }, 326);
+    const CameraPoint chest{ 0, -396, 90 };
+    const auto apart = [&](const CameraPose& at) { return std::hypot(at.at[0] - chest[0], at.at[1] - chest[1], at.at[2] - chest[2]); };
+    POE_CHECK(apart(straight) > 120 && apart(wide) > 120);
+    POE_CHECK(Passing(wide, straight, chest) < 45);
+    POE_CHECK(Passing(wide, aside, chest) > 90);
+}
+
 POE_TEST("The film camera drifts too slowly to notice and never turns far (decision 581)")
 {
     const CameraAim wide{ 2.9f, 0.52f };
@@ -176,29 +222,14 @@ POE_TEST("The film camera drifts too slowly to notice and never turns far (decis
     POE_CHECK(last.aim.yaw == wide.yaw && last.distance == 1.0f);
     for (double t = kFrame; t < 12; t += kFrame) {
         const auto now = ShotAt(CameraStyle::Film, wide, -1.0f, t);
-        POE_CHECK(now.index == 0 && now.aim.pitch == wide.pitch);
+        POE_CHECK(now.aim.pitch == wide.pitch);
         POE_CHECK(now.aim.yaw <= last.aim.yaw && last.aim.yaw - now.aim.yaw < 0.2f * static_cast<float>(kFrame));
         POE_CHECK(now.distance <= last.distance && now.distance > 0.8f);
         last = now;
     }
     POE_CHECK(wide.yaw - last.aim.yaw > 0.3f && wide.yaw - last.aim.yaw <= CameraDrift::kMost);
     const auto still = ShotAt(CameraStyle::Wide, wide, 1.0f, 5.0);
-    POE_CHECK(still.aim.yaw == wide.yaw && still.distance == 1.0f && still.index == 0);
-}
-
-POE_TEST("The cuts camera changes shot at a steady beat and opens on the wide one (decision 581)")
-{
-    const CameraAim wide{ 0.4f, 0.52f };
-    POE_CHECK(ShotAt(CameraStyle::Cuts, wide, 1.0f, 0.0).aim.yaw == wide.yaw);
-    POE_CHECK(ShotAt(CameraStyle::Cuts, wide, 1.0f, 0.85).index == 0);  // 짧은 연타는 끊지 않는다
-    unsigned cuts = 0, last = 0;
-    for (double t = 0; t < 2.2; t += kFrame) {
-        const auto shot = ShotAt(CameraStyle::Cuts, wide, 1.0f, t);
-        cuts += shot.index != last;
-        last = shot.index;
-        POE_CHECK(shot.distance >= 0.5f && shot.distance <= 1.0f && shot.aim.pitch > 0.0f);
-    }
-    POE_CHECK(cuts == 3);
+    POE_CHECK(still.aim.yaw == wide.yaw && still.distance == 1.0f);
 }
 
 POE_TEST("The closing shot shows the front of the body from a little below without spinning round it (decision 581)")
@@ -210,9 +241,9 @@ POE_TEST("The closing shot shows the front of the body from a little below witho
                 const auto aim = CloseAim({ yaw, 0.5f }, facing, side * kCloseAside);
                 POE_CHECK(aim.pitch < 0 && aim.pitch > -0.2f);
                 POE_CHECK(std::abs(aim.yaw - yaw) <= kCloseTurnMost + 1e-4f);
-                // 얼마든지 돌아도 되면 캐릭터의 앞쪽 옆에 선다.
-                const auto free = CloseAim({ yaw, 0.5f }, facing, side * kCloseAside, pi);
-                POE_CHECK_NEAR(std::cos(free.yaw - facing), -std::cos(kCloseAside), 1e-3);
+                // 조금만 돌면 되는 자리에서는 캐릭터의 앞쪽 옆까지 간다.
+                const auto front = CloseAim({ facing + pi + side * 0.2f, 0.5f }, facing, side * kCloseAside);
+                POE_CHECK_NEAR(std::cos(front.yaw - facing), -std::cos(kCloseAside), 1e-3);
             }
         }
     }

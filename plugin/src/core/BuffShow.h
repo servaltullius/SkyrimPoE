@@ -90,9 +90,12 @@ namespace SkyrimPoE::Core
     inline constexpr float kEchoSlashSec = 0.9f;
     inline constexpr float kAvatarRiseSec = 1.5f;
     inline constexpr float kWhisperLinkSec = 0.5f;
+    inline constexpr float kMirageShotSec = 0.7f;
     inline constexpr float kFrostNockSec = 0.8f;
     inline constexpr float kWolfRiseSec = 1.0f;
     inline constexpr float kArrowStreakSec = 0.35f;
+    inline constexpr float kBoltStreakSec = 0.4f;
+    inline constexpr float kBoltLaunchSec = 0.55f;
     inline constexpr float kIcePuffSec = 0.9f;
     inline constexpr float kOilSplashSec = 0.9f;
 

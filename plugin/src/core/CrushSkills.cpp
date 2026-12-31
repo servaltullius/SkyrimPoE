@@ -349,8 +349,8 @@ namespace SkyrimPoE::Core::CrushSkills
         return queue;
     }
 
-    bool LeapSample(double first, double previous, double current) noexcept
+    bool LeapSample(double previous, double current) noexcept
     {
-        return std::abs(current - first) <= 48 && std::abs(current - previous) <= 20;
+        return std::abs(current - previous) <= 20;
     }
 }

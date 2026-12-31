@@ -14,8 +14,8 @@ namespace SkyrimPoE::Runtime::CameraHold
     void Enable();  // 부르지 않으면 Keep이 아무 일도 하지 않는다
 
     // 스킬이 이어지는 갱신마다 부른다. 부르지 않으면 잠깐 머물렀다가 원래 카메라로 돌아간다.
-    // radius는 다음 적을 찾는 범위다. 그만큼 화면에 들어오게 물러난다.
-    void Keep(RE::PlayerCharacter& player, float radius, double dt);
+    // radius는 다음 적을 찾는 범위다. 그만큼 화면에 들어오게 물러난다. foes는 처음 세울 때 범위 안에 있던 적의 자리다.
+    void Keep(RE::PlayerCharacter& player, float radius, std::span<const RE::NiPoint3> foes, double dt);
 
     // 남은 적이 없게 만든 베기 바로 뒤에 부른다. 시간을 늦추며 캐릭터에게 다가선다. toward는 캐릭터가 보는 쪽이다.
     // fallen은 방금 벤 적과 그 앞에 벤 적의 자리다. 되도록 함께 화면에 담는다.
@@ -34,5 +34,4 @@ namespace SkyrimPoE::Runtime::CameraHold
     [[nodiscard]] float Distance();  // 지금 물러난 거리
     [[nodiscard]] bool Closing();  // 다가선 장면을 보이고 있다
 
-    void SetStyleForTest(std::optional<Core::CameraStyle> style);  // 비어 있으면 설정을 따른다
 }

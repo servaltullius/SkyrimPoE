@@ -85,6 +85,9 @@ namespace SkyrimPoE::Core
 
     // 결정의 바닥 중심에 대한 상대 좌표. 프레임 사이에 통과해도 적중한다.
     [[nodiscard]] bool CrossesCrystal(const std::array<double, 3>& from, const std::array<double, 3>& to) noexcept;
+    // 방벽이 솟은 선에 선 적을 seconds 동안 밀어낼 거리. across는 벽에서 시전 방향으로 잰 자리다.
+    // 가운데쯤에 섰으면 시전자의 반대쪽으로 밀린다. 이미 비켜 서 있으면 0이다.
+    [[nodiscard]] double WallShove(double across, double seconds) noexcept;
 
     struct Contagion
     {

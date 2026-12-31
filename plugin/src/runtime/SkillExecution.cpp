@@ -103,14 +103,15 @@ namespace SkyrimPoE::Runtime
             RE::FormID vfxLocalId,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
-            float lifetimeSec = 0.0f)
+            float lifetimeSec = 0.0f,
+            bool quiet = false)
         {
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
             auto* expl = vfxLocalId != 0 ? FormIds::Lookup<RE::BGSExplosion>(vfxLocalId) : nullptr;
             if (!player || !expl || !dataHandler) {
                 return;
             }
-            PlayExplosionSounds(*expl, origin, scale);
+            if (!quiet) PlayExplosionSounds(*expl, origin, scale);
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
             const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,
@@ -367,16 +368,17 @@ namespace SkyrimPoE::Runtime
         RE::FormID vfxExplosionLocalId,
         const RE::NiPoint3& rotation,
         float scale,
-        float lifetimeSec)
+        float lifetimeSec,
+        bool quiet)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->Is3DLoaded() || player->IsDead()) {
             return;
         }
-        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
+        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec, quiet);
     }
 
-    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius)
+    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, bool quiet)
     {
         if (!vfxExplosionLocalId) return;
         // 모델이 배율 1에서 덮는 반경. 예: 서리 화살침 얼음 덩이 80 → 약 0.27배.
@@ -384,7 +386,7 @@ namespace SkyrimPoE::Runtime
             vfxExplosionLocalId == FormIds::kVfxIceNova ? 300.0f :
             vfxExplosionLocalId == FormIds::kVfxShockNova ? 220.0f : 240.0f;
         const float scale = std::isfinite(radius) && radius > 0.0f ? std::clamp(radius / modelRadius, 0.25f, 1.80f) : 1.0f;
-        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f);
+        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f, quiet);
     }
 
     void SkillExecution::LoseLinkedLife(RE::Actor* target, double lossSkyrim)

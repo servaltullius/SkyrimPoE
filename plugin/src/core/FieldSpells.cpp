@@ -168,6 +168,14 @@ namespace SkyrimPoE::Core
         return s;
     }
 
+    double WallShove(double across, double seconds) noexcept
+    {
+        constexpr double kClear = 58, kMiddle = -25, kSpeed = 420;  // 벽 두께의 절반에 몸의 반지름을 더한 거리
+        if (!std::isfinite(across) || std::abs(across) >= kClear || !(seconds > 0)) return 0;
+        const double left = (across < kMiddle ? -kClear : kClear) - across;
+        return std::clamp(left, -kSpeed * seconds, kSpeed * seconds);
+    }
+
     bool CrossesCrystal(const std::array<double, 3>& from, const std::array<double, 3>& to) noexcept
     {
         constexpr std::array low{ -35.0, -35.0, 0.0 };

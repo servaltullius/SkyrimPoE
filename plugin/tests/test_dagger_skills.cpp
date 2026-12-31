@@ -340,10 +340,9 @@ POE_TEST("Knife volleys preserve 360 degree and tight fan angles, terrain fails 
     POE_CHECK(D::DashAdvance(600, 5, 2, 250) == 0);
     POE_CHECK_NEAR(D::DashAdvance(600, 5, 5, -900), 600, 1e-9);
     POE_CHECK(D::DashAdvance(600, 0, 1, 0) == 0 && D::DashAdvance(600, 5, 1, std::numeric_limits<double>::quiet_NaN()) == 0);
-    POE_CHECK(D::Walkable(40, 0, 28));
-    POE_CHECK(!D::Walkable(41, 0, 39));
-    POE_CHECK(!D::Walkable(20, 0, 7));
-    POE_CHECK(!D::Walkable(std::numeric_limits<double>::quiet_NaN(), 0, 0));
+    POE_CHECK(D::Walkable(80, 68));
+    POE_CHECK(!D::Walkable(20, 7));
+    POE_CHECK(!D::Walkable(std::numeric_limits<double>::quiet_NaN(), 0));
 }
 
 POE_TEST("Eclipse spends once with optional forty percent retention and blocks glory until its end")

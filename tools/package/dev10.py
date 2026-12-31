@@ -516,7 +516,8 @@ def verify_cyclone_poses(package, clips=stamp.ROOT / "prototypes/03-cyclone-clip
 
 # Models that only the development skills and items show.
 DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif", "banner_plant.nif", "banner_pole.nif",
-              "banner_ground.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
+              "banner_ground.nif", "banner_plant_defiance.nif", "banner_pole_defiance.nif", "banner_ground_defiance.nif",
+              "banner_plant_dread.nif", "banner_pole_dread.nif", "banner_ground_dread.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
               "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif",
               "ravenous_swarm.nif", "skeletal_storm_mage.nif", "pounce_wolf.nif", "pounce_spirit.nif", "wolf_rise.nif", "pain_offering_spike.nif",
               "forge_hammer.nif", "earthen_pillar.nif",
@@ -537,10 +538,10 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "knife_shadow.nif", "knife_hit.nif", "knife_hit_shadow.nif", "knife_throw.nif", "knife_throw_shadow.nif", "shadow_burst.nif", "shade_rise.nif", "shade_dash.nif", "blade_cut.nif", "dagger_cut.nif", "decay_coat.nif",
               "glory_ready.nif", "shadow_slash.nif", "echo_slash.nif", "remnant_mana.nif",
               "remnant_night.nif", "scrap_plates.nif", "rage_aura.nif", "avatar_flame.nif", "avatar_rise.nif", "ember_coat.nif", "drenched.nif",
-              "vine_over.nif", "wind_stage.nif", "ghost_stage.nif", "living_bomb.nif", "mirage_archer.nif", "oil_pool.nif", "oil_coat.nif",
+              "vine_over.nif", "wind_stage.nif", "ghost_stage.nif", "living_bomb.nif", "mirage_archer.nif", "mirage_shot.nif", "oil_pool.nif", "oil_coat.nif",
               "whisper_link.nif", "stance_ring.nif", "stance_ring_blood.nif", "vortex_blade.nif", "aura_blood.nif", "frost_nock.nif", "spend_frenzy.nif", "spend_endurance.nif", "spend_power.nif", "spend_fire.nif",
               "spend_cold.nif", "spend_lightning.nif", "sign_parry.nif", "sign_cull.nif", "sign_sense.nif", "sign_grasp.nif", "sign_prey.nif",
-              "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif",
+              "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif", "bolt_streak.nif", "bolt_launch.nif",
               "ice_puff.nif", "ice_rubble.nif", "wall_break.nif", "oil_splash.nif")
 
 

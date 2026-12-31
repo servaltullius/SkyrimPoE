@@ -32,10 +32,10 @@ namespace SkyrimPoE::Runtime
     {
     public:
         // Main thread only. A missing floor must not grant a ground effect.
-        // from에서 direction(길이 1)으로 액터를 뺀 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다.
-        [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach, bool skipLoose = false);
+        // from에서 direction(길이 1)으로 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다. 액터와 바닥에 떨어진 물건은 지나간다.
+        [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach);
         // 두 점 사이를 막는 것의 이름. 막는 것이 없으면 빈 문자열
-        [[nodiscard]] static std::string WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipLoose = false);
+        [[nodiscard]] static std::string WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to);
         [[nodiscard]] static float GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position);
         static bool Install(
             Core::CommandQueue* queue,
@@ -62,7 +62,7 @@ namespace SkyrimPoE::Runtime
         // 설치할 수 없으면 플레이어에게 보일 까닭을, 되면 빈 문자열을 돌려준다. skipLoose가 false이면 바닥에 떨어진 물건도 막힌 것으로 본다.
         [[nodiscard]] static std::string_view TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
             RE::FormID replacing, bool skipLoose = true);
-        // 이동 스킬이 내려설 수 있는 자리인가. 사이에 선 적은 지나간다. 길 위의 벽은 부르는 쪽이 몸 높이마다 따로 본다.
+        // 이동 스킬이 내려설 수 있는 자리인가. 사이에 선 적과 바닥에 떨어진 물건은 지나간다. 길 위의 벽은 부르는 쪽이 몸 높이마다 따로 본다.
         [[nodiscard]] static bool CanLand(RE::PlayerCharacter* player, const RE::NiPoint3& point);
         [[nodiscard]] static RE::NiPoint3 TotemAimPoint(RE::Actor* target);
         [[nodiscard]] static RE::NiPointer<RE::Actor> TraceTotemShot(const RE::NiPoint3& from,

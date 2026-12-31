@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/BodyBend.h"
 #include "runtime/CrushRuntime.h"
 
 #include "core/Config.h"
@@ -121,7 +122,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             Epoch visual{};
             Point grip{};     // 던지는 망치의 머리가 마지막으로 손에 있던 자리
             double lean{};    // 그때 자루가 나아갈 쪽으로 기운 각도
-            bool returning{}, repeat{}, directAim{}, directional{}, airborne{};
+            float yaw{};      // 돌아오는 망치가 박혀 있던 방향
+            bool returning{}, repeat{}, directAim{}, directional{}, airborne{};  // airborne은 뛰어오른 몸이나 뽑힌 망치
             unsigned step{}, echoes{};
             Crush::Wave wave;
         };
@@ -154,6 +156,16 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         std::atomic<std::shared_ptr<Session>> g_session;
         std::atomic<unsigned> g_waveSteps{}, g_shieldPulses{};  // 시험이 읽는다
         RE::NiPointer<RE::NiAVObject> g_bared;                  // 던진 망치 대신 보이지 않게 한 손의 무기. 주 갱신에서만 쓴다
+
+        // 던지기 전에 손에 쥔 망치. 주 갱신에서만 쓴다.
+        struct InHand
+        {
+            Epoch visual{};
+            bool held{};
+            Point way{}, grip{};
+            double lean{};
+        };
+        InHand g_inHand;
 
         bool MainThread() { return g_thread.load() == REX::W32::GetCurrentThreadId(); }
 
@@ -282,7 +294,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         std::optional<Point> Creep(Player* player, Point from, Point next)
         {
             next.z = ProjectileRuntime::GroundZ(player, next);
-            const auto wall = ProjectileRuntime::WallBetween(player, from + kChest, next + kChest, true);
+            const auto wall = ProjectileRuntime::WallBetween(player, from + kChest, next + kChest);
             if (std::abs(next.z - from.z) <= 64 && wall.empty()) return next;
             SKSE::log::info("CrushRuntime: 물결이 멈춤(높이 차 {:.0f}, {}).", next.z - from.z, wall.empty() ? "벽 없음" : wall);
             return {};
@@ -315,7 +327,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             for (unsigned i = 1; i <= steps; ++i) {
                 const auto sample = from + delta * (static_cast<float>(i) / static_cast<float>(steps));
                 const float z = ProjectileRuntime::GroundZ(player, sample);
-                if (!Crush::LeapSample(from.z, prev, z)) return {};
+                if (!Crush::LeapSample(prev, z)) return {};
                 prev = z;
             }
             Point landing{ to.x, to.y, prev + 2 };
@@ -618,11 +630,12 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         }
 
         // 던지기 전에는 손에 쥔 망치가 팔을 따라 움직인다. 3인칭의 몸이 없으면 머리 위에서 떠난다.
-        void HoldHammer(Job& job)
+        void PoseHammer()
         {
+            auto& job = g_inHand;
+            const auto way = job.way;
             auto* player = Player::GetSingleton();
             const auto* camera = RE::PlayerCamera::GetSingleton();
-            const auto way = HammerWay(job);
             auto* root = camera && !camera->IsInFirstPerson() ? player->Get3D(false) : nullptr;
             const auto* hand = root ? root->GetObjectByName("WEAPON") : nullptr;
             if (!hand) {
@@ -640,12 +653,34 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             ModelEffects::Hold(Owner::Crush, job.visual, ModelEffects::kForgeHammer, job.grip + blade * kHammerHead, 1, yaw, up);
         }
 
+        // 주 갱신은 동작보다 먼저라 이때의 손은 앞 장의 자리다. 빠르게 휘두르면 망치가 손에서 떨어져 보이므로, 그리기 직전에
+        // 이번 장의 손에 다시 맞춘다. 감춘 무기도 그때 다시 감춘다. 주 갱신에서만 감추면 그대로 그려졌다(2027-01-01 녹화).
+        void FollowHand()
+        {
+            if (g_inHand.held && g_session.load()) PoseHammer();  // 불러오는 동안에는 회차가 비어 있다
+            if (g_bared) g_bared->SetAppCulled(true);
+        }
+
+        constexpr float kHammerLift = 10.0f;  // 돌아오기 전에 뽑혀 올라오는 높이
+
+        // 부르는 동안 박힌 자리에서 떨며 뽑히고, 머리를 날아갈 쪽으로 돌린다. 머리의 앞뒤는 같은 모양이라 가까운 쪽으로 돈다.
+        void StirHammer(const Job& job, double left)
+        {
+            const double part = std::clamp(1.0 - left / 0.35, 0.0, 1.0);
+            const auto way = HammerWay(job);
+            const double turn = std::remainder(std::atan2(way.y, way.x) - job.yaw, std::numbers::pi);
+            const double yaw = job.yaw + turn * part * part;
+            const Point facing{ static_cast<float>(std::cos(yaw)), static_cast<float>(std::sin(yaw)), 0 };
+            const Point at = job.from + Point{ 0, 0, kHammerHead + kHammerLift * static_cast<float>(part * part) };
+            ShowHammer(job.visual, at, facing, 0.09 * part * std::sin(left * 60.0));
+        }
+
         // 앞으로 구르며 날아가 머리부터 박힌다. 돌아올 때는 뽑혀 구르다가 자루가 손을 향한다.
         void FlyHammer(const Job& job, double part)
         {
             const auto way = HammerWay(job);
             const auto share = static_cast<float>(part);
-            const Point lodged{ 0, 0, kHammerHead }, caught{ 0, 0, 95 };
+            const Point lodged{ 0, 0, kHammerHead + (job.returning ? kHammerLift : 0) }, caught{ 0, 0, 95 };
             const Point arc{ 0, 0, 160 * share * (1 - share) };
             constexpr double kTurn = 2 * std::numbers::pi;
             if (job.returning) {
@@ -965,8 +1000,23 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 if (job.visual) ModelEffects::Drop(Owner::Crush, job.visual);
                 return true;
             }
-            if (kind == Kind::ForgeHammer && !job.repeat && !job.returning && s.now < job.start) HoldHammer(job);
+            if (kind == Kind::ForgeHammer && !job.repeat && s.now < job.start) {
+                if (job.returning) {
+                    StirHammer(job, job.start - s.now);
+                } else {
+                    g_inHand = { job.visual, true, HammerWay(job) };
+                    PoseHammer();
+                }
+            }
             if (kind == Kind::ForgeHammer && !job.repeat && s.now >= job.start) {
+                if (job.returning && !job.airborne) {
+                    job.airborne = true;
+                    ModelEffects::Play(ModelEffects::kSnapFire, job.from, 0.7f, 0.45f);
+                    SoundEffects::Play(Cue::CollectFire, job.from);
+                } else if (!job.returning && g_inHand.visual == job.visual) {
+                    job.grip = g_inHand.grip;
+                    job.lean = g_inHand.lean;
+                }
                 const float part = static_cast<float>(std::clamp((s.now - job.start) / (job.due - job.start), 0.0, 1.0));
                 const auto at = job.from + (job.to - job.from) * part;
                 FlyHammer(job, part);
@@ -1002,7 +1052,10 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             }
             if (!job.repeat && kind == Kind::ForgeHammer) {
                 s.flying = 0;
-                if (job.returning) return true;
+                if (job.returning) {
+                    ModelEffects::Play(ModelEffects::kSnapFire, player->GetPosition() + Point{ 0, 0, 95 }, 0.4f, 0.45f);
+                    return true;
+                }
                 if (!Clear(player, job.from + kChest, job.to + kChest)) {
                     Cooldown(s, c);
                     return true;
@@ -1224,6 +1277,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         g_engine = engine;
         g_config = config;
         g_skills = skills;
+        BodyBend::OnDraw(&FollowHand);
         Reset();
     }
 
@@ -1240,6 +1294,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         auto s = g_session.load();
         const bool ready = scene && ModState::AllowsGameplay() && g_engine && g_skills && g_pack && g_config;
         BareHand(ready && s && s->scene == *scene && s->now < s->bareUntil);
+        g_inHand.held = false;
         if (!ready) {
             if (s && g_skills && ModState::AllowsGameplay()) EndUnrecalledHammer(*s);
             Reset();
@@ -1360,18 +1415,20 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         job.start = s->now + duration * (kind == Kind::LeapSlam ? Core::kLeapTakeoff : 0.38);
         job.due = s->now + duration * (kind == Kind::Sunder ? Core::kSunderContact : Core::kLeapImpact);
         if (kind == Kind::ForgeHammer) {
-            job.due = job.start + std::max(0.045, distance / (c->data.hammerSpeed * kScale));
+            // 돌아오는 길이 몇 장뿐이면 어디로 갔는지 보이지 않는다.
+            job.due = job.start + std::max(job.returning ? 0.25 : 0.045, distance / (c->data.hammerSpeed * kScale));
             if (job.returning) {
                 if (s->hammer.Finish(s->now, true, false) != Crush::HammerEnd::Recall)
                     return "SkyrimPoE: 회수할 망치가 없습니다.";
-                ModelEffects::Drop(Owner::Crush, s->lodged.visual);
-                ModelEffects::Play(ModelEffects::kSnapFire, s->lodged.at, 0.7f, 0.45f);
-                SoundEffects::Play(Cue::CollectFire, s->lodged.at);
+                job.yaw = s->lodged.yaw;
+                job.visual = s->lodged.visual;
                 s->lodged = {};
             }
             s->flying = c->Gem();
-            job.visual = ++s->serial;
-            if (!job.returning) s->bareUntil = s->now + duration;
+            if (!job.returning) {
+                job.visual = ++s->serial;
+                s->bareUntil = s->now + duration;
+            }
         }
         using Motion = Core::SkillMotion;
         if (kind == Kind::LeapSlam) SkillMotion::Play(Motion::Leap, duration);

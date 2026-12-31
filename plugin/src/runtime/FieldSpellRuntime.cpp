@@ -82,8 +82,11 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         };
         struct Carrier { Handle body; Infection infection; };
         struct Transfer { Carrier source; Handle target; bool minion{}; };
-        // arrives는 바닥의 덩굴이 그 적의 발밑에 닿는 때(주문을 쓴 뒤의 초)
-        struct Vine { Handle actor; std::vector<double> expiry; double arrives{}; };
+        // arrives는 바닥의 덩굴이 그 적의 발밑에 닿는 때, until은 마지막 덩굴이 풀리는 때(주문을 쓴 뒤의 초)
+        struct Vine { Handle actor; std::vector<double> expiry; double arrives{}, until{}; };
+        constexpr double kClimbSec = 0.35;  // 몸을 타고 오르거나 땅으로 내려가는 시간
+        // 이번 장에 덩굴이 감은 적과 덜 올라온 정도. 덩굴밭이 겹치면 가장 많이 올라온 쪽을 그린다. 주 갱신에서만 쓴다.
+        std::unordered_map<Id, float> g_bound;
         struct Crystal { Point at; double life{}; std::unordered_set<std::uint64_t> shots; };
         struct Zone
         {
@@ -720,19 +723,29 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
                 for (const auto& [id, vine] : z.vines) {
                     const auto actor = vine.actor.get();
-                    if (!actor || actor->IsDead() || !actor->Is3DLoaded() ||
-                        std::ranges::none_of(vine.expiry, [&](double expiry) { return expiry > z.clock.elapsed; })) continue;
-                    // 바닥의 덩굴이 닿은 뒤에 땅에서 올라와 감는다. 적마다 감긴 모양과 방향이 다르다.
-                    constexpr double kClimbSec = 0.35;
-                    constexpr float kTall = 118.0f, kTurn = 2.4f;
+                    if (!actor || actor->IsDead() || !actor->Is3DLoaded()) continue;
+                    // 바닥의 덩굴이 닿은 뒤에 땅에서 올라와 감고, 풀리면 땅으로 내려간다.
                     const auto climbed = std::clamp((z.clock.elapsed - vine.arrives) / kClimbSec, 0.0, 1.0);
-                    if (climbed <= 0.0) continue;
-                    const auto left = static_cast<float>((1.0 - climbed) * (1.0 - climbed));
-                    ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind[id % std::size(ModelEffects::kVineBind)],
-                        ModelEffects::BodyFeet(*actor) - Point{ 0, 0, kTall * left * actor->GetScale() }, actor->GetScale(), kTurn * static_cast<float>(id % 17));
+                    const auto sunk = std::clamp((z.clock.elapsed - vine.until) / kClimbSec, 0.0, 1.0);
+                    if (climbed <= 0.0 || sunk >= 1.0) continue;
+                    const auto left = static_cast<float>(std::min(1.0, (1.0 - climbed) * (1.0 - climbed) + sunk * sunk));
+                    const auto [bound, fresh] = g_bound.try_emplace(id, left);
+                    if (!fresh) bound->second = std::min(bound->second, left);
                 }
                 break;
             default: break;
+            }
+        }
+
+        // 적마다 감긴 모양과 방향이 다르다.
+        void DrawBound()
+        {
+            constexpr float kTall = 118.0f, kTurn = 2.4f;
+            for (const auto& [id, left] : g_bound) {
+                const auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                if (!actor) continue;
+                ModelEffects::Hold(kVisual, kOnBodyVine | id, ModelEffects::kVineBind[id % std::size(ModelEffects::kVineBind)],
+                    ModelEffects::BodyFeet(*actor) - Point{ 0, 0, kTall * left * actor->GetScale() }, actor->GetScale(), kTurn * static_cast<float>(id % 17));
             }
         }
 
@@ -830,8 +843,11 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 if (handle != current.actor)
                     current = { handle, {}, std::max(z.clock.elapsed, (delta.x * z.direction.x + delta.y * z.direction.y) / kVineSpeed) };
                 std::erase_if(current.expiry, [&](double expiry) { return expiry <= z.clock.elapsed; });
+                // 다 내려간 덩굴은 처음처럼 다시 올라온다.
+                if (z.clock.elapsed > current.until + kClimbSec) current.arrives = std::max(current.arrives, z.clock.elapsed);
                 if (current.expiry.size() < s.vines + (wet ? s.extraVines : 0)) {
-                    current.expiry.push_back(z.clock.elapsed + s.vineDuration);
+                    current.until = z.clock.elapsed + s.vineDuration;
+                    current.expiry.push_back(current.until);
                     (void)Hit(lash, target.get(), z.token);
                 }
                 if (!target->IsDead()) Slow(scene, target.get(), s.vineSlowPct * current.expiry.size() / 100.0, s.period + 0.08);
@@ -915,7 +931,25 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         }
 
 
-        void Wall(Zone& z, const FieldScene& scene, const std::vector<Contact>& hits)
+        // 결정이 솟은 선에 선 적을 가까운 쪽으로 밀어낸다. 그대로 두면 몸이 얼음 속에 박힌다.
+        void Shove(RE::Actor& actor, const Point& ice, const Point& way, double dt)
+        {
+            constexpr float kHalfCrystal = 50.0f;
+            const auto at = actor.GetPosition();
+            const auto delta = at - ice;
+            if (std::abs(delta.x * way.y - delta.y * way.x) > kHalfCrystal || actor.IsInKillMove()) return;
+            const auto step = static_cast<float>(Core::WallShove(delta.x * way.x + delta.y * way.y, dt));
+            if (step == 0.0f) return;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto to = at + way * step;
+            to.z = ProjectileRuntime::GroundZ(player, to);
+            constexpr float kBody = 25.0f;
+            const float reach = std::abs(step) + kBody;
+            if (std::isfinite(to.z) && std::abs(to.z - at.z) <= 16.0f &&
+                ProjectileRuntime::WallDistance(player, at + Point{ 0, 0, 50 }, way * (step < 0 ? -1.0f : 1.0f), reach) >= reach) actor.SetPosition(to, true);
+        }
+
+        void Wall(Zone& z, const FieldScene& scene, const std::vector<Contact>& hits, double dt)
         {
             const auto& s = z.rules;
             if (z.crystals.empty()) {
@@ -952,7 +986,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (!scene.Eligible(actor.get()) || ice.at.GetDistance(actor->GetPosition()) > 80) continue;
                     if (SkillExecution::IsBossOrDragon(actor.get()) || actor->GetHeight() >= 170 || actor->IsInRagdollState())
                         ice.life = 0;
-                    else if (ice.life > 0) Slow(scene, actor.get(), 1.0, 0.2);
+                    else if (ice.life > 0) {
+                        Shove(*actor, ice.at, z.direction, dt);
+                        Slow(scene, actor.get(), 1.0, 0.2);
+                    }
                 }
                 if (ice.life > 0) continue;
                 const auto factor = s.CrystalMultiplier(z.clock.elapsed, manual);
@@ -1062,7 +1099,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             case Kind::Wall:
                 if (s.CrystalActive(z.clock.elapsed) && (!hits.empty() || z.clock.elapsed >= z.clock.next)) {
                     z.clock.next = z.clock.elapsed + kUpdate;
-                    Wall(z, scene, hits);
+                    Wall(z, scene, hits, dt);
                 }
                 break;
             default: break;
@@ -1575,6 +1612,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         if (!Current(*scene, epoch)) return;
         UpdateStatus(*scene, dt, *stats, epoch);
         if (!Current(*scene, epoch)) return;
+        g_bound.clear();
         for (const auto& zone : zones) {
             if (!Current(*scene, epoch) || zone->token != epoch) return;
             const bool wet = zone->rules.kind == Kind::Entangle && std::ranges::any_of(zones, [&](const auto& rain) {
@@ -1586,6 +1624,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             });
             Advance(*zone, *scene, *stats, dt, wet, contacts);
         }
+        DrawBound();
         std::scoped_lock lock(g_lock);
         if (epoch != g_epoch.load()) return;
         std::erase_if(g_state.zones, [](const auto& zone) {

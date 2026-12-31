@@ -438,8 +438,8 @@ namespace SkyrimPoE::Core::DaggerSkills
         return static_cast<unsigned>(std::clamp(contacts, 0.0, 4.0));
     }
 
-    bool Walkable(double z, double start, double last) noexcept
+    bool Walkable(double z, double last) noexcept
     {
-        return std::isfinite(z) && std::abs(z - start) <= 40.0 && std::abs(z - last) <= 12.0;
+        return std::isfinite(z) && std::abs(z - last) <= 12.0;
     }
 }

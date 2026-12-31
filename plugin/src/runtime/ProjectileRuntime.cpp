@@ -723,7 +723,8 @@ namespace SkyrimPoE::Runtime
                 ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, center, from, radius);
                 SkillExecution::SpawnHarmlessVfx(center, vfxId, {}, 0.2f, 1.15f);  // 소리와 빛만 얻을 만큼 작게 겹친다
             } else {
-                SkillExecution::SpawnAreaVfx(center, vfxId, radius);
+                // 화염 폭풍은 1초에 다섯 번 넘게 터진다. 폭발마다 긴 소리가 겹치면 굉음 하나로 뭉치므로 떨어지는 소리만 낸다.
+                SkillExecution::SpawnAreaVfx(center, vfxId, radius, rain != nullptr);
             }
             if (!std::isfinite(radius) || radius <= 0.0f) {
                 return out;
@@ -953,7 +954,7 @@ namespace SkyrimPoE::Runtime
             return out;
         }
 
-        // Spark 지면 추종용 하향 Havok 광선: 모든 액터와 투명 충돌층을 건너뛰고 실제 지형·바닥 높이를 읽어 hoverHeight만큼 띄운 Z를 반환한다.
+        // Spark 지면 추종용 하향 Havok 광선: 모든 액터와 투명 충돌층, 떨어진 물건을 건너뛰고 실제 지형·바닥 높이를 읽어 hoverHeight만큼 띄운 Z를 반환한다.
         float SampleTerrainHoverZ(RE::PlayerCharacter* player, const RE::NiPoint3& pos, float fallbackZ, float hoverHeight = 26.0f)
         {
             auto* cell = player ? player->GetParentCell() : nullptr;
@@ -989,7 +990,7 @@ namespace SkyrimPoE::Runtime
                 }
                 const float hitZ = from.z + (to.z - from.z) * hitFraction;
                 const bool isActor = ref && ref->As<RE::Actor>() != nullptr;
-                if (!isActor && !IsAimRayIgnorableLayer(layer)) {
+                if (!isActor && !IsAimRayIgnorableLayer(layer) && !IsLooseObject(layer, ref)) {
                     return hitZ + hoverHeight;
                 }
                 from.z = hitZ - 6.0f;
@@ -1307,11 +1308,11 @@ namespace SkyrimPoE::Runtime
         }
 
         // 연쇄 번개를 맞은 몸. 모델에는 소리와 빛이 없어 기존 번개 폭발을 작게 겹친다.
-        void DrawArcHit(const RE::NiPoint3& at, float scale = 1.0f)
+        void DrawArcHit(const RE::NiPoint3& at, float scale = 1.0f, bool quiet = false)
         {
             if (g_testHitTargetAtomic.load(std::memory_order_acquire) == 0)
                 ModelEffects::Play(ModelEffects::kArcHit, at, scale, Core::kArcHitSec, NextModelFacing());
-            SkillExecution::SpawnHarmlessVfx(at, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.25f, 0.80f);
+            SkillExecution::SpawnHarmlessVfx(at, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.25f, 0.80f, quiet);
         }
 
         // Split은 첫 충돌에서 한 번만 판정하고 이미 맞힌 대상과 겹치지 않게 6m 안에서 고른다.
@@ -2637,7 +2638,7 @@ namespace SkyrimPoE::Runtime
 
     bool ProjectileRuntime::CanLand(RE::PlayerCharacter* player, const RE::NiPoint3& point)
     {
-        return GroundProblem(player, point, 0, false, true).empty();
+        return GroundProblem(player, point, 0, true, true).empty();
     }
 
     RE::NiPoint3 ProjectileRuntime::TotemAimPoint(RE::Actor* target)
@@ -2667,6 +2668,14 @@ namespace SkyrimPoE::Runtime
     {
         using K = Core::TotemKind;
         using namespace ModelEffects;
+        if (Core::IsBallista(kind)) {
+            // 쏘는 자리는 쇠뇌 몸 한가운데라 그대로 두면 불꽃이 몸에 가린다. 활 앞으로 내민다.
+            constexpr float kBowAhead = 62.0f;
+            auto ahead = to - from;
+            const float reach = ahead.Unitize();
+            Play(kBoltLaunch, from + ahead * std::min(kBowAhead, reach * 0.5f), 1.5f, Core::kBoltLaunchSec, ahead);
+            SoundEffects::Play(Core::SoundCue::FragmentShot, from);
+        }
         switch (kind) {
         case K::Mortar:
             Play(kFireSmoke, to, 0.65f, 0.8f);
@@ -2685,6 +2694,7 @@ namespace SkyrimPoE::Runtime
             DrawArcBolt(from, to);
             break;
         default:
+            PlayAlong(kBoltStreak, from, to, kModelRadius, Core::kBoltStreakSec, 0.0f);
             Play(kLodgedDart, to, kind == K::Siege ? 1.25f : 0.8f, 0.70f, to - from);
             Play(kBoltImpact, to, 0.25f, 0.28f);
             break;
@@ -2862,15 +2872,15 @@ namespace SkyrimPoE::Runtime
         return SampleTerrainHoverZ(player, position, std::numeric_limits<float>::quiet_NaN(), 0.0f);
     }
 
-    float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach, bool skipLoose)
+    float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach)
     {
-        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true, 0, skipLoose);
+        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true, 0, true);
         return hit.hit ? std::min(reach, hit.position.GetDistance(from)) : reach;
     }
 
-    std::string ProjectileRuntime::WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipLoose)
+    std::string ProjectileRuntime::WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to)
     {
-        const auto hit = CastWorldAimRay(player, from, to, false, true, 0, skipLoose);
+        const auto hit = CastWorldAimRay(player, from, to, false, true, 0, true);
         if (!hit.hit) return {};
         return std::format("층 {}, 물건 {:08X}, 거리 {:.0f}", static_cast<int>(hit.layer), hit.base, hit.position.GetDistance(from));
     }
@@ -3629,7 +3639,8 @@ namespace SkyrimPoE::Runtime
                                 if (!victim || drawn >= 6) break;
                                 const auto targetCenter = ActorAimCenter(victim.get());
                                 SpawnArcBoltBetween(player, at, targetCenter);
-                                DrawArcHit(targetCenter, 0.6f * victim->GetScale());
+                                // 0.15초마다 방전한다. 줄기 소리에 폭발 소리까지 번갈아 나면 총을 쏘는 것처럼 들린다.
+                                DrawArcHit(targetCenter, 0.6f * victim->GetScale(), true);
                                 ++drawn;
                             }
                         }

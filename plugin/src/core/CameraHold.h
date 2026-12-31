@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -71,11 +72,25 @@ namespace SkyrimPoE::Core
         for (auto& value : out.turn) value /= length;
         out.reach = std::lerp(from.reach, to.reach, part);
         if (from.reach > 0 && to.reach > 0) {
+            out.reach = from.reach * std::pow(to.reach / from.reach, part);  // 거리를 비율로 옮겨야 캐릭터의 크기가 고르게 변한다
             const auto a = SightOf(from.turn), b = SightOf(to.turn), now = SightOf(out.turn);
             for (std::size_t i = 0; i < 3; ++i)
                 out.at[i] = std::lerp(from.at[i] + a[i] * from.reach, to.at[i] + b[i] * to.reach, part) - now[i] * out.reach;
         }
         return out;
+    }
+
+    // 카메라가 from에서 to로 옮겨 가는 동안 그 몸에 가장 가까워지는 거리. 도착할 자리가 비어 있어도 지나는 길에 선 사람의 머리를 뚫을 수 있다.
+    [[nodiscard]] inline float Passing(const CameraPose& from, const CameraPose& to, const CameraPoint& chest) noexcept
+    {
+        constexpr int kSteps = 24;
+        constexpr float kBelow = 30.0f, kHead = 50.0f;  // 가슴에서 아래와 위로 살피는 높이
+        float closest = std::numeric_limits<float>::max();
+        for (int i = 0; i <= kSteps; ++i) {
+            const auto at = Blend(from, to, static_cast<double>(i) / kSteps).at;
+            closest = std::min(closest, std::hypot(at[0] - chest[0], at[1] - chest[1], at[2] - std::clamp(at[2], chest[2] - kBelow, chest[2] + kHead)));
+        }
+        return closest;
     }
 
     // 화면 높이의 절반을 거리 1에서 잰 값. 게임의 기본 시야각을 16:9 화면으로 볼 때의 어림값이다.
@@ -91,6 +106,30 @@ namespace SkyrimPoE::Core
     [[nodiscard]] inline float HoldDistance(float radius, float halfHeight) noexcept
     {
         return std::clamp(1.4f * radius, 500.0f, 1150.0f) * NarrowBy(halfHeight);
+    }
+
+    // 화면 한가운데에서 카메라 쪽으로 이만큼 다가와도 발이 화면 아래로 잘리지 않는다. drop은 한가운데에서 발까지의 높이다.
+    [[nodiscard]] inline float NearReach(float distance, float pitch, float halfHeight, float drop) noexcept
+    {
+        constexpr float kFoot = 0.84f;  // 발이 놓여도 되는 가장 낮은 자리. 1이 화면의 맨 아래다
+        const float slope = kFoot * halfHeight, sine = std::sin(pitch), cosine = std::cos(pitch);
+        const float lean = sine + slope * cosine;
+        return lean > 0.05f ? std::max(0.0f, (slope * (distance + drop * sine) - drop * cosine) / lean) : distance;
+    }
+
+    // 카메라 쪽으로 다가온 거리. 멀어졌으면 음수다.
+    [[nodiscard]] inline float Nearer(const CameraPoint& center, const CameraPoint& at, float yaw) noexcept
+    {
+        return -((at[0] - center[0]) * std::sin(yaw) + (at[1] - center[1]) * std::cos(yaw));
+    }
+
+    // 캐릭터가 한가운데에서 이만큼 벗어날 때까지는 카메라가 따라가지 않는다. 카메라 쪽으로는 화면 아래에 먼저 닿으므로 더 짧다.
+    [[nodiscard]] inline float Leash(const CameraPoint& center, const CameraPoint& target, CameraAim aim, float distance, float halfHeight, float drop) noexcept
+    {
+        const float most = 0.36f * distance, toward = Nearer(center, target, aim.yaw);
+        const float flat = std::hypot(target[0] - center[0], target[1] - center[1]);
+        if (!(toward > 1.0f)) return most;
+        return std::clamp(NearReach(distance, aim.pitch, halfHeight, drop) * flat / toward, 0.20f * distance, most);
     }
 
     // 내려다보는 각도. 뒤가 막혔으면 더 높거나 낮은 각도에서 트인 쪽을 찾는다. clear는 그 각도로 물러날 수 있는 거리다.
@@ -125,29 +164,18 @@ namespace SkyrimPoE::Core
         [[nodiscard]] static float Distance(double seconds) noexcept { return 1.0f - kCloser * Turn(seconds) / kMost; }
     };
 
-    // 넓은 장면 하나. distance는 넓게 세우는 거리에 곱한다. index가 바뀌면 끊어 바꾼다.
+    // 넓은 장면. distance는 넓게 세우는 거리에 곱한다.
     struct CameraShot
     {
         CameraAim aim{};
         float distance = 1.0f;
-        unsigned index{};
     };
 
     // 카메라를 세운 지 seconds가 지났을 때의 장면. way는 천천히 도는 쪽(1이나 -1)이다.
     [[nodiscard]] inline CameraShot ShotAt(CameraStyle style, CameraAim wide, float way, double seconds) noexcept
     {
-        const double age = std::max(0.0, seconds);
-        const float turn = way * CameraDrift::Turn(age);
-        if (style == CameraStyle::Film) return { { wide.yaw + turn, wide.pitch }, CameraDrift::Distance(age), 0 };
-        if (style != CameraStyle::Cuts) return { wide, 1.0f, 0 };
-        // 짧은 연타는 첫 장면 안에서 끝난다. 일찍 끊으면 옆 장면이 몇 장만 스치고 마지막 장면으로 넘어가 어지럽다.
-        constexpr double kFirstSec = 0.90, kShotSec = 0.45;
-        struct Cut { float yaw, pitch, distance; };
-        // 넓은 장면 사이에 낮은 옆 장면을 끼운다. pitch가 0이면 넓은 장면의 각도를 쓴다.
-        constexpr std::array<Cut, 4> kCuts{ { { 0.0f, 0.0f, 1.0f }, { 0.95f, 0.12f, 0.62f }, { -0.45f, 0.0f, 0.85f }, { -1.05f, 0.10f, 0.58f } } };
-        const auto index = age < kFirstSec ? 0u : 1u + static_cast<unsigned>((std::min(age, 3600.0) - kFirstSec) / kShotSec);
-        const auto& cut = kCuts[index % kCuts.size()];
-        return { { wide.yaw + way * cut.yaw + turn, cut.pitch > 0 ? cut.pitch : wide.pitch }, cut.distance, index };
+        if (style != CameraStyle::Film) return { wide, 1.0f };
+        return { { wide.yaw + way * CameraDrift::Turn(seconds), wide.pitch }, CameraDrift::Distance(seconds) };
     }
 
     // 물러난 거리를 목표까지 옮긴다. 벽에 가까워져도 한 번에 당겨지지 않게 빠르기를 막는다.
@@ -192,16 +220,16 @@ namespace SkyrimPoE::Core
         return { player[0] + shift * std::cos(yaw), player[1] - shift * std::sin(yaw), player[2] };
     }
 
-    // 다가선 장면의 각도. 몸의 앞쪽 옆에서 조금 올려다본다. most보다 많이 돌아야 하면 거기까지만 돈다.
+    // 다가선 장면의 각도. 몸의 앞쪽 옆에서 조금 올려다본다. kCloseTurnMost보다 많이 돌아야 하면 거기까지만 돈다.
     // facing은 캐릭터가 보는 방위각, aside는 정면에서 옆으로 비켜서는 각도다.
     inline constexpr float kCloseTurnMost = 0.85f;
     inline constexpr float kCloseAside = 0.65f;
-    [[nodiscard]] inline CameraAim CloseAim(CameraAim from, float facing, float aside, float most = kCloseTurnMost) noexcept
+    [[nodiscard]] inline CameraAim CloseAim(CameraAim from, float facing, float aside) noexcept
     {
         constexpr float kPi = std::numbers::pi_v<float>;
         constexpr float kLow = -0.10f;
         const float turn = std::remainder(facing + kPi + aside - from.yaw, 2 * kPi);
-        return { from.yaw + std::clamp(turn, -most, most), kLow };
+        return { from.yaw + std::clamp(turn, -kCloseTurnMost, kCloseTurnMost), kLow };
     }
 
     // 온몸과 휘두른 검이 화면에 차는 거리
@@ -220,7 +248,7 @@ namespace SkyrimPoE::Core
     class CameraHold
     {
     public:
-        static constexpr double kInSec = 0.22;
+        static constexpr double kInSec = 0.30;
         static constexpr double kLingerSec = 0.35;  // 마지막 자세가 보이게 잠깐 더 머문다
         static constexpr double kOutSec = 0.50;
         static constexpr double kCloseSec = 0.60;   // 넓은 장면에서 다가선 장면까지
@@ -275,6 +303,7 @@ namespace SkyrimPoE::Core
 
         void Drop() noexcept { phase_ = Phase::Off; }
 
+        [[nodiscard]] const CameraPose& Shown() const noexcept { return shown_; }  // 마지막으로 보인 자리
         [[nodiscard]] bool Active() const noexcept { return phase_ != Phase::Off; }
         [[nodiscard]] bool Leaving() const noexcept { return phase_ == Phase::Out; }
         [[nodiscard]] bool Settled() const noexcept { return phase_ == Phase::In && elapsed_ >= in_; }

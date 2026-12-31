@@ -78,15 +78,17 @@ namespace SkyrimPoE::Runtime
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
         // scale: 1.0 이외의 양수면 Explosion::Setup3D 배율(unk138)에 반영.
         // lifetimeSec: 양수면 기본 수명(3초)을 줄여 동적 조명 페이드를 NIF 재생 시간과 맞춘다.
+        // quiet: 폭발 폼의 소리를 내지 않는다. 부르는 쪽이 제 소리를 낼 때 쓴다.
         static void SpawnHarmlessVfx(
             const RE::NiPoint3& origin,
             RE::FormID vfxExplosionLocalId,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
-            float lifetimeSec = 0.0f);
+            float lifetimeSec = 0.0f,
+            bool quiet = false);
 
         // 화염·냉기·번개 폭발 연출을 피해 반경(스카이림 단위)에 맞춘 크기로 띄운다. vfx가 0이면 아무것도 하지 않는다.
-        static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius);
+        static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, bool quiet = false);
 
         // 저주받은 자의 속삭임. 이미 방어·난이도를 통과한 생명력 손실이며 적중이 아니다.
         static void LoseLinkedLife(RE::Actor* target, double lossSkyrim);

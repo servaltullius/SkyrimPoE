@@ -436,13 +436,11 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             };
             view(t("영화처럼", "Cinematic"), Core::CameraStyle::Film);
             Im::SameLine();
-            view(t("장면 바꾸기", "Cuts"), Core::CameraStyle::Cuts);
-            Im::SameLine();
             view(t("넓게 세우기", "Wide"), Core::CameraStyle::Wide);
             Im::SameLine();
             view(t("끔", "Off"), Core::CameraStyle::Follow);
-            Note(t("적에게서 적으로 순간이동하는 동안 카메라가 따라다니지 않고 싸움터를 넓게 비춥니다. 영화처럼과 장면 바꾸기는 마지막 적을 벨 때 시간을 잠깐 늦추며 다가섭니다. 움직이면 바로 원래 카메라로 돌아옵니다. 1인칭에서는 그동안 3인칭으로 바뀝니다.",
-                "The camera shows the whole fight instead of following each teleport. Cinematic and Cuts also slow time and move in close when you cut down the last enemy. Moving returns the normal camera at once. In first person, the view switches to third person for that time."));
+            Note(t("적에게서 적으로 순간이동하는 동안 카메라가 따라다니지 않고 싸움터를 넓게 비춥니다. 영화처럼은 마지막 적을 벨 때 시간을 잠깐 늦추며 다가섭니다. 움직이면 바로 원래 카메라로 돌아옵니다. 1인칭에서는 그동안 3인칭으로 바뀝니다.",
+                "The camera shows the whole fight instead of following each teleport. Cinematic also slows time and moves in close when you cut down the last enemy. Moving returns the normal camera at once. In first person, the view switches to third person for that time."));
 
             WriteFailureNote(t);
             Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult && settings->flurryCamera == defaults->flurryCamera &&

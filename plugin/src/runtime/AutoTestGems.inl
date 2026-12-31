@@ -735,7 +735,17 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     cast("대마법사 + 연쇄 번개", FullGemBuild()[2], 1.8f, 2);
     light(kPowerSlot, { "gem.SiphonElements", {} }, kPowerMask);
     script.Title("원소 착취: 상태 이상에서 잔류물 얻기");
-    wait(1.4f);
+    // 발밑에 남긴 것은 곧바로 주워져 보이지 않는다. 줍는 거리 밖에 세 가지를 먼저 놓는다.
+    custom([](RE::PlayerCharacter* p) {
+        const float yaw = p->GetAngleZ();
+        const RE::NiPoint3 ahead{ std::sin(yaw), std::cos(yaw), 0.0f }, right{ std::cos(yaw), -std::sin(yaw), 0.0f };
+        float side = 0.0f;
+        for (const auto kind : { Core::InfusionKind::Fire, Core::InfusionKind::Cold, Core::InfusionKind::Lightning }) {
+            InfusionRuntime::LeaveRemnants(kind, 1, p->GetPosition() + ahead * 150.0f + right * side, CombatHooks::CombatGeneration());
+            side += 75.0f;
+        }
+    });
+    wait(2.6f);
     // 원소 상태 이상이 걸릴 때마다 확률로 잔류물이 남는다. 플레이어가 있는 자리에서도 남겨 걸어가 줍는 것까지 보인다.
     expect("원소 착취의 화염 주입", 14.0f, [] { return InfusionRuntime::Counts()[Core::Index(Core::InfusionKind::Fire)] > 0; }, [](RE::PlayerCharacter* p) {
         const auto now = Clock::now();

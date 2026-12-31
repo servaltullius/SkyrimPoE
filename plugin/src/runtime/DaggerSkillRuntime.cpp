@@ -331,7 +331,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             for (unsigned i = 1; i <= samples; ++i) {
                 const auto at = from + dir * (length * static_cast<float>(i) / static_cast<float>(samples));
                 const auto z = ProjectileRuntime::GroundZ(player, at);
-                if (!D::Walkable(z, from.z, last)) return {};
+                if (!D::Walkable(z, last)) return {};
                 last = z;
             }
             const Point end{ dest.x, dest.y, last + 2 };

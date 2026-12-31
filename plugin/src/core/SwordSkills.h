@@ -138,7 +138,8 @@ namespace SkyrimPoE::Core
             [[nodiscard]] double Glory(MonsterRarity rarity, bool unique) const noexcept;
         };
 
-        // Input positions are in game units. A failed ground ray returns NaN.
-        [[nodiscard]] bool Walkable(double height, double fromHeight, double lastHeight) noexcept;
+        // Input heights are in game units, about 32 apart along the ground. A failed ground ray returns NaN.
+        // Only the slope counts. A limit on the total climb made every long leap on a hillside fail.
+        [[nodiscard]] bool Walkable(double height, double lastHeight) noexcept;
     }
 }

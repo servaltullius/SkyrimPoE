@@ -124,6 +124,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             float zoneRadius{};
             Point start{};       // 연타를 시작한 자리
             float spread{};      // 그 자리에서 가장 먼 적까지의 거리. 카메라가 이만큼을 담는다
+            std::vector<Point> foes;  // 시작할 때 범위 안에 있던 적의 자리
             unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
             bool travels{};      // 시작할 때 범위 안에 벨 적이 있었다
             bool finale{};       // 남은 적을 모두 쓰러뜨려 카메라가 다가섰다
@@ -142,6 +143,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::vector<Contact> g_contacts;
         std::shared_ptr<Chain> g_chain;
         ChainEnd g_lastChain;
+        std::atomic<std::int64_t> g_rebuffed{};  // 연타의 베기가 막혀서 온 비틀거림을 이때까지 넘긴다(steady_clock의 눈금)
+        std::atomic_uint g_steadied{};           // 그렇게 넘긴 횟수. 연타마다 새로 센다
         std::atomic<const char*> g_firstBlow{};  // 강공격이 처음 맞았을 때 내장 적출이 어떻게 됐는지. 한 번에 여럿이 맞으므로 처음 것만 남긴다
         std::optional<double> g_drawn;  // 내장 적출을 여는 강공격을 시작한 때. 날이 뒤로 당겨지면 번쩍인다
         std::shared_ptr<Storm> g_storm;
@@ -328,8 +331,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return length <= 1 || ProjectileRuntime::WallDistance(player, from, delta / length, length) >= length;
         }
 
-        std::optional<Point> Corridor(Player* player, Point from, Point dir, float travel)
+        // 마지막으로 길을 막은 것. 연타가 적을 남기고 끊기면 로그에 적는다. 주 스레드에서만 쓴다.
+        const char* g_barred = "";
+
+        // blink는 달려가지 않고 순간이동하는 스킬이다. 발목 높이의 풀숲이나 둔덕은 막지 않는다.
+        std::optional<Point> Corridor(Player* player, Point from, Point dir, float travel, bool blink = false)
         {
+            g_barred = "너무 가깝거나 멂";
             if (!player || !player->GetParentCell() || !player->GetParentCell()->GetbhkWorld() ||
                 !std::isfinite(travel) || !(travel > 0) || !std::isfinite(dir.Length())) return {};
             const Point side{ -dir.y, dir.x, 0 };
@@ -337,18 +345,21 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!std::isfinite(height) || height > 240 || travel < ProjectileGeometry::kShortestDash || travel > 2400) return {};
             const auto dest = from + dir * travel;
             float prev = from.z;
+            g_barred = "가파르거나 끊긴 땅";
             const auto steps = static_cast<unsigned>(std::ceil(travel / 32.0f));
             for (unsigned i = 1; i <= steps; ++i) {
                 const auto sample = from + dir * (travel * static_cast<float>(i) / static_cast<float>(steps));
                 const float z = ProjectileRuntime::GroundZ(player, sample);
-                if (!Sword::Walkable(z, from.z, prev)) return {};
+                if (!Sword::Walkable(z, prev)) return {};
                 prev = z;
             }
             Point landing{ dest.x, dest.y, prev + 2 };
+            g_barred = "설 수 없는 자리";
             if (!ProjectileRuntime::CanLand(player, landing)) return {};
+            g_barred = "길에 선 벽";
             for (float width : { -30.0f, 0.0f, 30.0f }) {
                 const auto shoulder = side * width;
-                for (float h : { 12.0f, 65.0f, height }) {
+                for (float h : { blink ? 45.0f : 12.0f, 65.0f, height }) {
                     const auto offset = shoulder + Point{ 0, 0, h };
                     if (!Clear(player, from + offset, landing + offset)) return {};
                 }
@@ -369,13 +380,16 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto at = target->GetPosition();
             Point delta{ at.x - from.x, at.y - from.y, 0 };
             const float distance = delta.Length();
-            if (!std::isfinite(distance) || std::abs(at.z - from.z) > 40 ||
+            // 칼이 닿는 높이의 차이에, 거기까지 가는 동안 오르내릴 수 있는 높이를 더한다.
+            const float climb = 40.0f + 0.5f * std::max(0.0f, distance - 165.0f);
+            g_barred = "높이차나 시야";
+            if (!std::isfinite(distance) || std::abs(at.z - from.z) > climb ||
                 !Clear(player, ProjectileGeometry::ActorAimCenter(player) - player->GetPosition() + from,
                     ProjectileGeometry::ActorAimCenter(target))) return {};
             if (distance <= 165) return from;  // Already in reach. Do not move the player for a stationary combo.
             const float travel = ProjectileGeometry::ApproachDistance(from, target, distance);
             if (travel < ProjectileGeometry::kShortestDash) return from;
-            return Corridor(player, from, delta / distance, travel);
+            return Corridor(player, from, delta / distance, travel, true);
         }
 
         // 내장 적출의 연타는 벨 때마다 자리를 옮긴다. 칼이 이미 닿는 적이라도 그 적을 스쳐 지나 뒤쪽에 서고,
@@ -402,7 +416,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 way.z = 0;
                 const float travel = way.Length();
                 if (travel < ProjectileGeometry::kShortestDash) continue;
-                const auto spot = Corridor(player, from, way / travel, travel);
+                const auto spot = Corridor(player, from, way / travel, travel, true);
                 if (spot && std::abs(spot->z - at.z) <= 40.0f && spot->GetDistance(at) <= 160.0f &&
                     Clear(player, *spot + Point{ 0, 0, 65 }, ProjectileGeometry::ActorAimCenter(target))) return spot;
             }
@@ -709,7 +723,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         // 더 벨 것이 없어 끝난 연타 뒤에 검을 당겼다가 옆으로 뿌려 거둔다.
         void ShowEnding(Player& player, const Chain& chain, Epoch generation)
         {
-            constexpr double kWatchSec = 0.22, kLatestSec = 0.50;  // 1인칭이거나 다른 모드가 동작을 바꿔 날이 앞을 지나지 않아도 뿌린다
+            constexpr double kWatchSec = 0.22, kLatestSec = 0.80;  // 벤 자세에서 넘어오면 날은 0.5초쯤에 앞을 지난다. 1인칭이거나 다른 모드가 동작을 바꿔 날이 앞을 지나지 않아도 뿌린다
             const auto flick = std::make_shared<Flick>(Flick{ .toward = chain.facing, .generation = generation, .serial = chain.cast.serial });
             for (const auto& cut : chain.cuts) flick->wounded.push_back(cut.first);
             SoundEffects::Play(Core::SoundCue::EvisEnd, player.GetPosition());
@@ -737,6 +751,13 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return kTilts[grip][stance % 4];
         }
 
+        // 막는 적이 연타의 베기를 쳐 내면 엔진이나 다른 모드가 캐릭터를 비틀거리게 한다. 그 신호는 베는 도중이나 바로 뒤에 온다.
+        void Steady(bool on)
+        {
+            constexpr auto kWindow = std::chrono::milliseconds(300);
+            g_rebuffed = on ? (std::chrono::steady_clock::now() + kWindow).time_since_epoch().count() : 0;
+        }
+
         bool Continue(Chain& chain, Player* player, double dt)
         {
             const auto& cast = chain.cast;
@@ -747,14 +768,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 return false;
             };
             if (!seq.remaining || chain.finale) {
-                if (chain.travels && !chain.finale) CameraHold::Keep(*player, chain.spread, dt);  // 검을 거두는 모습까지 같은 자리에서 보인다
+                if (chain.travels && !chain.finale) CameraHold::Keep(*player, chain.spread, chain.foes, dt);  // 검을 거두는 모습까지 같은 자리에서 보인다
                 // 마지막 베기가 보일 틈을 둔다. 베자마자 검을 거두면 그 동작이 베기를 덮어 하다 만 것처럼 보인다.
                 if (seq.strikes > 1 && (chain.settle += dt) < std::clamp(seq.interval, 0.10, 0.16)) return true;
                 return stop(seq.remaining ? "벨 적이 없음" : "다 벰", true);
             }
             if (!Pursuing(cast) || !Current(cast, player)) return stop("다른 공격이나 장비가 바뀜");
             // 다음 적에게도 옮겨 서므로 비탈에서 발이 잠깐 떠도 잇는다.
-            if (!CanMove(player, false, true)) return stop("캐릭터가 움직일 수 없음");
+            if (!CanMove(player, false, true)) return stop(player->IsStaggering() ? "캐릭터가 비틀거림" : "캐릭터가 움직일 수 없음");
             if (chain.lastPosition.GetDistance(player->GetPosition()) > 140) return stop("캐릭터가 멀리 밀려남");
             const auto from = player->GetPosition();
             const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.AreaMod())) * kScale;
@@ -771,8 +792,10 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 chain.start = from;
                 chain.travels = !found.empty();
                 widen(found);
+                for (const auto& t : found)
+                    if (t) chain.foes.push_back(t->GetPosition());
             }
-            if (chain.travels) CameraHold::Keep(*player, chain.spread, dt);
+            if (chain.travels) CameraHold::Keep(*player, chain.spread, chain.foes, dt);
             if (!seq.Due(dt)) return true;
             auto targets = SkillExecution::CollectHostileTargets(player, from, radius);
             widen(targets);
@@ -787,9 +810,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (targets.empty()) return stop("벨 적이 없음", true);
             constexpr unsigned kRetraces = 6;  // 되짚는 길마다 광선을 많이 쏘므로 먼저 갈 적 몇에게만 쓴다
             unsigned tried{};
+            std::string barred;
             for (const auto& t : targets) {
                 auto* actor = t.get();
                 const auto point = Pounce(chain, player, actor, tried++ < kRetraces);
+                if (!point && tried <= 3) barred += std::format(" {:08X}(거리 {:.0f}, 높이차 {:.0f}, {})", actor->GetFormID(), actor->GetPosition().GetDistance(from), actor->GetPositionZ() - from.z, g_barred);
                 if (!point || !Eligible(player, actor, Delivery::Pursuit) || !Current(cast, player)) continue;
                 const auto rarity = Rarity(actor);
                 const bool unique = SkillExecution::IsBossOrDragon(actor);
@@ -799,6 +824,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     if (chain.footing.size() == 4) chain.footing.erase(chain.footing.begin() + 1);  // 처음 자리는 남긴다
                     chain.footing.push_back(from);
                     player->SetPosition(*point, true);
+                    chain.end.climbed = std::max(chain.end.climbed, std::abs(point->z - from.z));
                     if (!Current(cast, player) || point->GetDistance(player->GetPosition()) > 16 ||
                         !Eligible(player, actor, Delivery::Pursuit) ||
                         actor->GetPosition().GetDistance(player->GetPosition()) > 160) return stop("옮겨 서지 못함");
@@ -819,9 +845,11 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 // 막힌 베기도 한 번으로 세고 잇는다. 여기서 끝내면 방패 든 적 하나가 남은 연타를 모두 없앤다.
                 const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
                 const auto wound = HitImpact::OnSkin(*actor, chain.lastPosition + chest);
+                Steady(true);
                 bool cutThrough = Hit(cast, player, actor, scale, Delivery::Pursuit);
                 if (!cutThrough) ++chain.end.stopped;
                 if (cast.otherSword && !SkillExecution::IsSlain(*actor)) cutThrough |= Hit(cast, player, actor, scale, Delivery::Pursuit, true);
+                if (cutThrough) Steady(false);
                 seq.Strike();
                 const bool killed = SkillExecution::IsSlain(*actor);
                 if (killed) seq.Kill(rarity, unique);
@@ -861,6 +889,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 }
                 return true;
             }
+            SKSE::log::info("Eviscerate: 연타를 {}번 남기고 멈춤. 갈 길이 없는 적:{}.", seq.remaining, barred);
             return stop("적에게 갈 길이 없음", true);
         }
 
@@ -910,6 +939,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
     }
 
     const char* TakeFirstBlowForTest() { return g_firstBlow.exchange(nullptr); }
+
+    bool KeepsFooting()
+    {
+        const auto until = g_rebuffed.load();
+        if (!until || std::chrono::steady_clock::now().time_since_epoch().count() > until) return false;
+        ++g_steadied;
+        return true;
+    }
 
     std::uint64_t LastStrikeForTest()
     {
@@ -1119,6 +1156,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             chain->end.left = chain->sequence.remaining;
             g_lastChain = chain->end;
             g_chain = std::move(chain);
+            g_steadied = 0;
+            Steady(true);  // 연타를 연 휘두르기가 둘째 적에게 막힐 수 있다
             g_flickering.store(true);
             note(kChainOpened);
             if (contact.secondHand) g_contacts.push_back(contact);
@@ -1387,6 +1426,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     else CameraHold::Release();
                 }
                 chain->end.strikes = chain->sequence.strikes;
+                chain->end.steadied = g_steadied;
                 chain->end.left = chain->sequence.remaining;
                 chain->end.kills = chain->sequence.kills;
                 std::scoped_lock lock(g_mutex);
