@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CharmSystem.h"
+#include "core/CurrencySpend.h"
 #include "core/DataPack.h"
 #include "core/Gen1ItemRecord.h"
 #include "core/ItemData.h"

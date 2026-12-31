@@ -509,6 +509,60 @@ namespace SkyrimPoE::Runtime
                 ChangeGen1IdentificationCost(player, form, static_cast<std::int32_t>(debited)) == debited;
         }
 
+        // 번호 없는 묶음이 아직 플레이어에게 있는지 본다. targetExtra가 없으면 일반 스택을 찾는다.
+        bool HoldsUnnumberedTarget(RE::PlayerCharacter* player, RE::TESBoundObject* baseObj, const RE::ExtraDataList* targetExtra)
+        {
+            if (!targetExtra) return InspectUntrackedItems(player, baseObj).hasPlainStack;
+            if (auto* changes = player->GetInventoryChanges(true); changes && changes->entryList) {
+                for (auto* entry : *changes->entryList) {
+                    if (!entry || entry->object != baseObj || !entry->extraLists) continue;
+                    for (auto* extra : *entry->extraLists) {
+                        if (extra != targetExtra) continue;
+                        const auto* unique = extra->GetByType<RE::ExtraUniqueID>();
+                        return !unique || unique->uniqueID == 0 || unique->baseID != player->GetFormID();
+                    }
+                }
+            }
+            return false;
+        }
+
+        // 고른 장비에 화폐 하나를 쓴다. 화폐를 빼는 동안 인벤토리 이벤트를 받은 다른 모드가 그 장비를 옮길 수 있어,
+        // 뺀 뒤에 다시 찾는다. 찾지 못하면 같은 종류의 다른 장비로 넘어가지 않고 화폐를 돌려준다.
+        template <class Store>
+        Core::CurrencySpendResult SpendCurrencyOnEquipment(RE::PlayerCharacter* player, RE::TESObjectMISC* currencyForm,
+            RE::TESBoundObject* baseObj, RE::ExtraDataList* targetExtra, const Core::InventoryItemKey& existingKey, Store&& store)
+        {
+            RE::ExtraDataList* numbered = nullptr;
+            return Core::SpendCurrencyOnItem(
+                [&] { return -ChangeGen1IdentificationCost(player, currencyForm, -1); },
+                [&](std::int64_t debited) { return RestoreGen1IdentificationDebit(player, currencyForm, debited); },
+                [&]() -> Core::InventoryItemKey {
+                    if (existingKey.IsValid()) {
+                        return ItemTracker::FindExtraListByKey(player, baseObj, existingKey) ? existingKey : Core::InventoryItemKey{};
+                    }
+                    if (!HoldsUnnumberedTarget(player, baseObj, targetExtra)) return {};
+                    return ItemTracker::EnsureUniqueId(player, baseObj, targetExtra, &numbered);
+                },
+                store,
+                [&] {
+                    if (numbered) numbered->RemoveByType(RE::ExtraDataType::kUniqueID);
+                });
+        }
+
+        std::string CurrencySpendFailureText(const Core::CurrencySpendResult& spent, std::string_view currencyName)
+        {
+            if (!spent.refunded) {
+                SKSE::log::error("CraftingRuntime: {} could not be refunded ({} taken, stopped at step {}).",
+                    currencyName, spent.debited, static_cast<int>(spent.stoppedAt));
+            }
+            if (spent.stoppedAt == Core::CurrencySpendStep::Debit) {
+                return std::format("{} 차감에 실패했{}", currencyName,
+                    spent.refunded ? "습니다." : "고 차감된 화폐를 모두 돌려주지 못했습니다.");
+            }
+            return std::format("{}에 실패{}", spent.stoppedAt == Core::CurrencySpendStep::Identity ? "대상 장비 확인" : "장비 기록 저장",
+                spent.refunded ? "해 화폐를 되돌렸습니다." : "했고 화폐를 돌려주지 못했습니다.");
+        }
+
         void PublishGen1CharmSlots()
         {
             // Already inside the inventory transaction. PublishState persists once and updates
@@ -756,8 +810,9 @@ namespace SkyrimPoE::Runtime
         if (!misc) {
             return false;
         }
+        const auto before = CountBoundObjectInInventory(owner, misc);
         owner->AddObjectToContainer(misc, nullptr, count, nullptr);
-        return true;
+        return CountBoundObjectInInventory(owner, misc) - before == count;
     }
 
     bool CraftingRuntime::ConsumeCurrency(RE::TESObjectREFR* owner, Core::CurrencyKind kind, std::int32_t count)
@@ -766,11 +821,20 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         auto* misc = FormIds::Lookup<RE::TESObjectMISC>(FormIds::CurrencyLocalFormId(kind));
-        if (!misc || CountBoundObjectInInventory(owner, misc) < count) {
+        const auto before = misc ? CountBoundObjectInInventory(owner, misc) : 0;
+        if (before < count) {
             return false;
         }
         owner->RemoveItem(misc, count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
-        return true;
+        const auto removed = before - CountBoundObjectInInventory(owner, misc);
+        if (removed == count) {
+            return true;
+        }
+        SKSE::log::error("CraftingRuntime: removed {} of {} currency items {:08X}.", removed, count, misc->GetFormID());
+        if (removed > 0) {
+            owner->AddObjectToContainer(misc, nullptr, removed, nullptr);
+        }
+        return false;
     }
 
     bool CraftingRuntime::GrantToken(
@@ -1694,31 +1758,16 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
-            // 성공 판정 뒤에만 고유 ID 보장(스택이면 1개 분리) → 화폐 1 차감 → 기록 저장. 저장 실패면 화폐를 되돌린다.
-            const auto finalKey = existingKey.IsValid() ? existingKey : ItemTracker::EnsureUniqueId(player, baseObj, targetExtra);
-            if (!finalKey.IsValid()) {
-                res.message = "장비 고유 ID 발급에 실패해 화폐를 쓰지 않았습니다.";
+            // 성공 판정 뒤에만 화폐 1 차감 → 고유 ID 보장(스택이면 1개 분리) → 기록 저장. 도중에 멈추면 화폐를 되돌린다.
+            const auto spent = SpendCurrencyOnEquipment(player, currencyForm, baseObj, targetExtra, existingKey,
+                [&](const Core::InventoryItemKey& key) {
+                    return ItemTracker::UpsertGen1(key, baseFormId, *working, false, newRecord);
+                });
+            if (spent.stoppedAt != Core::CurrencySpendStep::Done) {
+                res.message = CurrencySpendFailureText(spent, currencyName);
                 return;
             }
-            const auto debited = -ChangeGen1IdentificationCost(player, currencyForm, -1);
-            if (debited != 1) {
-                if (!RestoreGen1IdentificationDebit(player, currencyForm, debited)) {
-                    SKSE::log::error("CraftingRuntime: {} debit could not be restored ({}).", currency->id, debited);
-                    res.message = currencyName + " 차감에 실패했고 차감된 화폐를 모두 돌려주지 못했습니다.";
-                } else {
-                    res.message = currencyName + " 차감에 실패했습니다.";
-                }
-                return;
-            }
-            if (!ItemTracker::UpsertGen1(finalKey, baseFormId, *working, false, newRecord)) {
-                const bool refunded = RestoreGen1IdentificationDebit(player, currencyForm, debited);
-                if (!refunded) {
-                    SKSE::log::error("CraftingRuntime: {} refund after a tracking failure did not complete.", currency->id);
-                }
-                res.message = refunded ? "장비 기록 저장에 실패해 화폐를 되돌렸습니다."
-                                       : "장비 기록 저장에 실패했고 화폐를 돌려주지 못했습니다.";
-                return;
-            }
+            const auto& finalKey = spent.key;
             ItemDisplayNameRuntime::RefreshEquipment(player, finalKey);
             GridProvider::Invalidate();
             const auto* base = g_gen1ItemPack->FindBase(working->baseId);
@@ -1816,7 +1865,8 @@ namespace SkyrimPoE::Runtime
         }
 
         SaveLoad::RunSerializedTransaction([&]() {
-            if (CountCurrency(player, orb) < 1) {
+            auto* orbForm = FormIds::Lookup<RE::TESObjectMISC>(FormIds::CurrencyLocalFormId(orb));
+            if (!orbForm || CountCurrency(player, orb) < 1) {
                 res.message = "선택한 화폐 오브가 부족합니다.";
                 return;
             }
@@ -1906,22 +1956,18 @@ namespace SkyrimPoE::Runtime
                 return;  // 실패 시 오브 차감 0!
             }
 
-            // 성공 시에만 UID 보장(필요 시 스택 1개 분리) + 오브 1 차감 + ItemTracker 갱신
-            const Core::InventoryItemKey finalKey = existingKey.IsValid()
-                ? existingKey
-                : ItemTracker::EnsureUniqueId(player, baseObj, targetExtra);
-            if (!finalKey.IsValid()) {
-                res.message = "아이템 고유 ID 발급에 실패해 제작을 취소했습니다.";
+            // 성공 시에만 오브 1 차감 → UID 보장(필요 시 스택 1개 분리) → ItemTracker 갱신
+            const auto spent = SpendCurrencyOnEquipment(player, orbForm, baseObj, targetExtra, existingKey,
+                [&](const Core::InventoryItemKey& key) {
+                    // 검수 M1: Scouring 후에도 itemLevel 보존을 위해 Normal 상태로 ItemTracker에 유지
+                    ItemTracker::Upsert(key, working, false);
+                    return true;
+                });
+            if (spent.stoppedAt != Core::CurrencySpendStep::Done) {
+                res.message = CurrencySpendFailureText(spent, "화폐 오브");
                 return;
             }
-
-            if (!ConsumeCurrency(player, orb, 1)) {
-                res.message = "화폐 오브 차감에 실패했습니다.";
-                return;
-            }
-
-            // 검수 M1: Scouring 후에도 itemLevel 보존을 위해 Normal 상태로 ItemTracker에 유지
-            ItemTracker::Upsert(finalKey, working, false);
+            const auto& finalKey = spent.key;
 
             res.ok = true;
             res.resultBaseFormId = baseFormId;

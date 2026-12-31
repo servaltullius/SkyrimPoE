@@ -1,5 +1,6 @@
 #include "test_harness.h"
 
+#include "core/CurrencySpend.h"
 #include "core/UntrackedCraftingTarget.h"
 #include "runtime/AutoTest.h"
 
@@ -112,4 +113,42 @@ POE_TEST("Gear dual-wield AutoTest is a protected session with an input save and
     POE_CHECK(!parse("save=p4b_save\nquit=false\n"));
     POE_CHECK(!parse("save=p4b_save\nquit=true\nout_save=fixture\n"));
     POE_CHECK(!parse("save=p4b_save\nquit=true\nonly=names\n"));
+}
+
+POE_TEST("Spending a currency leaves the item alone until the currency is taken and refunds every later failure")
+{
+    using Step = CurrencySpendStep;
+    constexpr InventoryItemKey key{ 0x14, 0x7001 };
+    // 뺀 화폐 수, 번호 발급과 기록 저장의 성패가 어떻게 섞여도 지켜야 할 것을 본다.
+    for (const std::int64_t taken : { 0, 1, 2 }) {
+        for (const bool identified : { false, true }) {
+            for (const bool stored : { false, true }) {
+                for (const bool refundWorks : { false, true }) {
+                    std::int64_t wallet = 5;
+                    bool numbered = false, recorded = false;
+                    const auto result = SpendCurrencyOnItem(
+                        [&] { wallet -= taken; return taken; },
+                        [&](std::int64_t debited) {
+                            if (debited > 0 && !refundWorks) return false;
+                            wallet += debited;
+                            return true;
+                        },
+                        [&] { numbered = identified; return identified ? key : InventoryItemKey{}; },
+                        [&](const InventoryItemKey& used) { recorded = stored && used == key; return recorded; },
+                        [&] { numbered = false; });
+                    const bool done = taken == 1 && identified && stored;
+                    POE_CHECK((result.stoppedAt == Step::Done) == done);
+                    POE_CHECK(recorded == done);
+                    POE_CHECK(numbered == done);  // 어디에서 멈춰도 장비에 번호가 남지 않는다
+                    if (done) {
+                        POE_CHECK(wallet == 4 && result.key == key);
+                    } else {
+                        POE_CHECK(result.refunded == (taken == 0 || refundWorks));
+                        POE_CHECK(wallet == (result.refunded ? 5 : 5 - taken));
+                        POE_CHECK(result.stoppedAt == (taken != 1 ? Step::Debit : !identified ? Step::Identity : Step::Store));
+                    }
+                }
+            }
+        }
+    }
 }
