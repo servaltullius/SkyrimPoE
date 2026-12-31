@@ -62,7 +62,7 @@ namespace SkyrimPoE::Core
         { "infernal_cry", 0.30 }, { "comet_fall", 0.15 }, { "collect_mana", 0.10 }, { "mana_tempest", 0.30 }, { "avatar_rise", 0.30 },
         { "blade_burst", 0.10 }, { "frost_hit", 0.15 }, { "evis_end", 0.30 }, { "knife_throw", 0.08 },
         { "frost_nock", 0.15 }, { "fire_burst", 0.08 }, { "forge_slam", 0.15 }, { "oil_ignite", 0.15 }, { "fire_spray", 0.10 },
-        { "firestorm_hit", 0.18 }, { "bomb_burst", 0.12 }, { "contagion", 0.15 }, { "shadow_burst", 0.12 }, { "ground_break", 0.10 },
+        { "firestorm_hit", 0.12 }, { "bomb_burst", 0.12 }, { "contagion", 0.15 }, { "shadow_burst", 0.12 }, { "ground_break", 0.10 },
         { "tornado_start", 0.20 }, { "tornado_loop" }, { "blade_swing", 0.10 }, { "dagger_slash", 0.06 }, { "wall_rise", 0.30 }, { "wall_break", 0.12 }, { "evis_dash", 0.05 }, { "evis_burst", 0.30 },
     } };
 

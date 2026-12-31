@@ -679,6 +679,7 @@ namespace
                 OnDataLoaded();
                 break;
             case SKSE::MessagingInterface::kPreLoadGame: {
+                Runtime::CameraHold::Release();
                 Runtime::BowCombatRuntime::ClearRainMotion();
                 Runtime::GridProvider::ResetWorld();
                 Runtime::SkyUiTooltip::ResetWorld();

@@ -12,9 +12,10 @@ namespace SkyrimPoE::Core
         static constexpr double kOutSec = 0.18;
 
         // scale배로 늦추고 seconds 동안 그대로 두었다가 되돌린다. 이미 늦춘 도중이면 지금 빠르기에서 이어 간다.
-        // 다른 것이 시간을 늦춰 두었으면 그 빠르기를 from으로 준다.
-        void Start(float scale, double seconds, float from = 1.0f) noexcept
+        // 다른 것이 시간을 늦춰 두었으면 그 빠르기를 from으로, 끝난 뒤 돌아갈 빠르기를 rest로 준다.
+        void Start(float scale, double seconds, float from = 1.0f, float rest = 1.0f) noexcept
         {
+            rest_ = std::clamp(rest, 0.1f, 10.0f);
             from_ = std::min(now_, std::clamp(from, 0.1f, 1.0f));
             low_ = std::clamp(scale, 0.1f, 1.0f);
             hold_ = std::clamp(seconds, 0.0, 1.0);
@@ -47,17 +48,21 @@ namespace SkyrimPoE::Core
                 return x * x * (3 - 2 * x);
             };
             const double after = elapsed_ - kInSec - hold_;
-            if (after >= kOutSec) Drop();
-            else now_ = after > 0 ? low_ + (1 - low_) * ease(after / kOutSec) : from_ + (low_ - from_) * ease(elapsed_ / kInSec);
+            if (after >= kOutSec) {
+                Drop();
+                return rest_;
+            }
+            now_ = after > 0 ? low_ + (rest_ - low_) * ease(after / kOutSec) : from_ + (low_ - from_) * ease(elapsed_ / kInSec);
             return now_;
         }
 
         [[nodiscard]] bool Active() const noexcept { return active_; }
         [[nodiscard]] float Scale() const noexcept { return now_; }
+        [[nodiscard]] float Rest() const noexcept { return rest_; }
 
     private:
         double hold_{}, elapsed_{};
-        float from_{ 1 }, low_{ 1 }, now_{ 1 };
+        float from_{ 1 }, low_{ 1 }, now_{ 1 }, rest_{ 1 };
         bool active_{};
     };
 }

@@ -87,8 +87,8 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         struct SpentMark
         {
             RE::FormID actor = 0;
+            RE::ActorHandle target;
             RE::NiPoint3 at;
-            float scale = 1.0f;
             bool freezing = false;
         };
 
@@ -559,8 +559,11 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         }
         for (const auto& mark : shown.spentMarks) {
             ModelEffects::Drop(ModelEffects::Owner::Mark, mark.actor);
-            ModelEffects::Play(mark.freezing ? ModelEffects::kIceMarkBurst : ModelEffects::kMarkBurst, InFrontOfBody(mark.at, mark.scale),
-                mark.scale, mark.freezing ? Core::kIceMarkBurstSec : Core::kMarkBurstSec);
+            // 타격은 다른 스레드에서 처리될 수 있으므로 뼈의 자리는 여기서 읽는다.
+            const auto target = mark.target.get();
+            const float scale = target && target->Is3DLoaded() ? Core::MarkBurstScale(SigilOver(target.get()).at.z - mark.at.z) : 1.0f;
+            ModelEffects::Play(mark.freezing ? ModelEffects::kIceMarkBurst : ModelEffects::kMarkBurst, InFrontOfBody(mark.at, scale),
+                scale, mark.freezing ? Core::kIceMarkBurstSec : Core::kMarkBurstSec);
         }
         Draw(shown);
     }
@@ -576,11 +579,10 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         if (!target || !hit.serial) return;
         const auto id = target->GetFormID();
         const auto chest = ProjectileGeometry::ActorAimCenter(target);
-        const auto scale = Core::MarkBurstScale(SigilOver(target).at.z - chest.z);
         {
             std::scoped_lock lock(g_mutex);
             if (generation != CombatHooks::CombatGeneration() || !g_state.marks.ConsumeFreeze(id, hit)) return;
-            g_state.spentMarks.push_back({ id, chest, scale, true });
+            g_state.spentMarks.push_back({ id, target->GetHandle(), chest, true });
         }
         SoundEffects::Play(SoundEffects::SoundCue::IceMarkBurst, chest);
     }
@@ -598,7 +600,7 @@ namespace SkyrimPoE::Runtime::SkillBuffRuntime
         {
             std::scoped_lock lock(g_mutex);
             activated = hit.critical && g_state.marks.ConsumeCrit(id);
-            if (activated) g_state.spentMarks.push_back({ id, chest, Core::MarkBurstScale(SigilOver(hit.target).at.z - chest.z) });
+            if (activated) g_state.spentMarks.push_back({ id, hit.target->GetHandle(), chest });
             if (hit.attack) banners = g_bannerGlory;
         }
         const bool gain = std::ranges::any_of(banners, [](const auto& banner) { return banner.gem != 0; }) &&

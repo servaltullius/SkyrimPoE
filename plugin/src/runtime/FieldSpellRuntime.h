@@ -29,6 +29,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
     void ProjectilePath(std::uint64_t shot, const RE::NiPoint3& from, const RE::NiPoint3& to, double damage);
     void Defence(RE::FormID id, Core::MonsterHitResistance& resistance, std::uint64_t generation, RE::Actor* actor);
     void ObservedHit(RE::Actor* actor, double skyrimDamage, std::uint64_t generation);
+    // 방금 센 타격이 통째로 막혔을 때 같은 갱신 안에서 되돌린다.
+    void ReturnedHit(RE::Actor* actor, double skyrimDamage, std::uint64_t generation);
     void Died(RE::Actor* actor, std::uint64_t generation, const std::optional<Core::ElementalField>& curse);
     void FromMinion(RE::Actor* attacker, RE::Actor* target, std::uint64_t generation);
     void FromCorpse(const RE::ActorHandle& corpse, RE::Actor* target, std::uint64_t generation);

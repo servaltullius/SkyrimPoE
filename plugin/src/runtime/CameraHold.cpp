@@ -80,7 +80,7 @@ namespace SkyrimPoE::Runtime::CameraHold
             const auto forward = Core::ForwardOf(aim);
             const float reach = ProjectileRuntime::WallDistance(&player, { center[0], center[1], center[2] },
                 { -forward[0], -forward[1], -forward[2] }, wanted + kGap);
-            return std::max(80.0f, reach - kGap);
+            return std::max(50.0f, reach - kGap);
         }
 
         struct UpdateHook
@@ -136,6 +136,13 @@ namespace SkyrimPoE::Runtime::CameraHold
         {
             auto& s = g_state;
             s.hold.Keep({ EyeOf(s.center, s.aim, s.distance), Core::TurnOf(s.aim), s.distance });
+        }
+
+        void Approach(Player& player, float wanted, double dt)
+        {
+            auto& s = g_state;
+            const float room = Room(player, s.center, s.aim, wanted);
+            s.distance = Core::EaseDistance(s.distance, room, dt, room < wanted - 1.0f);
         }
 
         // 캐릭터 둘레에 선 다른 몸들의 가슴. 바닥에 누운 몸은 화면을 가리지 않는다.
@@ -274,7 +281,7 @@ namespace SkyrimPoE::Runtime::CameraHold
             // 캐릭터가 화면을 벗어나려 할 때만 천천히 따라간다.
             const float leash = Core::Leash(s.center, chest, s.aim, s.distance, s.halfHeight, ModelEffects::ChestHeight(player));
             s.center = Core::FollowSlowly(s.center, chest, leash, dt);
-            s.distance = Core::EaseDistance(s.distance, Room(player, s.center, s.aim, wanted * shot.distance), dt);
+            Approach(player, wanted * shot.distance, dt);
         }
         Place();
     }
@@ -374,7 +381,7 @@ namespace SkyrimPoE::Runtime::CameraHold
             s.center = Core::FollowSlowly(s.center, ChestOf(*player), Core::kCloseShift + 15.0f, dt);
             // 다가선 뒤에도 조금씩 더 다가간다.
             const float closer = Core::CloseDistance(s.halfHeight) * (1.0f - 0.12f * static_cast<float>(std::min(1.0, s.closing->age / 2.0)));
-            s.distance = Core::EaseDistance(s.distance, Room(*player, s.center, s.aim, closer), dt);
+            Approach(*player, closer, dt);
         }
         Place();
     }
@@ -386,11 +393,8 @@ namespace SkyrimPoE::Runtime::CameraHold
         HideDisplay(closing && !g_reset.load() && !MenuTakes());
     }
 
-    void Reset()
-    {
-        g_reset.store(true);
-        HideDisplay(false);
-    }
+    // 불러오기 콜백에서도 부른다. 감춘 화면 표시는 다음 갱신이 돌려준다.
+    void Reset() { g_reset.store(true); }
 
 
     bool Active() { return g_state.hold.Active(); }

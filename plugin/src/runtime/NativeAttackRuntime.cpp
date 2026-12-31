@@ -1469,6 +1469,14 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         g_lastDamage[targetId] = { now, Core::KillSource::SecondaryAttack, 0.0, healthDamage, lifeBefore, false, true };
     }
 
+    bool LastDamageWasLethal(RE::FormID targetId)
+    {
+        std::scoped_lock lock(g_mutex);
+        const auto it = g_lastDamage.find(targetId);
+        return it != g_lastDamage.end() && NowSec() - it->second.at <= kKillSourceWindowSec &&
+            it->second.healthDamage > 0.0 && it->second.healthDamage >= it->second.lifeBefore;
+    }
+
     void NoteOtherDamage(RE::FormID targetId, bool damageOverTime)
     {
         if (!Gen1Active() || targetId == 0) {

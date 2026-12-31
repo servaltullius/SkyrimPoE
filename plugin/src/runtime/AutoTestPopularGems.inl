@@ -544,7 +544,9 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
         default: ShowcaseFailed("정의되지 않은 시연 동작"); break;
         }
         if (onlyImpacts) custom([title](RE::PlayerCharacter*) {
-            if (HitImpact::GetStatsForTest().landed == g_showcase.impacts.landed) ShowcaseFailed(title + ": 엔진의 근접 타격으로 때리지 않음");
+            // 손에 든 무기가 닿지 않은 타격은 엔진의 근접 타격이 아니므로 비명으로 본다.
+            if (HitImpact::GetStatsForTest().landed == g_showcase.impacts.landed &&
+                HitReaction::GetStatsForTest().cries == g_showcase.reactions.cries) ShowcaseFailed(title + ": 엔진의 근접 타격도 비명도 없음");
         });
     }
 };

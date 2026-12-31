@@ -7945,7 +7945,9 @@ def add_mirage_shot(model: EffectModel) -> None:
         arm.append((t, (0.0, 0.0, first)))
         elbow.append((t, (0.0, 0.0, bend % math.tau)))
     options = dict(duration=end, alpha=steady(end))
-    lower = add_flesh(model, "Fore", make_flesh([((0.0, 0.0, 0.0, 3.4), (fore - 4.0, 0.0, 2.0, 2.2)), ((fore - 4.0, 0.0, 2.0, 2.4), (fore, -1.0, 2.5, 2.7))], cell=1.5, melt=0.8), at=(upper, 0.0, 0.0), sway=elbow, **options)
+    # A sleeve hangs from the forearm. A bare one points at the viewer behind the bow and looks like a rod.
+    lower = add_flesh(model, "Fore", make_flesh([((0.0, 0.0, 0.0, 3.6), (9.0, 0.0, 0.5, 3.0)), ((9.0, 0.0, 0.5, 2.2), (fore - 4.0, 0.0, 2.0, 1.7)), ((fore - 4.0, 0.0, 2.0, 2.4), (fore, -1.0, 2.5, 2.7)),
+                                                     *(((k * 2.6, 0.0, -1.5, 2.6), (k * 2.2 - 1.0, 0.0, -17.0 + k * 2.2, 1.5)) for k in range(6))], cell=1.5, melt=2.2), at=(upper, 0.0, 0.0), sway=elbow, **options)
     add_flesh(model, "Upper", make_flesh([((0.0, 0.0, 0.0, 4.9), (upper, 0.0, 0.0, 3.5))], cell=1.7, melt=0.8), at=shoulder, sway=arm, carry=[lower], **options)
     # Each half of the string turns about its end of the bow and grows as it is drawn.
     drawn = lambda t: 0.0 if t < seize else MIRAGE_NOCK - hand(t)

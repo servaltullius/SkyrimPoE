@@ -254,11 +254,19 @@ POE_TEST("The camera never lunges when something blocks its way back, and moves 
 {
     float distance = 900.0f;
     for (int i = 0; i < 4; ++i) {
-        const float next = EaseDistance(distance, 80.0f, kFrame);
-        POE_CHECK(next < distance && distance - next < 11.0f);
+        const float next = EaseDistance(distance, 80.0f, kFrame, true);
+        POE_CHECK(next < distance && distance - next < 41.0f);
+        POE_CHECK(distance - EaseDistance(distance, 80.0f, kFrame) < 11.0f);  // 열린 곳에서는 천천히 다가선다
         distance = next;
     }
-    for (int i = 0; i < 120; ++i) distance = EaseDistance(distance, 900.0f, kFrame);
+    // 0.5초 안에는 벽 앞으로 들어온다.
+    for (int i = 0; i < 26; ++i) distance = EaseDistance(distance, 80.0f, kFrame, true);
+    POE_CHECK(distance < 100.0f);
+    for (int i = 0; i < 180; ++i) {
+        const float next = EaseDistance(distance, 900.0f, kFrame);
+        POE_CHECK(next - distance < 11.0f);
+        distance = next;
+    }
     POE_CHECK_NEAR(distance, 900.0, 2.0);
     POE_CHECK(EaseDistance(300.0f, 900.0f, 0.0) == 300.0f);
 }
@@ -363,6 +371,16 @@ POE_TEST("Slow moments bend time briefly and always give it back (decision 581)"
     moment.Start(0.28f, 0.1, 0.6f);
     POE_CHECK_NEAR(moment.Advance(0.0), 0.6, 1e-4);
     while (moment.Active()) (void)moment.Advance(kFrame);
+
+    // 다른 모드가 늦춘 채로 두고 있으면 끝난 뒤에 그 빠르기로 돌아간다.
+    moment.Start(0.28f, 0.1, 0.6f, 0.6f);
+    float back = 0;
+    while (moment.Active()) {
+        back = moment.Advance(kFrame);
+        POE_CHECK(back <= 0.6f + 1e-4f);
+    }
+    POE_CHECK_NEAR(back, 0.6, 1e-4);
+    POE_CHECK(moment.Advance(kFrame) == 1.0f);
 
     // 되돌아오던 도중에 다시 늦추거나 그만둬도 빠르기가 튀지 않는다.
     moment.Start(0.3f, 0.1);

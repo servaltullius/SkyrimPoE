@@ -42,6 +42,10 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
     // AE 1.6.1170 Character::PerformStagger(액터, 세기 0~1, 때린 쪽). 비틀거리는 동작을 시작하고 staggered 표시를 켠다.
     inline constexpr std::uint64_t kAePerformStaggerId = 37710;
+    // AE 1.6.1170 (대사 관리자, 말하는 액터, 상대, 대사 종류, 대사 분류, 쓰러졌어도 말하는지, 전투 제어기). 전투 대사 하나를 낸다. 거리와 쉬는 시간을
+    // 스스로 본다. ApplyHit(38586)은 끝부분에서 종류 3(전투)과 분류 kHit로 불러 맞은 액터의 비명을 낸다. 관리자는 전역 포인터 404937이 가리킨다.
+    inline constexpr std::uint64_t kAeSayCombatLineId = 44673;
+    inline constexpr std::uint64_t kAeDialogueManagerId = 404937;
     // AE 1.6.1170 Papyrus SetDontMove(54761)가 부르는 (액터, 켬). 걷지 않게 할 뿐 동작과 비틀거림은 그대로다. 시험에서만 쓴다.
     inline constexpr std::uint64_t kAeDontMoveId = 37489;
     // AE 1.6.1170 (맞은 액터, 쓰이지 않는 float, HitData). 피가 튀고 몸과 바닥에 핏자국이 남는다. ApplyHit(38586)이 끝부분에서 부른다.

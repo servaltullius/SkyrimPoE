@@ -178,11 +178,12 @@ namespace SkyrimPoE::Core
         return { { wide.yaw + way * CameraDrift::Turn(seconds), wide.pitch }, CameraDrift::Distance(seconds) };
     }
 
-    // 물러난 거리를 목표까지 옮긴다. 벽에 가까워져도 한 번에 당겨지지 않게 빠르기를 막는다.
-    [[nodiscard]] inline float EaseDistance(float now, float target, double dt) noexcept
+    // 물러난 거리를 목표까지 옮긴다. 한 번에 당기면 어지럽지만, 벽에 막혔을 때(walled) 천천히 당기면 벽 뒤가 보이므로 네 배 빠르게 당긴다.
+    [[nodiscard]] inline float EaseDistance(float now, float target, double dt, bool walled = false) noexcept
     {
-        constexpr double kEase = 0.25;
-        constexpr float kFastest = 600.0f;  // 초마다
+        const bool nearer = walled && target < now;
+        const double kEase = nearer ? 0.10 : 0.25;
+        const float kFastest = nearer ? 2400.0f : 600.0f;  // 초마다
         const auto passed = static_cast<float>(std::max(0.0, dt));
         const float step = (target - now) * std::min(1.0f, passed / static_cast<float>(kEase));
         return now + std::clamp(step, -kFastest * passed, kFastest * passed);

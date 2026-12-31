@@ -554,26 +554,28 @@ namespace SkyrimPoE::Runtime::TotemRuntime
             const auto rage = PassiveRuntime::ReadTotemResources(generation).rage;
             const auto signal = cmd ? cmd->shot : 0;
             std::optional<TotemShot> shot;
-            {
-                std::lock_guard lock(g_mutex);
-                if (g_generation != generation) return;
-                shot = g_state.Preview(p, id, signal, rage);
-            }
-            if (!shot) return;
-            auto aim = AimShot(player, *shot, cmd);
-            auto source = ShotDamage(*shot);
             ID caster{};
             {
                 std::lock_guard lock(g_mutex);
                 if (g_generation != generation) return;
+                shot = g_state.Preview(p, id, signal, rage);
+                if (const auto* binding = LookupLocked(id)) caster = binding->actor;
+            }
+            if (!shot) return;
+            auto actor = caster ? TotemWorld::Rebind(caster) : ActorPtr{};
+            // The engine draws a new body a moment after it is placed. A shot fired before that seems to come from thin air.
+            const bool shown = !actor || actor->Is3DLoaded();
+            auto aim = shown ? AimShot(player, *shot, cmd) : std::nullopt;
+            auto source = ShotDamage(*shot);
+            {
+                std::lock_guard lock(g_mutex);
+                if (g_generation != generation) return;
                 auto* binding = LookupLocked(id);
-                if (!binding) return;
-                caster = binding->actor;
+                if (!binding || binding->actor != caster) return;
                 shot = g_state.Fire(p, id, signal, aim && source.has_value(), rage);
             }
             if (!aim || !source || !shot) return;
 
-            auto actor = caster ? TotemWorld::Rebind(caster) : ActorPtr{};
             TotemDamageScope scope;
             ProjectileRuntime::DrawTotemShot(aim->muzzle, aim->impact, shot->kind);
             auto damage = [&](RE::Actor* target) {

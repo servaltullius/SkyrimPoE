@@ -117,7 +117,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             Point lastPosition{}, facing{};  // 마지막으로 벤 자리와 방향
             double settle{};                 // 다 벤 뒤 지난 시간
             bool complete{};                 // 다 베었거나 벨 적이 남지 않아 끝났다. 도중에 끊긴 연타는 검을 거두지 않는다
-            bool checkFirst{ true }, firstKilled{};
+            ID first{};  // 첫 타격을 맞은 적
+            bool checkFirst{ true }, firstKilled{}, firstCounted{};
             Core::NativeHitOrder order{};
             Point opening{};     // 첫 타격을 맞은 적의 자리
             Point zone{};        // 화면에 그리는 범위의 한가운데와 반경. 실제 범위를 부드럽게 좇는다
@@ -129,6 +130,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             bool travels{};      // 시작할 때 범위 안에 벨 적이 있었다
             bool finale{};       // 남은 적을 모두 쓰러뜨려 카메라가 다가섰다
             std::unordered_map<ID, unsigned> cuts;  // 적마다 벤 횟수. 덜 벤 적에게 먼저 간다
+            std::vector<ID> bled;  // 막히지 않고 살이 베인 적. 검을 거둘 때 상처가 터진다
+            double firstLife{};    // 첫 타격이 닿기 전 그 적의 생명력
             std::vector<Point> footing;  // 연타가 딛고 지나온 자리. 뒤가 가장 최근이다
             ChainEnd end;
         };
@@ -277,6 +280,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         {
             g_chain.reset();
             g_flickering.store(false);
+            g_rebuffed = 0;  // 끊긴 뒤에 다른 공격이 주는 비틀거림은 넘기지 않는다
         }
 
         void EndStormLocked()
@@ -348,7 +352,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_barred = "가파르거나 끊긴 땅";
             const auto steps = static_cast<unsigned>(std::ceil(travel / 32.0f));
             for (unsigned i = 1; i <= steps; ++i) {
-                const auto sample = from + dir * (travel * static_cast<float>(i) / static_cast<float>(steps));
+                auto sample = from + dir * (travel * static_cast<float>(i) / static_cast<float>(steps));
+                sample.z = prev;  // 바닥은 바로 앞 자리의 높이에서 찾는다. 처음 높이에서 찾으면 긴 비탈을 놓친다
                 const float z = ProjectileRuntime::GroundZ(player, sample);
                 if (!Sword::Walkable(z, prev)) return {};
                 prev = z;
@@ -423,7 +428,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return reach;
         }
 
-        // 지금 자리에서 길이 막힌 적에게는 지나온 자리로 되짚어 가서 뛴다. 그 자리들까지는 이미 막힌 데 없이 이어져 있다.
+        // 지금 자리에서 길이 막힌 적에게는 지나온 자리로 되짚어 가서 뛴다. 그사이 문이 닫혔을 수 있으므로 지나온 길을 다시 본다.
         // 울타리나 벽과 적 사이에 내려서면 앞이 모두 막혀서, 적이 남아 있는데도 연타가 끝났다.
         std::optional<Point> Pounce(Chain& chain, Player* player, Actor* target, bool retrace)
         {
@@ -431,8 +436,12 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const bool last = chain.sequence.remaining == 1;
             const auto here = Beside(player, target, chain.sequence.strikes, last, from);
             if (!retrace || (here && here->GetDistance(from) > 1.0f)) return here;
+            const Point chest{ 0, 0, 65 };
+            auto back = from;
             for (const auto& foot : chain.footing | std::views::reverse) {
-                if (foot.GetDistance(from) <= ProjectileGeometry::kShortestDash) continue;
+                if (!Clear(player, back + chest, foot + chest)) break;
+                back = foot;
+                if (foot.GetDistance(from) <= ProjectileGeometry::kShortestDash || !ProjectileRuntime::CanLand(player, foot)) continue;
                 if (const auto point = Beside(player, target, chain.sequence.strikes, last, foot); point && point->GetDistance(from) > 1.0f) {
                     ++chain.end.retraced;
                     return point;
@@ -725,7 +734,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         {
             constexpr double kWatchSec = 0.22, kLatestSec = 0.80;  // 벤 자세에서 넘어오면 날은 0.5초쯤에 앞을 지난다. 1인칭이거나 다른 모드가 동작을 바꿔 날이 앞을 지나지 않아도 뿌린다
             const auto flick = std::make_shared<Flick>(Flick{ .toward = chain.facing, .generation = generation, .serial = chain.cast.serial });
-            for (const auto& cut : chain.cuts) flick->wounded.push_back(cut.first);
+            flick->wounded = chain.bled;
             SoundEffects::Play(Core::SoundCue::EvisEnd, player.GetPosition());
             SkillMotion::Play(Core::SkillMotion::Gird, 1.0, Core::kGirdDrawn);
             SkillMotion::Face(chain.facing, true);
@@ -846,13 +855,18 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
                 const auto wound = HitImpact::OnSkin(*actor, chain.lastPosition + chest);
                 Steady(true);
+                const auto lifeBefore = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
                 bool cutThrough = Hit(cast, player, actor, scale, Delivery::Pursuit);
                 if (!cutThrough) ++chain.end.stopped;
                 if (cast.otherSword && !SkillExecution::IsSlain(*actor)) cutThrough |= Hit(cast, player, actor, scale, Delivery::Pursuit, true);
                 if (cutThrough) Steady(false);
+                // 보호막만 깎인 몸에서는 피가 나지 않는다.
+                const bool bled = cutThrough && actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) < lifeBefore;
+                if (bled && !std::ranges::contains(chain.bled, chain.previous)) chain.bled.push_back(chain.previous);
                 seq.Strike();
                 const bool killed = SkillExecution::IsSlain(*actor);
                 if (killed) seq.Kill(rarity, unique);
+                if (killed && chain.previous == chain.first) chain.firstCounted = true;
                 const auto grip = GripOf(*player, cast);
                 const float tilt = TiltOf(grip, stance);
                 const float flat = std::max(1.0f, std::hypot(direction.x, direction.y));
@@ -861,7 +875,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 // 막힌 베기에는 칼자국을 내지 않는다. 막는 불꽃과 소리는 엔진이 낸다.
                 if (cutThrough && !killed) {
                     ModelEffects::Play(ModelEffects::kEvisMark, wound, actor->GetScale(), Core::kEvisMarkSec, direction, lean);
-                    HitImpact::Spurt(*actor, wound, direction, lean);
+                    if (bled) HitImpact::Spurt(*actor, wound, direction, lean);
                 }
                 SoundEffects::Play(Core::SoundCue::Eviscerate, chain.lastPosition);
                 if (leapt) {
@@ -1047,7 +1061,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::scoped_lock lock(g_mutex);
         if (generation != CombatHooks::CombatGeneration()) return;
         g_parried.erase(actorId);
-        if (g_chain && g_chain->checkFirst && g_chain->cast.generation == generation && g_chain->previous == actorId)
+        if (g_chain && !g_chain->firstCounted && g_chain->cast.generation == generation && g_chain->first == actorId)
             g_chain->firstKilled = true;
     }
 
@@ -1136,8 +1150,12 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!data || !chain->sequence.Start(*data, data->minimum, rate)) return refuse("젬을 쓸 수 없음", parry);
             chain->cast = cast;
             chain->order = contact.order;
-            chain->previous = id;
+            chain->first = chain->previous = id;
             chain->cuts[id] = 1;
+            chain->firstLife = target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+            // 연타를 연 휘두르기가 방패를 든 다른 적에게도 닿아 막힐 수 있다.
+            const bool guarded = hit.flags.any(F::kBlocked) || std::ranges::any_of(SkillExecution::CollectHostileTargets(player, contact.from, 300.0f),
+                [&](const auto& foe) { return foe.get() != target && foe->IsBlocking(); });
             chain->rarity = Rarity(target);
             chain->unique = SkillExecution::IsBossOrDragon(target);
             chain->lastPosition = contact.from;
@@ -1157,7 +1175,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_lastChain = chain->end;
             g_chain = std::move(chain);
             g_steadied = 0;
-            Steady(true);  // 연타를 연 휘두르기가 둘째 적에게 막힐 수 있다
+            Steady(guarded);
             g_flickering.store(true);
             note(kChainOpened);
             if (contact.secondHand) g_contacts.push_back(contact);
@@ -1406,15 +1424,23 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         for (const auto& contact : contacts) ResolveContact(contact, player);
         if (chain) {
             bool opened{};
+            const bool lethal = chain->checkFirst && NativeAttackRuntime::LastDamageWasLethal(chain->first);
             {
                 std::scoped_lock lock(g_mutex);
                 if (g_chain != chain || !SameSwingLocked(generation, chain->cast.serial)) chain.reset();
-                else if (chain->checkFirst) {
-                    const auto* first = RE::TESForm::LookupByID<Actor>(chain->previous);
-                    if (chain->firstKilled || (first && SkillExecution::IsSlain(*first)))
+                else {
+                    const auto* first = RE::TESForm::LookupByID<Actor>(chain->first);
+                    // 처치 이벤트는 몇 장 늦게 올 수 있다. 우리 타격만으로 쓰러질 값이었으면 바로 세고, 아니면 그 이벤트를 기다린다.
+                    // 그동안 동료가 쓰러뜨린 적은 세지 않는다.
+                    if (!chain->firstCounted && (chain->firstKilled || (lethal && first && SkillExecution::IsSlain(*first)))) {
                         chain->sequence.Kill(chain->rarity, chain->unique);
-                    chain->checkFirst = false;
-                    opened = true;
+                        chain->firstCounted = true;
+                    }
+                    if (std::exchange(chain->checkFirst, false)) {
+                        if (chain->firstKilled || (first && first->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) < chain->firstLife))
+                            chain->bled.push_back(chain->first);
+                        opened = true;
+                    }
                 }
             }
             if (opened) ShowOpening(*chain, *player);

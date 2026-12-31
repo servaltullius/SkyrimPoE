@@ -153,6 +153,7 @@ namespace SkyrimPoE::Core
             return res;
         }
 
+        const double esBefore = profile.currentEsSkyrim;
         const auto applyDamagePart = [&](double rawPart, DamageType type) {
             const double scaled = rawPart * IncomingDamageMultiplier(profile, type, resistance);
             const double previous = res.remainingHealthDamage;
@@ -204,6 +205,7 @@ namespace SkyrimPoE::Core
         } else {
             applyDamagePart(rawSkyrimDamage, dominantType);
         }
+        res.spentEs = esBefore - profile.currentEsSkyrim;
         res.hadAnyImpact = res.absorbedByEs > 0.0 || res.remainingHealthDamage > 0.0;
         if (res.absorbedByEs > 0.0 || (!resistance.poe2 && profile.maxEsSkyrim > 0.0)) {
             profile.esRechargeCooldown = kEsRechargeDelaySec;

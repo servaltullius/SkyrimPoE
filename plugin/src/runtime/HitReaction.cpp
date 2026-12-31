@@ -34,6 +34,7 @@ namespace SkyrimPoE::Runtime
             // 우리 직접 피해의 수(타격마다 적중 이벤트 하나). 엔진 근접 타격은 엔진이 이벤트와 전투를 처리하므로 세지 않는다.
             std::uint32_t skillHits = 0;
             bool heavyStun = false;
+            bool cry = false;
         };
 
         std::mutex g_mutex;
@@ -52,6 +53,7 @@ namespace SkyrimPoE::Runtime
         std::atomic<std::uint64_t> g_combatStarts{ 0 };
         std::atomic<std::uint64_t> g_heavyStunRequests{ 0 };
         std::atomic<std::uint64_t> g_staggersRejected{ 0 };
+        std::atomic<std::uint64_t> g_cries{ 0 };
 
         double NowSec() noexcept
         {
@@ -74,6 +76,19 @@ namespace SkyrimPoE::Runtime
             }
             const auto* state = target->AsActorState();
             if (!state || !state->IsStaggered()) g_staggersRejected.fetch_add(1, std::memory_order_relaxed);
+        }
+
+        // 엔진이 근접 타격에 맞은 액터에게 시키는 비명과 같은 대사다. 종족의 목소리와 쉬는 시간은 엔진이 고른다.
+        void Cry(RE::Actor* target, RE::Actor* from)
+        {
+            if (REL::Module::get().version() != Addresses::kSupportedAeVersion) return;
+            using Say = bool(void* manager, RE::Actor* speaker, RE::Actor* other, std::int32_t type, RE::DIALOGUE_DATA::Subtype line, bool downed,
+                RE::CombatController* combat);
+            static const REL::Relocation<Say> say{ REL::ID(Addresses::kAeSayCombatLineId) };
+            static const REL::Relocation<void**> manager{ REL::ID(Addresses::kAeDialogueManagerId) };
+            constexpr std::int32_t kCombat = 3;
+            if (*manager && say(*manager, target, from, kCombat, RE::DIALOGUE_DATA::Subtype::kHit, false, nullptr))
+                g_cries.fetch_add(1, std::memory_order_relaxed);
         }
 
         // 그래프 조작(경직)을 해도 되는 대상인지. 적중 이벤트 수신기가 대상을 바꿀 수 있어 조작 직전에 다시 본다.
@@ -179,6 +194,8 @@ namespace SkyrimPoE::Runtime
 
             sendEvents();
 
+            if (hit.cry && !target->IsDead() && target->Is3DLoaded()) Cry(target, from);
+
             // 결정 237: 강한 기절이 차면 큰 경직, 아니면 조건이 맞을 때 작은 경직. 요청한 경직을 세고 쉬는 시간을 쓴다.
             if (!CanAnimate(target) || !g_config) {
                 return;
@@ -240,7 +257,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        void Record(RE::Actor* target, double hitSkyrim, bool skillHit, bool heavyStun, RE::Actor* from = nullptr) noexcept
+        void Record(RE::Actor* target, double hitSkyrim, bool skillHit, bool heavyStun, RE::Actor* from = nullptr, bool cry = false) noexcept
         {
             if (!g_queue || !target || target->IsPlayerRef()) {
                 return;
@@ -263,6 +280,7 @@ namespace SkyrimPoE::Runtime
                     }
                     entry.skillHits += skillHit ? 1u : 0u;
                     entry.heavyStun |= heavyStun;
+                    entry.cry |= cry;
                     if (g_drainQueuedFor != generation + 1) {
                         g_drainQueuedFor = generation + 1;
                         schedule = true;
@@ -292,10 +310,10 @@ namespace SkyrimPoE::Runtime
         });
     }
 
-    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from, bool byEngine) noexcept
+    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from, bool byEngine, bool cry) noexcept
     {
         if (std::isfinite(hitSkyrim) && hitSkyrim > 0.0) {
-            Record(target, hitSkyrim, !byEngine, false, from);
+            Record(target, hitSkyrim, !byEngine, false, from, cry && !byEngine);
         }
     }
 
@@ -310,6 +328,6 @@ namespace SkyrimPoE::Runtime
         return { g_hitEvents.load(std::memory_order_relaxed), g_flinches.load(std::memory_order_relaxed),
             g_heavyStuns.load(std::memory_order_relaxed), g_assaultAlarms.load(std::memory_order_relaxed),
             g_combatStarts.load(std::memory_order_relaxed), g_heavyStunRequests.load(std::memory_order_relaxed),
-            g_staggersRejected.load(std::memory_order_relaxed) };
+            g_staggersRejected.load(std::memory_order_relaxed), g_cries.load(std::memory_order_relaxed) };
     }
 }
