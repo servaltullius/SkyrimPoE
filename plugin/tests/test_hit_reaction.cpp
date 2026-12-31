@@ -73,8 +73,8 @@ POE_TEST("Reactions INI section parses its keys and rejects out-of-range values 
 {
     const auto defaults = LoadConfigFromString("");
     POE_CHECK(defaults.config.sendSkillHitEvents);
-    POE_CHECK_NEAR(defaults.config.skillFlinchMinLifeRatio, 0.10, 1e-12);
-    POE_CHECK_NEAR(defaults.config.skillFlinchCooldownSec, 1.0, 1e-12);
+    POE_CHECK_NEAR(defaults.config.skillFlinchMinLifeRatio, 0.05, 1e-12);
+    POE_CHECK_NEAR(defaults.config.skillFlinchCooldownSec, 1.5, 1e-12);
     POE_CHECK_NEAR(defaults.config.skillFlinchMagnitude, 0.25, 1e-12);
     POE_CHECK_NEAR(defaults.config.heavyStunStaggerMagnitude, 1.0, 1e-12);
 
@@ -89,6 +89,6 @@ POE_TEST("Reactions INI section parses its keys and rejects out-of-range values 
 
     const auto bad = LoadConfigFromString("[Reactions]\nSkillFlinchMinLifeRatio = 1.5\nSkillFlinchCooldownSec = -1\nUnknownKey = 1\n");
     POE_CHECK(bad.warnings.size() == 3);
-    POE_CHECK_NEAR(bad.config.skillFlinchMinLifeRatio, 0.10, 1e-12);
-    POE_CHECK_NEAR(bad.config.skillFlinchCooldownSec, 1.0, 1e-12);
+    POE_CHECK_NEAR(bad.config.skillFlinchMinLifeRatio, 0.05, 1e-12);
+    POE_CHECK_NEAR(bad.config.skillFlinchCooldownSec, 1.5, 1e-12);
 }

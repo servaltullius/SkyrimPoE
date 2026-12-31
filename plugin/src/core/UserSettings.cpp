@@ -146,7 +146,7 @@ namespace SkyrimPoE::Core
         settings.autoScale = config.uiAutoScale;
         settings.scaleMultiplier = config.uiScaleMultiplier;
         settings.critEnergyNormalMult = config.critEnergyNormalMult;
-        settings.cameraHold = config.cameraHold;
+        settings.flurryCamera = config.flurryCamera;
         settings.hitImpact = config.hitImpact;
         settings.hitJolt = config.hitJolt;
         return settings;
@@ -291,7 +291,11 @@ namespace SkyrimPoE::Core
                 if (field->is_boolean()) value = field->get<bool>();
                 else result.warnings.push_back(std::format("Ignored user combat '{}'.", name));
             };
-            flag("cameraHold", settings.cameraHold);
+            if (const auto field = combat->find("flurryCamera"); field != combat->end()) {
+                const auto style = field->is_string() ? CameraStyleOf(field->get_ref<const std::string&>()) : std::nullopt;
+                if (style) settings.flurryCamera = *style;
+                else result.warnings.emplace_back("Ignored user combat 'flurryCamera'.");
+            }
             flag("hitImpact", settings.hitImpact);
             flag("hitJolt", settings.hitJolt);
         }
@@ -320,8 +324,8 @@ namespace SkyrimPoE::Core
         if (settings.critEnergyNormalMult != defaults.critEnergyNormalMult) {
             root["combat"]["critEnergyNormalMult"] = settings.critEnergyNormalMult;
         }
-        if (settings.cameraHold != defaults.cameraHold) {
-            root["combat"]["cameraHold"] = settings.cameraHold;
+        if (settings.flurryCamera != defaults.flurryCamera) {
+            root["combat"]["flurryCamera"] = NameOf(settings.flurryCamera);
         }
         if (settings.hitImpact != defaults.hitImpact) {
             root["combat"]["hitImpact"] = settings.hitImpact;

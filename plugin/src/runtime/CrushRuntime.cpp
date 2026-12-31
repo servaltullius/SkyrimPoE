@@ -119,11 +119,13 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             double due{}, start{};
             RE::ActorHandle target;
             Epoch visual{};
+            Point grip{};     // 던지는 망치의 머리가 마지막으로 손에 있던 자리
+            double lean{};    // 그때 자루가 나아갈 쪽으로 기운 각도
             bool returning{}, repeat{}, directAim{}, directional{}, airborne{};
             unsigned step{}, echoes{};
             Crush::Wave wave;
         };
-        struct Pillar { Source source; Point at; double until{}; Epoch visual{}; };
+        struct Pillar { Source source; Point at; double until{}; Epoch visual{}; float yaw{}; };
         struct Signal { Point at; double radius{}; bool cry{}; };
 
         // Only the game thread touches a session's contents. Reset can detach one
@@ -145,10 +147,13 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             Source magma, spray, channel;
             Point sprayAt{}, sprayFacing{};
             double nextPulse{}, raiseBy{};
-            bool blocking{};
+            bool blocking{}, drumming{};  // 방패를 들었는가, 다음에 두드릴 무기를 들어 올리는 중인가
+            double bareUntil{};           // 망치를 던진 손이 비어 보이는 동안
             bool lavaFull{};  // 마그마가 다 찬 순간을 한 번만 알린다
         };
         std::atomic<std::shared_ptr<Session>> g_session;
+        std::atomic<unsigned> g_waveSteps{}, g_shieldPulses{};  // 시험이 읽는다
+        RE::NiPointer<RE::NiAVObject> g_bared;                  // 던진 망치 대신 보이지 않게 한 손의 무기. 주 갱신에서만 쓴다
 
         bool MainThread() { return g_thread.load() == REX::W32::GetCurrentThreadId(); }
 
@@ -173,7 +178,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             return held;
         }
 
-        bool CanMove(Player* player, bool shield)
+        // landing은 뛰었다가 막 내려선 때다. 옮겨진 몸은 잠깐 떠 있는 것으로 나온다.
+        bool CanMove(Player* player, bool shield, bool landing = false)
         {
             const auto* controls = RE::ControlMap::GetSingleton();
             const auto* state = player->AsActorState();
@@ -181,7 +187,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 state && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
                 !state->IsSwimming() && !state->IsBleedingOut() && !state->IsStaggered() &&
                 state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal && (shield || !player->IsBlocking()) &&
-                !player->IsOnMount() && (SkillMotion::Gliding() || !player->IsInMidair()) && !player->IsInKillMove() &&
+                !player->IsOnMount() && (landing || SkillMotion::Gliding() || !player->IsInMidair()) && !player->IsInKillMove() &&
                 !player->IsInRagdollState() && !player->IsStaggering() && !CycloneRuntime::IsActive();
         }
 
@@ -270,6 +276,30 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             next.z = ProjectileRuntime::GroundZ(player, next);
             if (!(std::abs(next.z - from.z) <= 64) || !Clear(player, from + kChest, next + kChest)) return {};
             return next;
+        }
+
+        // 땅속으로 가는 물결의 한 걸음. 떨어진 무기나 꽂힌 화살은 지나간다.
+        std::optional<Point> Creep(Player* player, Point from, Point next)
+        {
+            next.z = ProjectileRuntime::GroundZ(player, next);
+            const auto wall = ProjectileRuntime::WallBetween(player, from + kChest, next + kChest, true);
+            if (std::abs(next.z - from.z) <= 64 && wall.empty()) return next;
+            SKSE::log::info("CrushRuntime: 물결이 멈춤(높이 차 {:.0f}, {}).", next.z - from.z, wall.empty() ? "벽 없음" : wall);
+            return {};
+        }
+
+        // 땅을 타고 나아가 닿은 자리. 비탈은 오르내리고 벽이나 낭떠러지 앞에서 멈춘다. 한 걸음에 다 재면 완만한 비탈도 벽으로 본다.
+        Point Follow(Player* player, Point from, Point to)
+        {
+            constexpr float kStride = 45.0f;
+            const Point way{ to.x - from.x, to.y - from.y, 0 };
+            const auto strides = std::max(1, static_cast<int>(std::ceil(way.Length() / kStride)));
+            for (int i = 0; i < strides; ++i) {
+                const auto next = Creep(player, from, from + way / static_cast<float>(strides));
+                if (!next) break;
+                from = *next;
+            }
+            return from;
         }
 
         std::optional<Point> Landing(Player* player, Point from, Point to)
@@ -510,7 +540,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 Core::kBreakerHitSec, center - origin);
             if (splash > 0) ShockWave(center, splash);
             SoundEffects::Play(Cue::IronNova, center);
-            if (!Hit(s, c, actor, impact, hand, 1)) return;
+            // A blocked blow still shakes the ground around it, and the spirits strike on their own.
+            bool struck = Hit(s, c, actor, impact, hand, 1);
+            if (!Current(s, c)) return;
             std::vector<RE::ActorHandle> touched;
             Area(s, c, center, splash, [&](Actor* victim) {
                 if (victim->GetFormID() != primary && Hit(s, c, victim, Effect::Splash, hand, c.contact.splashMult))
@@ -528,13 +560,13 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     static_cast<float>(c.contact.reach * kScale / ModelEffects::kModelRadius), Core::kEchoSlashSec, facing);
                 if (!i) SoundEffects::Play(Cue::EchoStrike, origin);
                 constexpr auto factor = Crush::Ancestral::kEchoDamage;
-                (void)Hit(s, c, actor, impact, hand, factor);
+                struck |= Hit(s, c, actor, impact, hand, factor);
                 for (const auto& handle : touched)
                     if (const auto target = handle.get())
                         (void)Hit(s, c, target.get(), Effect::Splash, hand, factor * c.contact.splashMult);
             }
             if (!Current(s, c)) return;
-            Push(actor, origin);
+            if (struck) Push(actor, origin);
             for (const auto& handle : touched)
                 if (const auto target = handle.get()) Push(target.get(), center);
         }
@@ -564,6 +596,81 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         {
             if (s.scene.generation == CombatHooks::CombatGeneration() && &s == g_session.load().get())
                 g_skills->StartCooldown(c.Gem(), c.cooldown);
+        }
+
+        constexpr float kHammerHead = 12.0f;  // 모형의 원점에서 머리 한가운데까지
+        constexpr float kHammerGrip = 58.0f;  // 머리 한가운데에서 쥔 자리까지
+
+        // 머리 한가운데를 at에 두고 자루를 way 쪽으로 lean만큼 눕힌다. 머리의 두 끝은 way의 앞뒤를 본다.
+        void ShowHammer(Epoch visual, Point at, Point way, double lean)
+        {
+            const double along = std::sin(lean);
+            const Core::FloorNormal up{ way.x * along, way.y * along, std::cos(lean) };
+            const Point haft{ static_cast<float>(up.x), static_cast<float>(up.y), static_cast<float>(up.z) };
+            ModelEffects::Hold(Owner::Crush, visual, ModelEffects::kForgeHammer, at - haft * kHammerHead, 1, std::atan2(way.y, way.x), up);
+        }
+
+        Point HammerWay(const Job& job)
+        {
+            const Point way{ job.to.x - job.from.x, job.to.y - job.from.y, 0 };
+            const auto length = way.Length();
+            return length > 1 ? way / length : Facing(Player::GetSingleton());
+        }
+
+        // 던지기 전에는 손에 쥔 망치가 팔을 따라 움직인다. 3인칭의 몸이 없으면 머리 위에서 떠난다.
+        void HoldHammer(Job& job)
+        {
+            auto* player = Player::GetSingleton();
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const auto way = HammerWay(job);
+            auto* root = camera && !camera->IsInFirstPerson() ? player->Get3D(false) : nullptr;
+            const auto* hand = root ? root->GetObjectByName("WEAPON") : nullptr;
+            if (!hand) {
+                job.grip = player->GetPosition() + Point{ 0, 0, 125 };
+                job.lean = -std::numbers::pi / 2;
+                return;
+            }
+            const auto blade = hand->world.rotate * Point{ 0, 1, 0 };
+            job.grip = hand->world.translate + blade * kHammerGrip;
+            job.lean = std::atan2(-blade.Dot(way), -blade.z);  // 자루 끝은 무기가 뻗은 반대쪽이다
+            const Core::FloorNormal up{ -blade.x, -blade.y, -blade.z };
+            // 자루가 옆으로 누우면 옆을 기준으로 삼을 수 없다.
+            const bool sideways = std::abs(blade.x * -way.y + blade.y * way.x) > 0.95f;
+            const float yaw = sideways ? std::atan2(-way.x, way.y) : std::atan2(way.y, way.x);
+            ModelEffects::Hold(Owner::Crush, job.visual, ModelEffects::kForgeHammer, job.grip + blade * kHammerHead, 1, yaw, up);
+        }
+
+        // 앞으로 구르며 날아가 머리부터 박힌다. 돌아올 때는 뽑혀 구르다가 자루가 손을 향한다.
+        void FlyHammer(const Job& job, double part)
+        {
+            const auto way = HammerWay(job);
+            const auto share = static_cast<float>(part);
+            const Point lodged{ 0, 0, kHammerHead }, caught{ 0, 0, 95 };
+            const Point arc{ 0, 0, 160 * share * (1 - share) };
+            constexpr double kTurn = 2 * std::numbers::pi;
+            if (job.returning) {
+                const auto from = job.from + lodged, to = job.to + caught;
+                ShowHammer(job.visual, from + (to - from) * share + arc, way, part * (kTurn + kTurn / 4));
+            } else {
+                const auto to = job.to + lodged;
+                ShowHammer(job.visual, job.grip + (to - job.grip) * share + arc, way, std::lerp(job.lean, kTurn, part));
+            }
+        }
+
+        // 던진 동안 손에 남은 철퇴를 감춘다. 무기를 바꾸거나 불러오면 새 모형이 보이므로 감춘 것만 되돌리면 된다.
+        void BareHand(bool bare)
+        {
+            if (bare == static_cast<bool>(g_bared)) return;
+            if (!bare) {
+                g_bared->SetAppCulled(false);
+                g_bared.reset();
+                return;
+            }
+            auto* root = Player::GetSingleton()->Get3D(false);
+            if (auto* hand = root ? root->GetObjectByName("WEAPON") : nullptr) {
+                g_bared.reset(hand);
+                hand->SetAppCulled(true);
+            }
         }
 
         void EndUnrecalledHammer(const Session& s)
@@ -686,7 +793,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     s.lodged = {};
                     s.hammer = {};
                 } else {
-                    ModelEffects::Hold(Owner::Crush, s.lodged.visual, ModelEffects::kForgeHammer, s.lodged.at, 1);
+                    ModelEffects::Hold(Owner::Crush, s.lodged.visual, ModelEffects::kForgeHammer, s.lodged.at, 1, s.lodged.yaw);
                 }
             }
             for (std::size_t i = s.fissures.size(); i-- > 0;) {
@@ -746,17 +853,20 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const bool sunder = c.data.kind == Kind::Sunder;
             const auto length = static_cast<float>(sunder ? c.data.WaveLength(job.step, c.areaMod) * kScale : c.Radius());
             const auto from = job.from;
-            const auto delta = job.to - from;
+            const Point delta{ job.to.x - from.x, job.to.y - from.y, 0 };
             const float distance = delta.Length();
             if (!(distance > 0)) return true;
             const auto direction = delta / distance;
             const auto advance = std::min(distance, length);
-            const auto ground = Ground(Player::GetSingleton(), from, from + direction * advance);
-            if (!ground) return true;
+            const auto ground = Follow(Player::GetSingleton(), from, from + direction * advance);
+            const float moved = std::hypot(ground.x - from.x, ground.y - from.y);
+            const bool barred = moved < advance - 1;
+            if (barred && moved < 30) return true;
             Repeat(s, job);
-            job.from = *ground;
-            const auto center = sunder ? (*ground + from) * 0.5f : *ground;
-            const double radius = sunder ? std::max(c.Radius(), length * 0.7) : c.Radius();
+            job.from = ground;
+            const auto center = sunder ? (ground + from) * 0.5f : ground;
+            // The radius grows with each wave, so the far end is as wide as it is long.
+            const double radius = sunder ? length : c.Radius();
             BreakGround(center, radius, direction);
             if (!job.step) SoundEffects::Play(Cue::GroundBreak, center);
             job.wave.Step();
@@ -780,15 +890,16 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 });
             }
             SignalSlam(s, center, radius, nullptr);
-            ++job.step;
-            if (!sunder && (advance >= distance - 1 || job.step >= 16)) {
+            g_waveSteps.store(++job.step);
+            if (sunder && barred) return true;
+            if (!sunder && (barred || advance >= distance - 1 || job.step >= 16)) {
                 while (s.pillars.size() >= c.data.limit) {
                     ModelEffects::Drop(Owner::Crush, s.pillars.front().visual);
                     s.pillars.erase(s.pillars.begin());
                 }
-                s.pillars.push_back({ job.source, *ground, s.now + c.data.duration * c.duration, ++s.serial });
-                BreakGround(*ground, 55.0);
-                SoundEffects::Play(Cue::GroundBreak, *ground);
+                s.pillars.push_back({ job.source, ground, s.now + c.data.duration * c.duration, ++s.serial });
+                BreakGround(ground, 55.0);
+                SoundEffects::Play(Cue::GroundBreak, ground);
                 return true;
             }
             if (sunder && job.step >= c.data.count) return true;
@@ -834,7 +945,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             for (const float share : { 1.0f, 0.8f, 0.6f, 0.4f })
                 if (at = Landing(player, here, here + (job.to - here) * share); at) break;
             const auto to = at.value_or(here);
-            SkillMotion::Glide(to, job.due - s.now, Core::LeapPeak(here.GetDistance(to)));
+            // 발이 땅에 닿은 뒤에 내려찍는다.
+            constexpr double kAloft = (Core::kLeapLand - Core::kLeapTakeoff) / (Core::kLeapImpact - Core::kLeapTakeoff);
+            SkillMotion::Glide(to, (job.due - s.now) * kAloft, Core::LeapPeak(here.GetDistance(to)));
             ModelEffects::Play(ModelEffects::kLeapLaunch, here, player->GetScale(), Core::kLeapLaunchSec);
             SoundEffects::Play(Cue::LeapLaunch, here);
         }
@@ -852,11 +965,11 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 if (job.visual) ModelEffects::Drop(Owner::Crush, job.visual);
                 return true;
             }
+            if (kind == Kind::ForgeHammer && !job.repeat && !job.returning && s.now < job.start) HoldHammer(job);
             if (kind == Kind::ForgeHammer && !job.repeat && s.now >= job.start) {
                 const float part = static_cast<float>(std::clamp((s.now - job.start) / (job.due - job.start), 0.0, 1.0));
                 const auto at = job.from + (job.to - job.from) * part;
-                ModelEffects::Hold(Owner::Crush, job.visual, ModelEffects::kForgeHammer,
-                    at + Point{ 0, 0, 340 * part * (1 - part) }, 1, part * 2 * std::numbers::pi_v<float>);
+                FlyHammer(job, part);
                 if (job.returning) {
                     const auto delta = at - job.from;
                     const auto steps = static_cast<unsigned>(std::clamp(std::ceil(delta.Length() / 70.0f), 1.0f, 32.0f));
@@ -881,7 +994,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 return true;
             }
             if (!job.repeat && kind == Kind::LeapSlam) {
-                if (!CanMove(player, false)) return true;
+                if (!CanMove(player, false, true)) return true;
                 // The slam lands where the flight really ended.
                 SkillMotion::Arrive();
                 if (!Current(s, c)) return true;
@@ -895,7 +1008,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                     return true;
                 }
                 s.hammer = { c.Gem(), s.now + c.data.duration * c.duration };
-                s.lodged = { job.source, job.to, s.hammer.until, job.visual };
+                const auto way = HammerWay(job);
+                s.lodged = { job.source, job.to, s.hammer.until, job.visual, std::atan2(way.y, way.x) };
             }
             Repeat(s, job);
             Impact(s, c, job.to);
@@ -930,13 +1044,25 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         {
             if (!s.channel) return;
             auto* player = Player::GetSingleton();
-            const auto stop = [&] { s.channel.reset(); s.blocking = false; };
+            const auto stop = [&] { s.channel.reset(); s.blocking = s.drumming = false; };
             if (!Current(s, *s.channel) || !CanMove(player, true)) return stop();
             if (!player->IsBlocking()) {
                 if (s.blocking || s.now >= s.raiseBy) stop();
                 return;
             }
+            // 무기를 들어 올렸다가 방패를 치는 순간 울린다. 한 번 치는 동작은 다음에 칠 때까지보다 길지 않다.
+            const double stroke = std::clamp(s.channel->data.shield.Interval(s.channel->speed), 0.3, 0.8);
+            const double raise = Core::ContactSec(stroke, Core::kDrumContact);
+            if (!s.blocking) {
+                s.blocking = true;
+                s.nextPulse = std::max(s.nextPulse, s.now + raise);
+            }
+            if (!s.drumming && s.now >= s.nextPulse - raise) {
+                s.drumming = true;
+                SkillMotion::Drum(stroke);
+            }
             if (s.now < s.nextPulse) return;
+            s.drumming = false;
             const auto snap = g_engine->GetSnapshot();
             if (snap && snap != s.channel->stats) s.channel = Prepare(s.channel->slot, *snap);
             const auto source = s.channel;
@@ -944,10 +1070,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 RE::SendHUDMessage::ShowHUDMessage("SkyrimPoE: 공명하는 방패를 유지할 자원이 부족합니다.");
                 return stop();
             }
-            s.blocking = true;
             s.nextPulse = s.now + source->data.shield.Interval(source->speed);
+            g_shieldPulses.fetch_add(1);
             const auto at = player->GetPosition();
-            SkillMotion::Drum(std::clamp(s.nextPulse - s.now, 0.25, 0.6));
             ShockWave(at, source->Radius());
             SoundEffects::Play(Cue::IronNova, at);
             PassiveRuntime::Record(Core::PassiveCondition::Attacked, s.scene.generation);
@@ -1113,7 +1238,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         if (!(dt > 0) || !std::isfinite(dt)) return;
         const auto scene = FieldScene::Current();
         auto s = g_session.load();
-        if (!scene || !ModState::AllowsGameplay() || !g_engine || !g_skills || !g_pack || !g_config) {
+        const bool ready = scene && ModState::AllowsGameplay() && g_engine && g_skills && g_pack && g_config;
+        BareHand(ready && s && s->scene == *scene && s->now < s->bareUntil);
+        if (!ready) {
             if (s && g_skills && ModState::AllowsGameplay()) EndUnrecalledHammer(*s);
             Reset();
             return;
@@ -1172,6 +1299,9 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         s->sprayFacing = Facing(player);
     }
 
+    unsigned WaveStepsForTest() { return g_waveSteps.load(); }
+    unsigned ShieldPulsesForTest() { return g_shieldPulses.load(); }
+
     void OnWarcry(double radius)
     {
         if (const auto s = Live(); s && radius > 0 && std::isfinite(radius) && s->signals.size() < kQueueLimit)
@@ -1200,7 +1330,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             s->channel = c;
             s->raiseBy = s->now + 1.5;
             s->nextPulse = s->now;
-            s->blocking = false;
+            s->blocking = s->drumming = false;
             if (!Player::GetSingleton()->IsBlocking())
                 RE::SendHUDMessage::ShowHUDMessage("SkyrimPoE: 방어를 누르고 있으면 방패가 공명합니다.");
             return {};
@@ -1228,7 +1358,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             return "SkyrimPoE: 선대 강화 상태가 바뀌었습니다. 다시 조준하세요.";
         const double duration = period / (job.returning ? c->data.recallSpeed : 1);
         job.start = s->now + duration * (kind == Kind::LeapSlam ? Core::kLeapTakeoff : 0.38);
-        job.due = s->now + duration * Core::kLeapImpact;
+        job.due = s->now + duration * (kind == Kind::Sunder ? Core::kSunderContact : Core::kLeapImpact);
         if (kind == Kind::ForgeHammer) {
             job.due = job.start + std::max(0.045, distance / (c->data.hammerSpeed * kScale));
             if (job.returning) {
@@ -1241,18 +1371,21 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             }
             s->flying = c->Gem();
             job.visual = ++s->serial;
+            if (!job.returning) s->bareUntil = s->now + duration;
         }
         using Motion = Core::SkillMotion;
         if (kind == Kind::LeapSlam) SkillMotion::Play(Motion::Leap, duration);
-        else if (kind == Kind::Earthshatter) SkillMotion::Turn(Motion::Leap, duration, 1, 42.0f);  // 뛰어 한 바퀴 돌며 내려친다
+        else if (kind == Kind::Sunder) SkillMotion::Play(Motion::Sunder, duration);
         else if (kind != Kind::ForgeHammer) SkillMotion::Play(Motion::Smash, duration);
         else if (job.returning) SkillMotion::Play(Motion::Raise, std::max(0.6, duration));
-        else SkillMotion::Play(Motion::Hurl, (job.start - s->now) / Core::kSlamImpact);  // 팔을 다 뻗는 순간 망치가 날아간다
+        else SkillMotion::Play(Motion::Hurl, (job.start - s->now) / Core::kHurlRelease);  // 팔을 다 뻗는 순간 망치가 날아간다
+        SkillMotion::Face(direction);
         if (kind == Kind::ArmourBreaker && c->hands.Dual()) {
             c->left = s->left;
             s->left = !s->left;
         }
         s->busy = s->now + duration;
+        if (kind == Kind::Sunder || kind == Kind::Earthshatter) g_waveSteps.store(0);
         PassiveRuntime::Record(Core::PassiveCondition::Attacked, s->scene.generation);
         c->bonus = WarcryRuntime::TakeAttack(true, generation);
         const bool slam = Crush::IsSlam(kind) && !job.returning;

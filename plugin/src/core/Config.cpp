@@ -415,8 +415,8 @@ namespace SkyrimPoE::Core
                 double d = 0.0;
                 if (key == "ShakeScale") {
                     if (ParseDouble(val, d) && d >= 0.0 && d <= 2.0) c.cameraShakeScale = d; else warnInvalid();
-                } else if (key == "HoldDuringFlurry") {
-                    if (!ParseBool(val, c.cameraHold)) warnInvalid();
+                } else if (key == "FlurryCamera") {
+                    if (const auto style = CameraStyleOf(val)) c.flurryCamera = *style; else warnInvalid();
                 } else {
                     warnInvalid();
                 }

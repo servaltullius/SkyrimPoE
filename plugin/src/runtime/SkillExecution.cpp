@@ -51,6 +51,7 @@ namespace SkyrimPoE::Runtime
             float damage;  // 난이도 배율을 곱하기 전
             const std::function<void(const std::function<void()>&)>& apply;
             bool landed{};
+            bool blocked{};
         };
         thread_local WeaponBlow* t_blow = nullptr;
 
@@ -76,11 +77,13 @@ namespace SkyrimPoE::Runtime
                 entry->second = { std::exchange(explosion.data.sound1, nullptr), std::exchange(explosion.data.sound2, nullptr) };
             }
             constexpr std::uint32_t kExplosionSoundFlags = 0x10;  // 엔진이 폭발 소리에 쓰는 값
-            constexpr auto kTogether = std::chrono::milliseconds(80);
+            // 맞을 때마다 겹치는 작은 폭발은 더 드물게 낸다. 전기불꽃은 1초에 열 번까지 맞아 총을 쏘는 것처럼 들렸다.
+            constexpr float kOnHitScale = 0.3f;
+            const auto apart = std::chrono::milliseconds(scale < kOnHitScale ? 250 : 80);
             static std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> last;
             const auto now = std::chrono::steady_clock::now();
             auto& before = last[explosion.GetFormID()];
-            if (now - before < kTogether) return;
+            if (now - before < apart) return;
             before = now;
             const float volume = std::isfinite(scale) ? std::clamp(0.4f + 0.6f * scale, 0.5f, 1.0f) : 1.0f;
             auto* audio = RE::BSAudioManager::GetSingleton();
@@ -164,9 +167,11 @@ namespace SkyrimPoE::Runtime
         blow->landed = true;
         // 치명타와 은신 배율은 우리 피해에 들어 있지 않으므로 엔진이 알림을 띄우지 않게 한다.
         hit->totalDamage = blow->damage;
+        hit->hitPosition = HitImpact::OnSkin(*target, hit->hitPosition);
         hit->flags.reset(RE::HitData::Flag::kCritical, RE::HitData::Flag::kSneakAttack);
         hit->flags.set(RE::HitData::Flag::kIgnoreCritical);
         blow->apply(strike);
+        blow->blocked = hit->flags.any(RE::HitData::Flag::kBlocked);
         return true;
     }
 
@@ -241,6 +246,15 @@ namespace SkyrimPoE::Runtime
         return false;
     }
 
+    bool SkillExecution::IsSlain(const RE::Actor& actor)
+    {
+        if (actor.IsDead()) return true;
+        const auto* values = actor.AsActorValueOwner();
+        const auto* state = actor.AsActorState();
+        return values && state && !(values->GetActorValue(RE::ActorValue::kHealth) > 0.0f) &&
+            !actor.IsEssential() && !state->IsBleedingOut();
+    }
+
     bool SkillExecution::IsBossOrDragon(const RE::Actor* actor) noexcept
     {
         return IsDragonActor(actor) ||
@@ -271,7 +285,7 @@ namespace SkyrimPoE::Runtime
         if (!player || !target) {
             return false;
         }
-        if (target->IsDead() || !target->Is3DLoaded() || target->IsDeleted() || target->IsDisabled()) {
+        if (IsSlain(*target) || !target->Is3DLoaded() || target->IsDeleted() || target->IsDisabled()) {
             return false;
         }
         if (target->IsGhost() || target->IsInKillMove()) {
@@ -498,6 +512,8 @@ namespace SkyrimPoE::Runtime
             DealWeaponHit(player, target, origin == Origin::OffHandBlow);
             t_blow = outer;
             landed = weapon.landed;
+            // 엔진은 막은 타격에도 적힌 피해를 그대로 준다. 막기를 바꾸는 모드가 0으로 만들면 평타처럼 막힌 것으로 둔다.
+            if (landed && weapon.blocked && hpAfter >= hpBefore) HitImpact::NoteBlocked();
         }
 
         double actualHpLoss = 0.0;

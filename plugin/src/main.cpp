@@ -82,6 +82,7 @@
 #include "runtime/SettingsMenu.h"
 #include "runtime/WorldDropTracker.h"
 #include "runtime/SkillMotion.h"
+#include "runtime/SlowMoment.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 #include <nlohmann/json.hpp>
@@ -568,6 +569,7 @@ namespace
             Runtime::BreachRuntime::Reset();
             Runtime::SkillMotion::Reset();
             Runtime::CameraHold::Reset();
+            Runtime::SlowMoment::Reset();
             Runtime::HitImpact::Reset();
             Runtime::BodyLook::Reset();
             Runtime::CompanionActors::Reset();
@@ -576,9 +578,11 @@ namespace
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
-        Runtime::MainUpdateHook::AddFrameCallback([](RE::Main* main, double dt) {
+        Runtime::MainUpdateHook::AddFrameCallback([](RE::Main* main, double realDt) {
             auto* ui = RE::UI::GetSingleton();
             const bool paused = ui && ui->GameIsPaused();
+            // 우리가 시간을 늦춘 동안에는 스킬과 상태도 게임과 같이 느리게 흐른다. 카메라는 실제 시간으로 움직인다.
+            const double dt = Runtime::SlowMoment::Update(realDt, paused);
             // 재검수 R-9: 맡겨 둔 SpeedMult 원복은 안전 제거 뒤에도 계속 다시 시도한다(우리가 건 수정치만 되돌리므로 재오염이 아님).
             Runtime::SaveLoad::RetryPendingSpeedReverts(dt, paused);
             Runtime::MapDeviceRuntime::Tick(dt, paused);
@@ -638,7 +642,7 @@ namespace
                 Runtime::SkillCues::Reset();
             }
             if (!paused) Runtime::SkillMotion::Update(dt);
-            if (!paused) Runtime::CameraHold::Update(dt);
+            Runtime::CameraHold::Update(realDt, paused);
             if (!paused) Runtime::HitImpact::Update(dt);
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
@@ -652,7 +656,7 @@ namespace
             Runtime::BodyLook::Update();
             Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);
-            Runtime::AutoTest::Tick(main, dt);
+            Runtime::AutoTest::Tick(main, realDt);
         });
 
         Runtime::SaveLoad::SetContentCheck(std::move(generation), "콘텐츠 검사와 런타임 초기화를 마쳤습니다.");

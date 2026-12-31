@@ -87,6 +87,8 @@
             Clock::time_point nextBeat{};       // 되풀이하는 동작의 다음 때
             unsigned beats = 0;
             std::map<RE::FormID, float> lifeSeen;  // 바로 앞 프레임에 본 표적의 생명
+            bool guarded = false;               // 세운 적이 모두 막는다
+            bool bracing = false;               // 플레이어가 방패를 들고 버틴다
             bool lively = false;                // 세운 적이 숨 쉬고 움찔한다. AI를 끄면 동작까지 멈춘다
             float refillLife = 0.0f;            // 0보다 크면 최대 생명이 이 값 이상인 적은 절반까지 줄 때마다 다시 채운다
             std::map<RE::FormID, float> wounds; // 이 장면에서 줄어든 표적의 생명. 그 사이 회복한 것은 빼지 않는다
@@ -114,11 +116,13 @@
             // 카메라를 세워 둔 동안 카메라와 캐릭터가 한 갱신에 옮겨 간 가장 먼 거리
             struct CameraWatch
             {
-                unsigned ticks = 0;
+                unsigned ticks = 0, closing = 0;
+                float slowest = 1.0f;
                 float step = 0.0f, turnedDeg = 0.0f, leap = 0.0f, away = 0.0f, distance = 0.0f, halfHeight = 0.0f;
                 bool settled = false;
                 RE::NiPoint3 at{}, forward{}, player{};
             } camera{};
+            Core::CameraStyle style{ Core::CameraStyle::Film };
             std::string scene;                 // 지금 장면의 이름
             HitImpact::Stats impacts{};        // 이 장면이 시작할 때까지의 맞은 반응
             HitReaction::Stats reactions{};
@@ -308,6 +312,8 @@
             const auto forward = camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
             const auto here = player->GetPosition();
             const bool settled = CameraHold::Settled();
+            seen.closing += CameraHold::Closing();
+            seen.slowest = std::min(seen.slowest, RE::BSTimer::QGlobalTimeMultiplier());
             if (settled && seen.settled) {
                 ++seen.ticks;
                 seen.step = std::max(seen.step, at.GetDistance(seen.at));
@@ -345,6 +351,11 @@
                 if (!foe || foe->IsDead() || handle == g_showcase.fighter || handle == g_showcase.pinned) continue;
                 HoldShowcaseFoe(*foe, true);
                 if (!foe->IsAIEnabled()) foe->EnableAI(true);
+                // 막은 타격은 평타처럼 막히므로(결정 66) 스킬이 보이지 않는다. 시연의 적은 막는 장면에서만 막는다.
+                if (foe->IsBlocking() != g_showcase.guarded) {
+                    foe->AsActorState()->actorState2.wantBlocking = g_showcase.guarded;
+                    (void)foe->NotifyAnimationGraph(g_showcase.guarded ? "blockStart" : "blockStop");
+                }
                 constexpr float kStray = 120.0f;  // 비틀거려 밀려난 만큼은 그대로 둔다
                 if (i < g_showcase.crowdAt.size() && foe->GetPosition().GetDistance(g_showcase.crowdAt[i]) > kStray) foe->SetPosition(g_showcase.crowdAt[i], true);
                 auto* values = foe->AsActorValueOwner();
@@ -391,6 +402,11 @@
                 if (lost > 0.01f) g_showcase.wounds[target->GetFormID()] += lost;
             }
             if (g_showcase.lively) KeepShowcaseFoes();
+            // 왼손 버튼은 다른 모드가 공격이나 흘리기로 바꾸기도 한다. 방어 자세를 바로 잡는다.
+            if (g_showcase.bracing) {
+                player->AsActorState()->actorState2.wantBlocking = 1;
+                if (!player->IsBlocking()) (void)player->NotifyAnimationGraph("blockStart");
+            }
             // 꺼 둔 표적의 AI가 장면 도중에 다시 켜지면 플레이어를 때려눕혀 활을 쏘지 못한다.
             for (const auto& handle : g_melee.targets) {
                 if (handle == g_showcase.fighter || g_showcase.lively) continue;
@@ -614,12 +630,12 @@
                             values->GetPermanentActorValue(RE::ActorValue::kStamina) - values->GetActorValue(RE::ActorValue::kStamina)));
                     }
                     const auto impact = HitImpact::GetStatsForTest();
-                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine + impact.landed > was.jolts + was.marks + was.held + was.byEngine + was.landed) {
+                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine + impact.landed + impact.blocked > was.jolts + was.marks + was.held + was.byEngine + was.landed + was.blocked) {
                         const auto reaction = HitReaction::GetStatsForTest();
                         const auto bent = BodyBend::DrawnForTest() - show.bent;
-                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 움찔 {}.", show.scene,
+                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 막힘 {}, 움찔 {}.", show.scene,
                             impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, bent, impact.held - was.held,
-                            impact.byEngine - was.byEngine, impact.landed - was.landed, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns));
+                            impact.byEngine - was.byEngine, impact.landed - was.landed, impact.blocked - was.blocked, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns));
                         // 밀었다고 세기만 하고 화면의 몸은 굳어 있던 적이 있다(2026-12-31).
                         if (show.lively && impact.jolts > was.jolts && bent < 3) ShowcaseFailed(std::format("{}: 맞은 몸이 꺾이지 않음", show.scene));
                     }

@@ -44,8 +44,8 @@ namespace SkyrimPoE::Core
     class HitJolt
     {
     public:
-        static constexpr float kPeakSec = 0.06f;   // 맞고 나서 가장 멀리 밀릴 때까지
-        static constexpr float kMost = 1.25f;      // 연달아 맞아도 넘지 않는 크기
+        static constexpr float kPeakSec = 0.085f;  // 맞고 나서 가장 멀리 밀릴 때까지
+        static constexpr float kMost = 1.05f;      // 연달아 맞아도 넘지 않는 크기
 
         HitJolt() = default;
         explicit constexpr HitJolt(float peakSec) noexcept : peak_(peakSec) {}
@@ -66,7 +66,7 @@ namespace SkyrimPoE::Core
     class HitBend
     {
     public:
-        static constexpr float kFollowSec = 0.13f;  // 머리와 팔이 가장 멀리 갈 때까지
+        static constexpr float kFollowSec = 0.18f;  // 머리와 팔이 가장 멀리 갈 때까지
 
         void Kick(float x, float y, float strength) noexcept
         {

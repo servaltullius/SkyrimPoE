@@ -10,7 +10,7 @@ namespace SkyrimPoE::Runtime::PopularShowcase
     // Changing equipment starts a fresh setup. Reusing a slot replaces its gem.
     enum class Action : std::uint8_t
     {
-        Spells, Bow, Crossbow, SwordPair, Sword, Dagger, Mace, Mages, Shield, Close, Far, Faint,
+        Spells, Bow, Crossbow, SwordPair, Sword, Dagger, Mace, Mages, Shield, Close, Far, Faint, Frail, Row,
         Reserve, Load, Press, Power, Cast, Arrow, Bolt, Strike, Heavy
     };
 
@@ -30,12 +30,15 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         std::string_view held{};
         Given given{};
         bool firstPerson{};  // 1인칭에서 시작한다
+        bool guarded{};      // 적이 모두 막는다
+        float ahead{};       // 이만큼 앞으로 나가서 쓴다. 다음에 적을 다시 세울 때 제자리로 돌아온다
 
         [[nodiscard]] constexpr bool Start() const noexcept { return action <= Action::Shield; }
         // 적을 다시 세우기만 하는 줄
         [[nodiscard]] constexpr bool Crowds() const noexcept
         {
-            return action == Action::Close || action == Action::Far || action == Action::Faint;
+            return action == Action::Close || action == Action::Far || action == Action::Faint || action == Action::Frail ||
+                action == Action::Row;
         }
         [[nodiscard]] constexpr bool Installs() const noexcept { return !gem.empty() && action != Action::Press; }
         [[nodiscard]] constexpr bool UsesPower() const noexcept { return action == Action::Power || action == Action::Press; }
@@ -67,8 +70,9 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Power, 7, "gem.RendingDash", "찢는 질주 · 혈액상실 소모", 2.3f },
         { Action::SwordPair },
         { Action::Reserve, 1, "gem.EternalRage", "영원한 격노 · 정신력 100 점유", 2.0f },
+        { Action::Row },  // 앞으로 뻗는 균열과 솟는 칼날이 울타리에 묻히지 않는 쪽
         { Action::Power, 2, "gem.ShockAndAwe", "충격과 경외 · 번개 무기", 0.4f },
-        { Action::Power, 3, "gem.Earthrend", "대지 분리 · 솟아나는 칼날", 1.7f },
+        { Action::Power, 3, "gem.Earthrend", "대지 분리 · 솟아나는 칼날", 3.0f },
         { Action::Power, 4, "gem.BladeConduit", "칼날 도관 · 번개 폭발", 2.3f },
 
         { Action::Spells },
@@ -114,11 +118,15 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Reserve, 1, "gem.ScavengedPlating", "주운 판금 · 방어구 완전 파괴에 반응" },
         { Action::Power, 2, "gem.Intimidate", "위협 · 다음 근접 공격 강화", 0.5f },
         { Action::Power, 3, "gem.ArmourBreaker", "방어구 파괴자 · 영혼과 함께 공격", 2.0f, { "sup.AncestralCall2" } },
+        { Action::Row },
         { Action::Power, 4, "gem.Earthshatter", "지면 분쇄 · 균열과 기둥", 2.1f },
-        { Action::Power, 5, "gem.AncestralCry", "선대의 함성 · 화신과 기둥 폭발", 0.6f },
+        // 멀리 솟은 기둥까지 함성이 닿게 다가간다.
+        { Action::Power, 5, "gem.AncestralCry", "선대의 함성 · 화신과 기둥 폭발", 1.8f, {}, {}, {}, false, false, 170.0f },
+        { Action::Row },  // 기둥에 넘어진 적을 다시 세운다
         { Action::Power, 6, "gem.Sunder", "산산조각 · 전방 충격파", 2.3f },
         { Action::Far },
         { Action::Power, 3, "gem.LeapSlam", "도약 강타 · 착지와 여진", 2.2f, { "sup.Aftershock1" } },
+        { Action::Far },  // 도약 강타에 넘어진 적을 다시 세운다
         { Action::Power, 4, "gem.ForgeHammer", "대장간 망치 · 투척", 1.7f },
         { Action::Press, 4, "gem.ForgeHammer", "대장간 망치 · 회수", 2.0f },
         { Action::Close },
@@ -145,7 +153,9 @@ namespace SkyrimPoE::Runtime::PopularShowcase
     inline constexpr Step kWeaponSteps[] = {
         { Action::Mace },
         { Action::Power, 3, "gem.ArmourBreaker", "방어구 파괴자", 2.0f },
+        { Action::Row },
         { Action::Power, 6, "gem.Sunder", "산산조각", 2.3f },
+        { Action::Power, 4, "gem.Earthshatter", "지면 분쇄", 2.3f },
         { Action::SwordPair },
         { Action::Power, 6, "gem.GladiatorsProwess", "검투사의 기량", 2.3f },
         { Action::Power, 5, "gem.BloodiedBlade", "피 묻은 칼날", 2.1f },
@@ -155,11 +165,21 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출", 3.4f, {}, {}, Given::Frenzy },
     };
 
+    // scenes=eviscerate에서 되풀이한다.
+    inline constexpr Step kEviscerateSteps[] = {
+        { Action::Sword },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분이 없으면 보통 강공격", 2.0f },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분 셋을 쓰는 연타", 3.4f, {}, {}, Given::Frenzy },
+        { Action::Frail },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 마지막 적까지 쓰러뜨리는 연타", 5.0f, {}, {}, Given::Frenzy },
+    };
+
     // 조건이 없을 때의 모습은 위의 표와 0.5의 장면에 있다. 여기서는 조건을 갖춘 모습만 이어서 보인다.
     inline constexpr Step kConditionSteps[] = {
         { Action::Sword },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분이 없으면 보통 강공격", 2.0f },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 격분 셋을 쓰는 연타", 3.4f, {}, {}, Given::Frenzy },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 적이 모두 막아도 이어지는 연타", 3.4f, {}, {}, Given::Frenzy, false, true },
         { Action::Faint },
         { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출 · 적이 죽을 때마다 더 이어지는 연타", 4.6f, {}, {}, Given::Frenzy },
         { Action::Close },
@@ -194,6 +214,7 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Power, 5, "gem.BloodiedBlade", "피 묻은 칼날 · 격분 충전 소모", 2.4f, {}, {}, Given::Frenzy },
 
         { Action::Mace },
+        { Action::Row },
         { Action::Power, 6, "gem.Sunder", "산산조각 · 방어구가 완전히 부서진 적", 2.6f, {}, {}, Given::BrokenArmour },
         { Action::Far },
         { Action::Power, 3, "gem.LeapSlam", "도약 강타 · 방어구가 완전히 부서진 적", 2.6f, {}, {}, Given::BrokenArmour },

@@ -34,7 +34,7 @@ namespace SkyrimPoE::Core
 
     float MarkScale(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.85, 1.2); }
 
-    float JoltStrength(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.75, 1.0); }
+    float JoltStrength(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.85, 1.0); }
 
     void HitJolt::Kick(float x, float y, float strength) noexcept
     {

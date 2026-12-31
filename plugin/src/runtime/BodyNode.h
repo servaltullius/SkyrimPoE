@@ -25,6 +25,20 @@ namespace SkyrimPoE::Runtime
             return true;
         }
 
+        // 옮기거나 돌리지 않은 몸의 무게중심이 액터의 자리에서 벗어난 만큼(세계 좌표의 수평). 앞 장의 자세에서 읽는다.
+        [[nodiscard]] RE::NiPoint3 Lean(const RE::Actor& actor) const
+        {
+            static const RE::BSFixedString kCenter{ "NPC COM [COM ]" };
+            const auto* node = Find(actor);
+            const auto* center = node && node->parent ? actor.Get3D(false)->GetObjectByName(kCenter) : nullptr;
+            const auto* root = center ? center->parent : nullptr;
+            if (!root || root->parent != node) return {};
+            const auto at = root->local.translate + root->local.rotate * center->local.translate * root->local.scale;
+            auto lean = node->parent->world.rotate * ((node == node_ ? turn_ : node->local.rotate) * at) * node->world.scale;
+            lean.z = 0.0f;
+            return std::isfinite(lean.x) && std::isfinite(lean.y) ? lean : RE::NiPoint3{};
+        }
+
         // 3D가 새로 만들어졌으면 되돌릴 것이 없다.
         void Restore(const RE::Actor* actor)
         {

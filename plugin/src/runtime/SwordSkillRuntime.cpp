@@ -41,6 +41,7 @@
 #include <memory>
 #include <mutex>
 #include <random>
+#include <ranges>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -110,18 +111,25 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         {
             Cast cast;
             Sword::Sequence sequence;
-            ID previous{};
+            ID previous{}, earlier{};  // 방금 벤 적과 그 앞에 벤 다른 적
             Core::MonsterRarity rarity{};
             bool unique{};
-            Point lastPosition{};
+            Point lastPosition{}, facing{};  // 마지막으로 벤 자리와 방향
+            double settle{};                 // 다 벤 뒤 지난 시간
+            bool complete{};                 // 다 베었거나 벨 적이 남지 않아 끝났다. 도중에 끊긴 연타는 검을 거두지 않는다
             bool checkFirst{ true }, firstKilled{};
             Core::NativeHitOrder order{};
             Point opening{};     // 첫 타격을 맞은 적의 자리
             Point zone{};        // 화면에 그리는 범위의 한가운데와 반경. 실제 범위를 부드럽게 좇는다
             float zoneRadius{};
+            Point start{};       // 연타를 시작한 자리
+            float spread{};      // 그 자리에서 가장 먼 적까지의 거리. 카메라가 이만큼을 담는다
             unsigned charges{};  // 그 타격에 쓴 격분 충전. 많을수록 크게 벤다
             bool travels{};      // 시작할 때 범위 안에 벨 적이 있었다
+            bool finale{};       // 남은 적을 모두 쓰러뜨려 카메라가 다가섰다
             std::unordered_map<ID, unsigned> cuts;  // 적마다 벤 횟수. 덜 벤 적에게 먼저 간다
+            std::vector<Point> footing;  // 연타가 딛고 지나온 자리. 뒤가 가장 최근이다
+            ChainEnd end;
         };
 
         struct Storm
@@ -133,6 +141,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::uint64_t g_lastStrike{};  // 검 젬이 승인한 실제 첫 타격. 원본 무기 피해만으로는 시연을 통과하지 않는다.
         std::vector<Contact> g_contacts;
         std::shared_ptr<Chain> g_chain;
+        ChainEnd g_lastChain;
+        std::atomic<const char*> g_firstBlow{};  // 강공격이 처음 맞았을 때 내장 적출이 어떻게 됐는지. 한 번에 여럿이 맞으므로 처음 것만 남긴다
+        std::optional<double> g_drawn;  // 내장 적출을 여는 강공격을 시작한 때. 날이 뒤로 당겨지면 번쩍인다
         std::shared_ptr<Storm> g_storm;
 
         bool MainThread() { return g_thread.load() == REX::W32::GetCurrentThreadId(); }
@@ -186,7 +197,15 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             return held;
         }
 
-        bool CanMove(Player* player, bool allowBlock = false)
+        // 강공격으로 내딛는 동안에는 비탈에서 발이 잠깐 뜬다. 뛰어올라 베는 것과는 바닥까지의 높이로 가른다.
+        bool NearGround(Player* player)
+        {
+            if (!player->IsInMidair()) return true;
+            const auto at = player->GetPosition();
+            return std::abs(at.z - ProjectileRuntime::GroundZ(player, at)) <= 40.0f;
+        }
+
+        bool CanMove(Player* player, bool allowBlock = false, bool allowAir = false)
         {
             const auto* controls = RE::ControlMap::GetSingleton();
             const auto* state = player->AsActorState();
@@ -194,7 +213,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 state && state->IsWeaponDrawn() && state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal &&
                 !state->IsSwimming() && !state->IsBleedingOut() && !state->IsStaggered() &&
                 state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal &&
-                (allowBlock || !player->IsBlocking()) && !player->IsOnMount() && !player->IsInMidair() &&
+                (allowBlock || !player->IsBlocking()) && !player->IsOnMount() && (allowAir || !player->IsInMidair()) &&
                 !player->IsInRagdollState() && !player->IsStaggering() && !CycloneRuntime::IsActive();
         }
 
@@ -272,6 +291,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             g_contacts.clear();
             g_parried.clear();
             EndStormLocked();
+            g_drawn.reset();
             g_time = 0;
         }
 
@@ -342,16 +362,16 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         // border is reachable. Check a continuous corridor at foot, torso and head
         // height, then the centre and eight edges of the landing footprint. A ray miss
         // below the route is never a fallback to the target's Z coordinate.
-        std::optional<Point> Landing(Player* player, Actor* target, Delivery delivery)
+        std::optional<Point> Landing(Player* player, Actor* target, Delivery delivery, Point from)
         {
             if (!Eligible(player, target, delivery) || !player->GetParentCell() || FieldScene::World(player) != FieldScene::World(target) ||
                 !player->GetParentCell()->GetbhkWorld()) return {};
-            auto from = player->GetPosition();
             const auto at = target->GetPosition();
             Point delta{ at.x - from.x, at.y - from.y, 0 };
             const float distance = delta.Length();
             if (!std::isfinite(distance) || std::abs(at.z - from.z) > 40 ||
-                !Clear(player, ProjectileGeometry::ActorAimCenter(player), ProjectileGeometry::ActorAimCenter(target))) return {};
+                !Clear(player, ProjectileGeometry::ActorAimCenter(player) - player->GetPosition() + from,
+                    ProjectileGeometry::ActorAimCenter(target))) return {};
             if (distance <= 165) return from;  // Already in reach. Do not move the player for a stationary combo.
             const float travel = ProjectileGeometry::ApproachDistance(from, target, distance);
             if (travel < ProjectileGeometry::kShortestDash) return from;
@@ -360,16 +380,21 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
 
         // 내장 적출의 연타는 벨 때마다 자리를 옮긴다. 칼이 이미 닿는 적이라도 그 적을 스쳐 지나 뒤쪽에 서고,
         // 뒤가 막혔으면 옆자리를 찾는다. 설 곳이 없을 때만 다가서거나 제자리에서 벤다.
-        std::optional<Point> Beside(Player* player, Actor* target, unsigned strikes)
+        // 마지막 베기에서는 검을 거두는 모습이 적에게 가리지 않도록, 화면에서 적의 옆이 되는 자리부터 찾는다.
+        std::optional<Point> Beside(Player* player, Actor* target, unsigned strikes, bool last, Point from)
         {
-            const auto reach = Landing(player, target, Delivery::Pursuit);
+            const auto reach = Landing(player, target, Delivery::Pursuit, from);
             if (!reach) return {};
-            const auto from = player->GetPosition();
             const auto at = target->GetPosition();
             const float ahead = std::hypot(at.x - from.x, at.y - from.y) > 1.0f ?
                 std::atan2(at.y - from.y, at.x - from.x) : std::atan2(std::cos(player->GetAngleZ()), std::sin(player->GetAngleZ()));
             const float hand = strikes % 2 ? 1.0f : -1.0f;
-            for (const float turn : { 0.4f, -0.4f, 1.1f, -1.1f, 1.8f, -1.8f }) {
+            std::array turns{ 0.4f, -0.4f, 1.1f, -1.1f, 1.8f, -1.8f };
+            if (const auto view = last ? CameraHold::Heading() : std::nullopt)
+                std::ranges::stable_sort(turns, std::greater{}, [&](float turn) {
+                    return std::abs(std::cos(ahead + turn * hand) * std::cos(*view) - std::sin(ahead + turn * hand) * std::sin(*view));
+                });
+            for (const float turn : turns) {
                 const Point out{ std::cos(ahead + turn * hand), std::sin(ahead + turn * hand), 0 };
                 float gap = 96.0f;
                 while (gap < 150.0f && ProjectileGeometry::DistanceToBody(at + out * gap, target) < Core::kTotemRadius + 8.0f) gap += 9.0f;
@@ -382,6 +407,24 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     Clear(player, *spot + Point{ 0, 0, 65 }, ProjectileGeometry::ActorAimCenter(target))) return spot;
             }
             return reach;
+        }
+
+        // 지금 자리에서 길이 막힌 적에게는 지나온 자리로 되짚어 가서 뛴다. 그 자리들까지는 이미 막힌 데 없이 이어져 있다.
+        // 울타리나 벽과 적 사이에 내려서면 앞이 모두 막혀서, 적이 남아 있는데도 연타가 끝났다.
+        std::optional<Point> Pounce(Chain& chain, Player* player, Actor* target, bool retrace)
+        {
+            const auto from = player->GetPosition();
+            const bool last = chain.sequence.remaining == 1;
+            const auto here = Beside(player, target, chain.sequence.strikes, last, from);
+            if (!retrace || (here && here->GetDistance(from) > 1.0f)) return here;
+            for (const auto& foot : chain.footing | std::views::reverse) {
+                if (foot.GetDistance(from) <= ProjectileGeometry::kShortestDash) continue;
+                if (const auto point = Beside(player, target, chain.sequence.strikes, last, foot); point && point->GetDistance(from) > 1.0f) {
+                    ++chain.end.retraced;
+                    return point;
+                }
+            }
+            return here;
         }
 
         // Follow the normal computed attack path for derived hits. Their damage already
@@ -510,6 +553,18 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
         }
 
+        // 엔진이 죽음을 처리한 뒤에 자른다. 원작도 죽인 뒤 0.05초에 벤다(slice_delay_ms).
+        void Sever(RE::ActorHandle victim, unsigned tries)
+        {
+            constexpr double kSliceSec = 0.05;
+            SkillMotion::Later(kSliceSec, [victim, tries] {
+                const auto body = victim.get();
+                if (!body || !body->Is3DLoaded() || body->IsInKillMove()) return;
+                if (body->IsDead()) (void)body->Decapitate();
+                else if (tries) Sever(victim, tries - 1);
+            });
+        }
+
         // 원작에서는 이 연타에 죽은 적이 토막 난다. 스카이림의 몸은 목만 자를 수 있다.
         // 이름 있는 인물과 사람 모양이 아닌 적은 그대로 두고, 게임의 유혈 끄기 설정을 따른다.
         void Behead(Actor& victim)
@@ -517,34 +572,60 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto* base = victim.GetActorBase();
             if (!HitImpact::GoreAllowed() || !base || base->IsUnique() || victim.IsChild() ||
                 !victim.HasKeywordString("ActorTypeNPC")) return;
-            const auto* tasks = SKSE::GetTaskInterface();
-            if (!tasks) return;
-            // 죽음을 처리하는 도중에 몸을 바꾸지 않는다.
-            tasks->AddTask([handle = victim.GetHandle()] {
-                const auto body = handle.get();
-                if (body && body->IsDead() && body->Is3DLoaded() && !body->IsInKillMove()) (void)body->Decapitate();
-            });
+            Sever(victim.GetHandle(), 10);
         }
 
-        // 연타로 죽은 적. 칼자국과 다르게 보여야 다음 적으로 넘어간 까닭을 안다.
-        void ShowKill(const Point& at, const Point& blow)
+        // 연타로 죽은 적. 칼자국과 다르게 보여야 다음 적으로 넘어간 까닭을 안다. 유혈을 끈 게임에서는 피 없이 큰 칼자국만 낸다.
+        void ShowKill(const Actor* victim, const Point& at, const Point& blow)
         {
-            ModelEffects::Play(ModelEffects::kEvisFinish, at + Point{ 0, 0, 78 }, 1.0f, Core::kEvisFinishSec, blow);
+            HitImpact::CutThrough(victim, at, blow);
             SoundEffects::Play(Core::SoundCue::EvisFinish, at);
+        }
+
+        // 손에 든 무기의 날 가운데. 3인칭의 몸이 없으면 비어 있다.
+        std::optional<Point> OnBlade(const Player& player)
+        {
+            constexpr float kMiddle = 48.0f;
+            auto* root = player.Get3D(false);
+            const auto* hand = root ? root->GetObjectByName("WEAPON") : nullptr;
+            if (!hand) return {};
+            return hand->world.translate + hand->world.rotate * Point{ 0, kMiddle * player.GetScale(), 0 };
+        }
+
+        void Glint(const Player& player)
+        {
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            if (!camera || camera->IsInFirstPerson()) return;
+            if (const auto at = OnBlade(player)) ModelEffects::Play(ModelEffects::kEvisGlint, *at, 1.0f, Core::kEvisGlintSec);
+        }
+
+        // 격분을 갖고 강공격을 당기면 날이 번쩍인다. 원작은 준비하는 동안 손에 든 무기가 빛난다. 맞히기 전에는 아무것도 쓰지 않는다.
+        void ShowDrawn(const Player& player, Epoch generation)
+        {
+            constexpr double kDrawnSec = 0.16;  // 강공격의 날이 뒤로 다 당겨질 무렵
+            {
+                std::scoped_lock lock(g_mutex);
+                if (!g_drawn || g_time - *g_drawn < kDrawnSec) return;
+                g_drawn.reset();
+            }
+            const auto* state = player.AsActorState();
+            if (state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone && PassiveRuntime::ReadTotemResources(generation).frenzy > 0)
+                Glint(player);
         }
 
         void ShowOpening(const Chain& chain, Player& player)
         {
             const auto from = player.GetPosition();
             const auto scale = std::min(1.5f, 1.0f + 0.08f * static_cast<float>(chain.charges));
-            ModelEffects::Play(ModelEffects::kEvisOpen, from + Point{ 0, 0, ModelEffects::ChestHeight(player) }, scale,
+            ModelEffects::Play(ModelEffects::kEvisOpen, from + Point{ 0, 0, ModelEffects::ChestHeight(player) }, 1.0f,
                 Core::kEvisOpenSec, chain.opening - from);
             ModelEffects::Play(ModelEffects::kEvisDust, from, 0.65f * scale, Core::kEvisDustSec, chain.opening - from);
             SoundEffects::Play(Core::SoundCue::EvisOpen, from);
             BodyLook::Wear(&player, BodyLook::Look::BladeDash, 0.12f);
             if (!chain.firstKilled) return;
-            ShowKill(chain.opening, chain.opening - from);
-            if (auto* victim = RE::TESForm::LookupByID<Actor>(chain.previous); victim && !chain.unique) Behead(*victim);
+            auto* victim = RE::TESForm::LookupByID<Actor>(chain.previous);
+            ShowKill(victim, chain.opening, chain.opening - from);
+            if (victim && !chain.unique) Behead(*victim);
         }
 
         // 다음 적을 찾는 범위. 처치할 때마다 넓어지는 것이 보인다.
@@ -558,32 +639,143 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 chain.zoneRadius / ModelEffects::kModelRadius);
         }
 
-        // 연타를 끝까지 한 뒤 칼을 거둔다. 도중에 끊긴 연타에는 넣지 않는다.
-        void ShowEnding(Player& player)
+        // 가까운 적부터 거의 동시에 터진다. 한 장에 모두 그리면 하나로 뭉쳐 보인다.
+        void BurstWounds(const std::vector<ID>& wounded, const Point& from)
         {
-            const auto at = player.GetPosition();
-            const auto yaw = player.GetAngleZ();
-            ModelEffects::Play(ModelEffects::kEvisDust, at, player.GetScale(), Core::kEvisDustSec, { std::sin(yaw), std::cos(yaw), 0 });
-            SoundEffects::Play(Core::SoundCue::EvisEnd, at);
-            BodyLook::Wear(&player, BodyLook::Look::BladeEnd, 0.10f);
-            SkillMotion::Play(Core::SkillMotion::Gird, 0.7, Core::kGirdDrawn);  // 검을 옆으로 뿌려 거둔다
+            constexpr std::size_t kMost = 10;
+            constexpr float kFar = 1500.0f, kSpeed = 60000.0f;  // 느린 시간에서도 한 박자로 보일 만큼 빠르게 퍼진다
+            std::vector<std::pair<float, ID>> near_;
+            for (const auto id : wounded) {
+                const auto* actor = RE::TESForm::LookupByID<Actor>(id);
+                if (!actor || !actor->Is3DLoaded()) continue;
+                if (const float distance = actor->GetPosition().GetDistance(from); distance < kFar) near_.emplace_back(distance, id);
+            }
+            std::ranges::sort(near_);
+            if (near_.size() > kMost) near_.resize(kMost);
+            for (std::size_t i = 0; i < near_.size(); ++i) {
+                SkillMotion::Later(near_[i].first / kSpeed, [id = near_[i].second, from, first = i == 0] {
+                    const auto* actor = RE::TESForm::LookupByID<Actor>(id);
+                    if (!actor || !actor->Is3DLoaded()) return;
+                    HitImpact::Burst(*actor, from);
+                    if (first) SoundEffects::Play(Core::SoundCue::EvisBurst, actor->GetPosition());
+                });
+            }
+        }
+
+        // 연타를 끝내고 검을 거두는 동작 하나
+        struct Flick
+        {
+            Point toward;
+            Epoch generation{};
+            std::uint64_t serial{};
+            std::vector<ID> wounded;
+            Core::BladePassing blade;
+            bool thrown{};
+        };
+
+        // 검을 뿌리는 순간. 날과 몸이 번쩍이고 남은 기운이 터지며, 이번 연타로 벤 적들의 상처가 한꺼번에 터진다.
+        // 원작에서도 검의 피를 털 때 베인 적들이 뒤늦게 무너진다.
+        void ThrowBlood(Flick& flick, const char* sign)
+        {
+            if (std::exchange(flick.thrown, true)) return;
+            {
+                std::scoped_lock lock(g_mutex);
+                if (!SameSwingLocked(flick.generation, flick.serial)) return;  // 그새 다시 공격했다
+                g_lastChain.thrown = sign;
+            }
+            auto* body = Player::GetSingleton();
+            if (!Present(body)) return;
+            ModelEffects::Play(ModelEffects::kEvisDust, body->GetPosition(), body->GetScale(), Core::kEvisDustSec, flick.toward);
+            ModelEffects::Play(ModelEffects::kEvisBurst, body->GetPosition(), body->GetScale(), Core::kEvisBurstSec, flick.toward);
+            BodyLook::Wear(body, BodyLook::Look::BladeEnd, 0.10f);
+            Glint(*body);
+            CameraHold::FinalBeat();
+            BurstWounds(flick.wounded, body->GetPosition());
+        }
+
+        // 날이 몸 앞을 지날 때까지 갱신마다 본다.
+        void WatchBlade(const std::shared_ptr<Flick>& flick)
+        {
+            auto* body = Player::GetSingleton();
+            if (flick->thrown || !Present(body)) return;
+            if (const auto blade = OnBlade(*body)) {
+                const auto away = *blade - body->GetPosition();
+                const float yaw = body->GetAngleZ(), east = std::cos(yaw), north = std::sin(yaw);
+                if (flick->blade.Crossed(away.x * east - away.y * north, away.x * north + away.y * east)) return ThrowBlood(*flick, "날이 몸 앞을 지남");
+            }
+            SkillMotion::Later(0.0, [flick] { WatchBlade(flick); });
+        }
+
+        // 더 벨 것이 없어 끝난 연타 뒤에 검을 당겼다가 옆으로 뿌려 거둔다.
+        void ShowEnding(Player& player, const Chain& chain, Epoch generation)
+        {
+            constexpr double kWatchSec = 0.22, kLatestSec = 0.50;  // 1인칭이거나 다른 모드가 동작을 바꿔 날이 앞을 지나지 않아도 뿌린다
+            const auto flick = std::make_shared<Flick>(Flick{ .toward = chain.facing, .generation = generation, .serial = chain.cast.serial });
+            for (const auto& cut : chain.cuts) flick->wounded.push_back(cut.first);
+            SoundEffects::Play(Core::SoundCue::EvisEnd, player.GetPosition());
+            SkillMotion::Play(Core::SkillMotion::Gird, 1.0, Core::kGirdDrawn);
+            SkillMotion::Face(chain.facing, true);
+            SkillMotion::Later(kWatchSec, [flick] { WatchBlade(flick); });
+            SkillMotion::Later(kLatestSec, [flick] { ThrowBlood(*flick, "정한 시간이 지남"); });
+        }
+
+        // 연타의 클립과 잔상을 고르는 무기 갈래. 0 한 손, 1 쌍수, 2 양손.
+        std::size_t GripOf(const Player& player, const Cast& cast)
+        {
+            const auto* held = player.GetEquippedObject(false);
+            const auto* weapon = held ? held->As<RE::TESObjectWEAP>() : nullptr;
+            return weapon && weapon->IsTwoHandedSword() ? 2 : cast.otherSword ? 1 : 0;
+        }
+
+        // 베기마다 날이 지나는 길의 기울기(라디안). 가슴에 둔 호를 클립의 날끝이 지나간 길에 맞춰 쟀다. 양수는 오른쪽이 낮다.
+        float TiltOf(std::size_t grip, unsigned stance)
+        {
+            constexpr std::array<std::array<float, 4>, 3> kTilts{ {
+                { -1.17f, -0.10f, -0.06f, -0.51f },  // 한 손
+                { -0.65f, -0.59f, -0.53f, 0.22f },   // 쌍수
+                { -1.40f, 0.25f, -0.34f, 0.25f } } };  // 양손
+            return kTilts[grip][stance % 4];
         }
 
         bool Continue(Chain& chain, Player* player, double dt)
         {
             const auto& cast = chain.cast;
             auto& seq = chain.sequence;
-            if (!Pursuing(cast) || !Current(cast, player) || !CanMove(player) || !seq.remaining ||
-                chain.lastPosition.GetDistance(player->GetPosition()) > 140) return false;
+            const auto stop = [&](const char* why, bool complete = false) {
+                chain.end.why = why;
+                chain.complete = complete;
+                return false;
+            };
+            if (!seq.remaining || chain.finale) {
+                if (chain.travels && !chain.finale) CameraHold::Keep(*player, chain.spread, dt);  // 검을 거두는 모습까지 같은 자리에서 보인다
+                // 마지막 베기가 보일 틈을 둔다. 베자마자 검을 거두면 그 동작이 베기를 덮어 하다 만 것처럼 보인다.
+                if (seq.strikes > 1 && (chain.settle += dt) < std::clamp(seq.interval, 0.10, 0.16)) return true;
+                return stop(seq.remaining ? "벨 적이 없음" : "다 벰", true);
+            }
+            if (!Pursuing(cast) || !Current(cast, player)) return stop("다른 공격이나 장비가 바뀜");
+            // 다음 적에게도 옮겨 서므로 비탈에서 발이 잠깐 떠도 잇는다.
+            if (!CanMove(player, false, true)) return stop("캐릭터가 움직일 수 없음");
+            if (chain.lastPosition.GetDistance(player->GetPosition()) > 140) return stop("캐릭터가 멀리 밀려남");
             const auto from = player->GetPosition();
             const float radius = static_cast<float>(Core::PobCalcRadius(seq.Radius(), cast.AreaMod())) * kScale;
             const bool first = !(chain.zoneRadius > 0);
             ShowZone(chain, from, radius, dt);
             // 옮겨 갈 적이 없으면 연타가 바로 끝난다. 그때는 카메라를 건드리지 않는다.
-            if (first) chain.travels = !SkillExecution::CollectHostileTargets(player, from, radius).empty();
-            if (chain.travels) CameraHold::Keep(*player, radius, dt);
+            const auto widen = [&](const auto& found) {
+                constexpr float kMargin = 150.0f;
+                for (const auto& t : found)
+                    if (t) chain.spread = std::max(chain.spread, std::min(radius, t->GetPosition().GetDistance(chain.start) + kMargin));
+            };
+            if (first) {
+                const auto found = SkillExecution::CollectHostileTargets(player, from, radius);
+                chain.start = from;
+                chain.travels = !found.empty();
+                widen(found);
+            }
+            if (chain.travels) CameraHold::Keep(*player, chain.spread, dt);
             if (!seq.Due(dt)) return true;
             auto targets = SkillExecution::CollectHostileTargets(player, from, radius);
+            widen(targets);
             std::erase_if(targets, [&](const auto& t) {
                 return !t || !std::isfinite(t->GetPosition().GetDistance(from));
             });
@@ -592,59 +784,84 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 return std::tuple{ cut == chain.cuts.end() ? 0u : cut->second, t->GetFormID() == chain.previous,
                     t->GetPosition().GetDistance(from) };
             });
+            if (targets.empty()) return stop("벨 적이 없음", true);
+            constexpr unsigned kRetraces = 6;  // 되짚는 길마다 광선을 많이 쏘므로 먼저 갈 적 몇에게만 쓴다
+            unsigned tried{};
             for (const auto& t : targets) {
                 auto* actor = t.get();
-                const auto point = Beside(player, actor, seq.strikes);
+                const auto point = Pounce(chain, player, actor, tried++ < kRetraces);
                 if (!point || !Eligible(player, actor, Delivery::Pursuit) || !Current(cast, player)) continue;
                 const auto rarity = Rarity(actor);
                 const bool unique = SkillExecution::IsBossOrDragon(actor);
                 const auto direction = actor->GetPosition() - *point;
-                if (!Pursuing(cast)) return false;
+                if (!Pursuing(cast)) return stop("다른 공격이 시작됨");
                 if (point->GetDistance(from) > 1.0f) {
+                    if (chain.footing.size() == 4) chain.footing.erase(chain.footing.begin() + 1);  // 처음 자리는 남긴다
+                    chain.footing.push_back(from);
                     player->SetPosition(*point, true);
                     if (!Current(cast, player) || point->GetDistance(player->GetPosition()) > 16 ||
                         !Eligible(player, actor, Delivery::Pursuit) ||
-                        actor->GetPosition().GetDistance(player->GetPosition()) > 160) return false;
+                        actor->GetPosition().GetDistance(player->GetPosition()) > 160) return stop("옮겨 서지 못함");
                 }
-                if (!Pursuing(cast)) return false;
+                if (!Pursuing(cast)) return stop("다른 공격이 시작됨");
                 const bool leapt = point->GetDistance(from) > 1.0f;
-                // 다음 타격 전에 몸이 적 앞에 서 있는 순간이 있어야 순간이동으로 보인다.
-                if (leapt) {
-                    SkillMotion::Trail(from, std::min(0.08, 0.45 * seq.interval));
-                    BodyLook::Wear(player, BodyLook::Look::BladeDash, 0.05f);
-                }
+                // 몸은 바로 적 앞에 선다. 미끄러져 오게 하면 다 오기 전에 피해가 먼저 들어간다. 지나온 길은 빛줄기가 보여 준다.
+                if (leapt) BodyLook::Wear(player, BodyLook::Look::BladeDash, 0.08f);
                 // The strong attack that opened the chain may still have its second blade to land.
-                SkillMotion::Strike(seq.interval, direction, seq.strikes > 1);
+                const auto stance = (seq.strikes - 1) % 4;
+                SkillMotion::Strike(seq.interval, direction, seq.strikes > 1 || !cast.otherSword, Core::SkillMotion::Evis, static_cast<int>(stance));
+                SkillMotion::Face(direction, true);
                 chain.lastPosition = player->GetPosition();
-                chain.previous = actor->GetFormID();
+                const auto left = std::exchange(chain.facing, direction);  // 떠난 자리에서 보던 쪽
+                if (actor->GetFormID() != chain.previous) chain.earlier = std::exchange(chain.previous, actor->GetFormID());
                 ++chain.cuts[chain.previous];
                 const double scale = seq.NextDamage();
-                if (!Hit(cast, player, actor, scale, Delivery::Pursuit)) return false;
-                if (cast.otherSword && !actor->IsDead()) Hit(cast, player, actor, scale, Delivery::Pursuit, true);
+                // 막힌 베기도 한 번으로 세고 잇는다. 여기서 끝내면 방패 든 적 하나가 남은 연타를 모두 없앤다.
+                const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
+                const auto wound = HitImpact::OnSkin(*actor, chain.lastPosition + chest);
+                bool cutThrough = Hit(cast, player, actor, scale, Delivery::Pursuit);
+                if (!cutThrough) ++chain.end.stopped;
+                if (cast.otherSword && !SkillExecution::IsSlain(*actor)) cutThrough |= Hit(cast, player, actor, scale, Delivery::Pursuit, true);
                 seq.Strike();
-                const bool killed = actor->IsDead();
+                const bool killed = SkillExecution::IsSlain(*actor);
                 if (killed) seq.Kill(rarity, unique);
-                // Every cut leans another way, so that a flurry does not read as one repeated mark.
-                constexpr std::array kTilts{ 0.55f, -0.75f, 0.15f, -0.40f, 0.95f, -0.20f };
-                const float tilt = kTilts[seq.strikes % kTilts.size()];
+                const auto grip = GripOf(*player, cast);
+                const float tilt = TiltOf(grip, stance);
                 const float flat = std::max(1.0f, std::hypot(direction.x, direction.y));
-                ModelEffects::Play(ModelEffects::kEviscerate, chain.lastPosition + Point{ 0, 0, ModelEffects::ChestHeight(*player) },
-                    1.0f, Core::kEviscerateSec, direction,
-                    { direction.y / flat * std::sin(tilt), -direction.x / flat * std::sin(tilt), std::cos(tilt) });
+                const Core::FloorNormal lean{ direction.y / flat * std::sin(tilt), -direction.x / flat * std::sin(tilt), std::cos(tilt) };
+                ModelEffects::Play(ModelEffects::kEviscerate, chain.lastPosition + chest, 1.0f, Core::kEviscerateSec, direction, lean);
+                // 막힌 베기에는 칼자국을 내지 않는다. 막는 불꽃과 소리는 엔진이 낸다.
+                if (cutThrough && !killed) {
+                    ModelEffects::Play(ModelEffects::kEvisMark, wound, actor->GetScale(), Core::kEvisMarkSec, direction, lean);
+                    HitImpact::Spurt(*actor, wound, direction, lean);
+                }
                 SoundEffects::Play(Core::SoundCue::Eviscerate, chain.lastPosition);
                 if (leapt) {
-                    const Point chest{ 0, 0, ModelEffects::ChestHeight(*player) };
                     ModelEffects::PlayAlong(ModelEffects::kEvisDash, from + chest, chain.lastPosition + chest, 200.0f,
                         Core::kEvisDashSec, 0.0f);
                     ModelEffects::Play(ModelEffects::kEvisStep, from, player->GetScale(), Core::kEvisStepSec, chain.lastPosition - from);
+                    // 바로 앞에 벤 자세가 그 자리에 남는다. 첫 이동 앞은 강공격이라 그와 같은 첫 자세를 쓴다.
+                    const bool opening = seq.strikes <= 2;
+                    ModelEffects::Play(ModelEffects::kEvisGhost[grip][opening ? 0 : (stance + 3) % 4], from, player->GetScale(),
+                        Core::kEvisGhostSec, opening ? chain.opening - from : left);
+                    SoundEffects::Play(Core::SoundCue::EvisDash, chain.lastPosition);
                 }
                 if (killed) {
-                    ShowKill(actor->GetPosition(), direction);
+                    ShowKill(actor, actor->GetPosition(), direction);
                     if (!unique) Behead(*actor);
+                    // 둘레에 싸울 적이 남았으면 시간을 늦추지도 다가서지도 않는다.
+                    constexpr float kAlone = 1600.0f;
+                    if (SkillExecution::CollectHostileTargets(player, chain.lastPosition, kAlone).empty()) {
+                        std::array<Point, 2> fallen{ actor->GetPosition() };
+                        const auto* earlier = RE::TESForm::LookupByID<Actor>(chain.earlier);
+                        const bool two = earlier && earlier->Is3DLoaded() && earlier->GetPosition().GetDistance(chain.lastPosition) < 500.0f;
+                        if (two) fallen[1] = earlier->GetPosition();
+                        chain.finale = CameraHold::Finish(*player, direction, { fallen.data(), two ? 2u : 1u });
+                    }
                 }
-                return seq.remaining != 0;
+                return true;
             }
-            return false;
+            return stop("적에게 갈 길이 없음", true);
         }
 
         std::optional<Sword::Sandblast> ReadStorm(const Stats& stats, std::uint8_t index)
@@ -685,6 +902,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     if (level < g_glory.size()) g_glory[level] = Sword::Sandblast::Read(*def, level, 1, 1);
         }
     }
+
+    ChainEnd LastChainForTest()
+    {
+        std::scoped_lock lock(g_mutex);
+        return g_lastChain;
+    }
+
+    const char* TakeFirstBlowForTest() { return g_firstBlow.exchange(nullptr); }
 
     std::uint64_t LastStrikeForTest()
     {
@@ -737,8 +962,9 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         const auto slot = Selected(state, power, weapon);
         if (!slot) return;
         std::scoped_lock lock(g_mutex);
-        if (generation == g_epoch.load() && generation == CombatHooks::CombatGeneration())
-            g_swings.Arm(start, state.slots[*slot].gem.instanceId, g_time, blade);
+        if (generation != g_epoch.load() || generation != CombatHooks::CombatGeneration()) return;
+        g_swings.Arm(start, state.slots[*slot].gem.instanceId, g_time, blade);
+        if (power) g_drawn = g_time;
     }
 
     void OnBlock(Actor* attacker, const RE::HitData& hit, Epoch generation)
@@ -812,40 +1038,52 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         }
         if (!link.hitOrder.Tracked())
             link.hitOrder = Actions::HitOrder(left, power, swing.has_value() || pairArmed, stats);
+        // 강공격이 맞고도 연타가 시작되지 않으면 그 까닭을 남긴다. 시연이 읽는다.
+        const auto note = [&](const char* what) {
+            const char* none{};
+            if (power) g_firstBlow.compare_exchange_strong(none, what);
+        };
+        const auto refuse = [&](const char* why, double value) {
+            note(why);
+            return value;
+        };
+        if (!swing) note("휘두르기가 준비되지 않음");
         if (!anyParry && !swing) return 1;
         auto* player = Player::GetSingleton();
-        if (!Alive(player) || player->GetEquippedObject(left) != hit.weapon) return 1;
+        if (!Alive(player) || player->GetEquippedObject(left) != hit.weapon) return refuse("든 무기가 다름", 1);
         const auto blade = HeldBlade(player, left);
-        if (!blade.Valid() || blade.form != hit.weapon->GetFormID() || !Eligible(player, target, Delivery::Direct)) return 1;
+        if (!blade.Valid() || blade.form != hit.weapon->GetFormID() || !Eligible(player, target, Delivery::Direct)) return refuse("때릴 수 없는 적", 1);
         const auto id = target->GetFormID();
         const double parry = ParryFactor(id, blade);
-        if (!swing || link.connected || CycloneRuntime::IsActive() || (power && !CanMove(player))) return parry;
+        if (!swing) return parry;
+        if (link.connected || CycloneRuntime::IsActive()) return refuse("다른 스킬이 이 타격을 맡음", parry);
+        if (power && !(CanMove(player, false, true) && NearGround(player))) return refuse("캐릭터가 움직일 수 없음", parry);
         const char* event = hit.attackData ? hit.attackData->event.c_str() : nullptr;
         const bool dualHit = event && std::string_view(event).contains("DualWield");
-        if (left && dualHit) return parry;
+        if (left && dualHit) return refuse("두 손 공격의 왼손", parry);
         const auto serial = swing->revision;
         const auto state = SaveLoad::GetStateCopy();
         const auto index = Selected(state, power, blade.weapon);
-        if (!index) return parry;
+        if (!index) return refuse("이 무기의 강공격에 끼운 젬이 없음", parry);
         const auto& slot = state.slots[*index];
         const auto& skill = stats.slotStats[*index];
         const auto* def = Definition(slot, stats, *index);
-        if (!def || !(skill.baseHitDamage.TotalAverage() > 0)) return parry;
+        if (!def || !(skill.baseHitDamage.TotalAverage() > 0)) return refuse("젬을 쓸 수 없음", parry);
         const Cast cast{ g_engine->GetSnapshot(), generation, MapDeviceRuntime::GetActiveRunId(), Place(player),
             blade.form, *index, left, blade.PairedForm(HeldBlade(player, !left)), EquipmentSync::GetCurrentHandKeys(),
             bonus, serial, false, RallyRuntime::AncestralActive(generation) };
-        if (cast.snapshot.get() != &stats || !Current(cast, player)) return parry;
+        if (cast.snapshot.get() != &stats || !Current(cast, player)) return refuse("맞는 사이에 능력치나 장비가 바뀜", parry);
         {
             std::scoped_lock lock(g_mutex);
             if (!SameSwingLocked(generation, serial) ||
-                !g_swings.Try(*swing, skill.gemInstanceId, g_time, blade)) return parry;
+                !g_swings.Try(*swing, skill.gemInstanceId, g_time, blade)) return refuse("이미 쓴 휘두르기", parry);
         }
         auto* av = player->AsActorValueOwner();
         if (!av) return parry;
         const auto cost = Core::ComputeSkillResourceCost(skill, stats, CombatHooks::GetBaseSkyrimMaxMagicka(player),
             av->GetPermanentActorValue(RE::ActorValue::kHealth));
         if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av)) ||
-            !cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(stats, player))) return parry;
+            !cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(stats, player))) return refuse("매지카나 생명이 모자람", parry);
 
         double attack{};
         Contact contact{ cast, target->GetHandle(), target->GetPosition(), player->GetPosition() };
@@ -857,8 +1095,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto data = Sword::Eviscerate::Read(*def, skill.level);
             const double rate = skill.attackSpeedMult * hit.weapon->GetSpeed();
             auto chain = std::make_shared<Chain>();
-            if (!data || !chain->sequence.Start(*data, data->minimum, rate) ||
-                !Landing(player, target, Delivery::Direct)) return parry;
+            // 첫 타격은 이미 닿았으므로 그 적에게 다가설 길은 따지지 않는다. 다음에 벨 적에게 갈 길은 연타가 찾는다.
+            if (!data || !chain->sequence.Start(*data, data->minimum, rate)) return refuse("젬을 쓸 수 없음", parry);
             chain->cast = cast;
             chain->order = contact.order;
             chain->previous = id;
@@ -866,20 +1104,23 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             chain->rarity = Rarity(target);
             chain->unique = SkillExecution::IsBossOrDragon(target);
             chain->lastPosition = contact.from;
-            if (!Current(cast, player) || !CanMove(player) || !Eligible(player, target, Delivery::Direct)) return parry;
+            if (!Current(cast, player) || !Eligible(player, target, Delivery::Direct)) return refuse("맞는 사이에 능력치나 장비가 바뀜", parry);
             // Commit the spend and publish together. ConsumeSwordFrenzy only updates
             // history under historyMutex. Its reverse check (BlocksFrenzy) is atomic.
             std::scoped_lock lock(g_mutex);
-            if (!SameSwingLocked(generation, serial) || !g_swings.CanCommit(*swing)) return parry;
+            if (!SameSwingLocked(generation, serial) || !g_swings.CanCommit(*swing)) return refuse("맞는 사이에 새 공격이 시작됨", parry);
             const unsigned charges = PassiveRuntime::ConsumeSwordFrenzy(stats, generation);
-            if (!chain->sequence.Start(*data, charges, rate) || !SameSwingLocked(generation, serial) ||
-                !g_swings.Commit(*swing)) return parry;
+            if (!chain->sequence.Start(*data, charges, rate)) return refuse("격분이 없음", parry);
+            if (!SameSwingLocked(generation, serial) || !g_swings.Commit(*swing)) return refuse("맞는 사이에 새 공격이 시작됨", parry);
             attack = data->attack;
             g_lastStrike = skill.gemInstanceId;
             chain->charges = charges;
             chain->opening = contact.center;
+            chain->end.left = chain->sequence.remaining;
+            g_lastChain = chain->end;
             g_chain = std::move(chain);
             g_flickering.store(true);
+            note(kChainOpened);
             if (contact.secondHand) g_contacts.push_back(contact);
         } else {
             const auto data = Sword::Engage::Read(*def, skill.level);
@@ -1120,6 +1361,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         // 흘려보낸 적의 머리 위에 반격할 수 있다는 표식을 띄운다. 교전, 피 묻은 칼날, 검투사의 기량이 함께 쓴다.
         for (const auto id : parried)
             if (auto* actor = RE::TESForm::LookupByID<Actor>(id)) SkillCues::Mark(SkillCues::Sign::Parry, *actor);
+        ShowDrawn(*player, generation);
         // Damage, death and graph events can synchronously re-enter this module.
         Actions::Tick(dt);
         for (const auto& contact : contacts) ResolveContact(contact, player);
@@ -1129,16 +1371,27 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 std::scoped_lock lock(g_mutex);
                 if (g_chain != chain || !SameSwingLocked(generation, chain->cast.serial)) chain.reset();
                 else if (chain->checkFirst) {
-                    if (chain->firstKilled) chain->sequence.Kill(chain->rarity, chain->unique);
+                    const auto* first = RE::TESForm::LookupByID<Actor>(chain->previous);
+                    if (chain->firstKilled || (first && SkillExecution::IsSlain(*first)))
+                        chain->sequence.Kill(chain->rarity, chain->unique);
                     chain->checkFirst = false;
                     opened = true;
                 }
             }
             if (opened) ShowOpening(*chain, *player);
-            if (chain && !Continue(*chain, player, dt)) {
-                if (chain->sequence.strikes > 1 && Current(chain->cast, player) && CanMove(player)) ShowEnding(*player);
+            if (chain) {
+                const bool going = Continue(*chain, player, dt);
+                if (!going) {
+                    if (chain->complete && chain->sequence.strikes > 1 && Current(chain->cast, player) && CanMove(player))
+                        ShowEnding(*player, *chain, generation);
+                    else CameraHold::Release();
+                }
+                chain->end.strikes = chain->sequence.strikes;
+                chain->end.left = chain->sequence.remaining;
+                chain->end.kills = chain->sequence.kills;
                 std::scoped_lock lock(g_mutex);
-                if (g_chain == chain) CancelChain();
+                g_lastChain = chain->end;
+                if (!going && g_chain == chain) CancelChain();
             }
         }
         if (storm) {

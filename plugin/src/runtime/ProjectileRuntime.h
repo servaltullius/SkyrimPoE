@@ -33,7 +33,9 @@ namespace SkyrimPoE::Runtime
     public:
         // Main thread only. A missing floor must not grant a ground effect.
         // from에서 direction(길이 1)으로 액터를 뺀 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다.
-        [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach);
+        [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach, bool skipLoose = false);
+        // 두 점 사이를 막는 것의 이름. 막는 것이 없으면 빈 문자열
+        [[nodiscard]] static std::string WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipLoose = false);
         [[nodiscard]] static float GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position);
         static bool Install(
             Core::CommandQueue* queue,

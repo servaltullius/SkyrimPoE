@@ -829,6 +829,9 @@ namespace SkyrimPoE::Runtime
         // 그룹 번호가 없는 광선은 엔진의 충돌 표를 거치지 않고 모든 층에 부딪힌다(AE ID 78553). 지나갈 층은 여기에 모두 적어야 한다.
         bool IsAimRayIgnorableLayer(RE::COL_LAYER layer) noexcept
         {
+            // 47~54번은 이름이 헤더에 없다. 죽은 액터 구역, 낙하 함정, 길 막음 상자(L_NAVCUT), 작은 벌레, 주문·액터·함정 감지처럼
+            // 모두 보이지 않거나 몸을 막지 않는 층이다. 길 막음 상자는 울타리와 계단 둘레에 흔하다.
+            if (const auto index = static_cast<int>(layer); index >= 47 && index <= 54) return true;
             switch (layer) {
             case RE::COL_LAYER::kTrigger:
             case RE::COL_LAYER::kNonCollidable:
@@ -1335,7 +1338,7 @@ namespace SkyrimPoE::Runtime
             run.struck.push_back(target->GetFormID());
             SpawnArcBoltBetween(player, from, to, cast.gen1.infused.has_value());
             DrawArcHit(to, target->GetScale());
-            const HitImpact::Contact contact{ *target, to, true };  // 줄기의 끝이 이미 번쩍였다
+            const HitImpact::Contact contact{ *target, to };
 
             // 갈라진 줄기는 새로 시작하는 연쇄다. 갈라진 자리의 첫 적은 연쇄 적중이 아니지만 직접 조준한 적도 아니다.
             const unsigned step = run.split ? run.hop - 1 : run.hop;
@@ -2859,10 +2862,17 @@ namespace SkyrimPoE::Runtime
         return SampleTerrainHoverZ(player, position, std::numeric_limits<float>::quiet_NaN(), 0.0f);
     }
 
-    float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach)
+    float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach, bool skipLoose)
     {
-        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true);
+        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true, 0, skipLoose);
         return hit.hit ? std::min(reach, hit.position.GetDistance(from)) : reach;
+    }
+
+    std::string ProjectileRuntime::WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipLoose)
+    {
+        const auto hit = CastWorldAimRay(player, from, to, false, true, 0, skipLoose);
+        if (!hit.hit) return {};
+        return std::format("층 {}, 물건 {:08X}, 거리 {:.0f}", static_cast<int>(hit.layer), hit.base, hit.position.GetDistance(from));
     }
 
     void ProjectileRuntime::InstallNativePierceTracking()
@@ -3884,8 +3894,15 @@ namespace SkyrimPoE::Runtime
                 steer.projectile->data.angle.x = -std::asin(std::clamp(dir.z, -1.0f, 1.0f));
                 steer.projectile->data.angle.z = std::atan2(dir.x, dir.y);
             }
+            // 터지거나 멎은 것의 모형을 바로 치운다. 그대로 두면 마지막 자리의 허공에 0.4초 떠 있다.
+            static std::vector<std::uint64_t> flying;  // 주 갱신에서만 쓴다
+            for (const auto id : flying)
+                if (std::ranges::find(shells, id, [](const auto& shell) { return shell.shotId; }) == shells.end())
+                    ModelEffects::Drop(ModelEffects::Owner::Projectile, id);
+            flying.clear();
             for (const auto& shell : shells) {
                 ModelEffects::Hold(ModelEffects::Owner::Projectile, shell.shotId, shell.model, shell.at, 1.0f);
+                flying.push_back(shell.shotId);
             }
             for (const auto& [projectile, factor] : speedSteps) {
                 auto& rt = projectile->GetProjectileRuntimeData();

@@ -282,21 +282,31 @@ namespace SkyrimPoE::Runtime::WarcryRuntime
                 if (g_state.linked.size() >= 2) g_linkGeneration.store(scene->generation);
             }
         }
-        CrushRuntime::OnWarcry(skill->radius);
-        SkillMotion::Play(Core::SkillMotion::Cry, 0.9, Core::kCryDrawn);
         // Decision 549 reserves the equipment and passive shout event for an actual Skyrim shout.
-        if (skill->infernal) {
-            ModelEffects::Play(ModelEffects::kFireCry, at, static_cast<float>(skill->radius) / ModelEffects::kModelRadius, Core::kFireCrySec);
-            SoundEffects::Play(Core::SoundCue::InfernalCry, at);
-        } else {
-            // 저주의 실이 플레이어에게서 들은 적마다 뻗는다.
-            const auto& player = *RE::PlayerCharacter::GetSingleton();
-            const auto mouth = at + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(player) };
-            ModelEffects::PlayOnPlayer(ModelEffects::kDespairHit, ModelEffects::ChestHeight(player), player.GetScale(), Core::kCurseHitSec);
-            for (std::size_t i = 0; i < std::min(targets.size(), kMostLinksShown); ++i)
-                if (const auto target = targets[i].actor.get()) ShowLink(mouth, ModelEffects::BodyCenter(*target));
-            SoundEffects::Play(Core::SoundCue::CurseDespair, at);
-        }
+        std::vector<RE::ActorHandle> heard;
+        if (!skill->infernal)
+            for (std::size_t i = 0; i < std::min(targets.size(), kMostLinksShown); ++i) heard.push_back(targets[i].actor);
+        constexpr double kCrySec = 0.9;
+        SkillMotion::Play(Core::SkillMotion::Cry, kCrySec, Core::kCryDrawn);
+        // 누르는 순간이 아니라 무기를 다 들고 외치는 때 터진다.
+        SkillMotion::Later(Core::ContactSec(kCrySec, Core::kCryContact, Core::kCryDrawn),
+            [scene = *scene, heard = std::move(heard), radius = skill->radius, infernal = skill->infernal] {
+                const auto& player = *RE::PlayerCharacter::GetSingleton();
+                if (FieldScene::Current() != scene || player.IsDead()) return;
+                const auto from = player.GetPosition();
+                CrushRuntime::OnWarcry(radius);
+                if (infernal) {
+                    ModelEffects::Play(ModelEffects::kFireCry, from, static_cast<float>(radius) / ModelEffects::kModelRadius, Core::kFireCrySec);
+                    SoundEffects::Play(Core::SoundCue::InfernalCry, from);
+                    return;
+                }
+                // 저주의 실이 플레이어에게서 들은 적마다 뻗는다.
+                const auto mouth = from + RE::NiPoint3{ 0, 0, ModelEffects::ChestHeight(player) };
+                ModelEffects::PlayOnPlayer(ModelEffects::kDespairHit, ModelEffects::ChestHeight(player), player.GetScale(), Core::kCurseHitSec);
+                for (const auto& handle : heard)
+                    if (const auto target = handle.get()) ShowLink(mouth, ModelEffects::BodyCenter(*target));
+                SoundEffects::Play(Core::SoundCue::CurseDespair, from);
+            });
         return {};
     }
 

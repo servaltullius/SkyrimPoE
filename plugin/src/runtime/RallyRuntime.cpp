@@ -342,21 +342,33 @@ namespace SkyrimPoE::Runtime::RallyRuntime
         debuffs.intimidateWhenHitSeconds = skill.cry.duration;
         for (const auto& actor : targets) {
             if (!scene->Eligible(actor.get()) || generation != CombatHooks::CombatGeneration()) continue;
-            if (!skill.Ancestral()) {
-                AilmentRuntime::IntimidateWhenHit(actor.get(), debuffs, generation);
-            } else if (!actor->IsInRagdollState() && !SkillExecution::IsBossOrDragon(actor.get())) {
-                if (auto* process = actor->GetActorRuntimeData().currentProcess)
-                    process->KnockExplosion(actor.get(), at, static_cast<float>(Core::kGen1KnockbackBaseMagnitude));
-            }
+            if (!skill.Ancestral()) AilmentRuntime::IntimidateWhenHit(actor.get(), debuffs, generation);
         }
-        CrushRuntime::OnWarcry(skill.cry.radius);
-        SkillMotion::Play(Core::SkillMotion::Cry, 0.9, Core::kCryDrawn);
-        const auto wide = static_cast<float>(skill.cry.radius) / ModelEffects::kModelRadius;
-        if (skill.Ancestral()) {
-            ModelEffects::PlayOnPlayer(ModelEffects::kAvatarRise, 0.0f, Player::GetSingleton()->GetScale(), Core::kAvatarRiseSec);
-            ModelEffects::Play(ModelEffects::kShockRing, at, wide, Core::kShockRingSec);
-        } else ModelEffects::Play(ModelEffects::kIntimidate, at, wide, Core::kIntimidateSec);
-        SoundEffects::Play(skill.Ancestral() ? Core::SoundCue::AvatarRise : Core::SoundCue::Intimidate, at);
+        std::vector<RE::ActorHandle> thrown;
+        if (skill.Ancestral())
+            for (const auto& actor : targets) thrown.push_back(actor->GetHandle());
+        constexpr double kCrySec = 0.9;
+        SkillMotion::Play(Core::SkillMotion::Cry, kCrySec, Core::kCryDrawn);
+        // The burst comes with the shout. At the key press the arm is still on its way up.
+        SkillMotion::Later(Core::ContactSec(kCrySec, Core::kCryContact, Core::kCryDrawn),
+            [scene = *scene, thrown = std::move(thrown), radius = skill.cry.radius, ancestral = skill.Ancestral()] {
+                auto* player = Player::GetSingleton();
+                if (FieldScene::Current() != scene || !ModState::AllowsGameplay() || player->IsDead()) return;
+                const auto from = player->GetPosition();
+                for (const auto& handle : thrown) {
+                    const auto actor = handle.get();
+                    if (!scene.Eligible(actor.get()) || actor->IsInRagdollState() || SkillExecution::IsBossOrDragon(actor.get())) continue;
+                    if (auto* process = actor->GetActorRuntimeData().currentProcess)
+                        process->KnockExplosion(actor.get(), from, static_cast<float>(Core::kGen1KnockbackBaseMagnitude));
+                }
+                CrushRuntime::OnWarcry(radius);
+                const auto wide = static_cast<float>(radius) / ModelEffects::kModelRadius;
+                if (ancestral) {
+                    ModelEffects::PlayOnPlayer(ModelEffects::kAvatarRise, 0.0f, player->GetScale(), Core::kAvatarRiseSec);
+                    ModelEffects::Play(ModelEffects::kShockRing, from, wide, Core::kShockRingSec);
+                } else ModelEffects::Play(ModelEffects::kIntimidate, from, wide, Core::kIntimidateSec);
+                SoundEffects::Play(ancestral ? Core::SoundCue::AvatarRise : Core::SoundCue::Intimidate, from);
+            });
         return {};
     }
 

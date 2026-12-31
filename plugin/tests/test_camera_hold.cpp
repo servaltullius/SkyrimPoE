@@ -2,6 +2,7 @@
 
 #include "core/CameraHold.h"
 #include "core/Config.h"
+#include "core/SlowMoment.h"
 
 #include <numbers>
 
@@ -24,7 +25,7 @@ namespace
     {
         const CameraAim aim{ yaw, 0.1f };
         const auto forward = ForwardOf(aim);
-        return { { x - 200 * forward[0], y - 200 * forward[1], 120 - 200 * forward[2] }, TurnOf(aim) };
+        return { { x - 200 * forward[0], y - 200 * forward[1], 120 - 200 * forward[2] }, TurnOf(aim), 200 };
     }
 
     constexpr double kFrame = 1.0 / 60;
@@ -50,7 +51,7 @@ POE_TEST("A held camera stands still while the player leaps and returns without 
     CameraHold hold;
     POE_CHECK(!hold.Active() && !hold.Advance(kFrame, Behind(0, 0, 0)));
     const auto start = Behind(0, 0, 0);
-    const CameraPose held{ { 0, -800, 450 }, TurnOf({ 0, 0.5f }) };
+    const CameraPose held{ { 0, -800, 450 }, TurnOf({ 0, 0.5f }), 800 };
     hold.Start(start);
     auto last = start;
     float most = 0, turned = 0, still = 0;
@@ -91,11 +92,33 @@ POE_TEST("A held camera stands still while the player leaps and returns without 
     POE_CHECK_NEAR(Apart(last, live), 0.0, 1e-3);
 }
 
+POE_TEST("The camera backs away round the player it shows (decision 581)")
+{
+    // 같은 몸을 보는 두 카메라 사이에서는 그 몸이 언제나 화면 한가운데에 있다. 자리와 각도를 따로 섞으면 위아래로 벗어났다가 돌아온다.
+    const CameraPoint body{ 40, -25, 120 };
+    const auto look = [&](CameraAim aim, float reach) {
+        const auto forward = ForwardOf(aim);
+        return CameraPose{ { body[0] - reach * forward[0], body[1] - reach * forward[1], body[2] - reach * forward[2] }, TurnOf(aim), reach };
+    };
+    const auto close = look({ 0.3f, 0.02f }, 180), wide = look({ 0.3f, 0.75f }, 900);
+    float last = 0;
+    for (int i = 0; i <= 20; ++i) {
+        const auto shown = Blend(close, wide, i / 20.0);
+        const auto forward = SightOf(shown.turn);
+        const CameraPoint to{ body[0] - shown.at[0], body[1] - shown.at[1], body[2] - shown.at[2] };
+        const float distance = std::hypot(to[0], to[1], to[2]);
+        POE_CHECK((to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2]) / distance > 0.9999f);
+        POE_CHECK(distance > last);
+        last = distance;
+    }
+    POE_CHECK(Apart(Blend(close, wide, 0), close) < 1e-2f && Apart(Blend(close, wide, 1), wide) < 1e-2f);
+}
+
 POE_TEST("A held camera resumes from where it is and lets go at once when dropped (decision 581)")
 {
     CameraHold hold;
     const auto live = Behind(0, 0, 0);
-    const CameraPose held{ { 0, -900, 500 }, TurnOf({ 0, 0.5f }) };
+    const CameraPose held{ { 0, -900, 500 }, TurnOf({ 0, 0.5f }), 900 };
     hold.Start(live);
     hold.Keep(held);
     for (int i = 0; i < 20; ++i) (void)hold.Advance(kFrame, live);
@@ -115,7 +138,7 @@ POE_TEST("A held camera resumes from where it is and lets go at once when droppe
     POE_CHECK(a && b && Apart(*a, live) < 1e-3f && Apart(*b, live) < 1e-3f);
 }
 
-POE_TEST("The held view fits the search area and avoids walls behind the player (decision 581)")
+POE_TEST("The held view fits the enemies in reach and avoids walls behind the player (decision 581)")
 {
     const auto away = [](float radius) { return HoldDistance(radius, kUsualHalfHeight); };
     POE_CHECK(away(600) > 600 && away(600) < away(800));
@@ -146,11 +169,196 @@ POE_TEST("The held view follows only when the player leaves it far behind (decis
     POE_CHECK_NEAR(center[0], 550.0, 1.0);
 }
 
-POE_TEST("Camera INI section reads HoldDuringFlurry (decision 581)")
+POE_TEST("The film camera drifts too slowly to notice and never turns far (decision 581)")
 {
-    POE_CHECK(LoadConfigFromString("").config.cameraHold);
-    POE_CHECK(!LoadConfigFromString("[Camera]\nHoldDuringFlurry = false\n").config.cameraHold);
-    POE_CHECK(LoadConfigFromString("[Camera]\nHoldDuringFlurry = true\n").config.cameraHold);
-    const auto bad = LoadConfigFromString("[Camera]\nHoldDuringFlurry = 3\n");
-    POE_CHECK(bad.warnings.size() == 1 && bad.config.cameraHold);
+    const CameraAim wide{ 2.9f, 0.52f };
+    auto last = ShotAt(CameraStyle::Film, wide, -1.0f, 0.0);
+    POE_CHECK(last.aim.yaw == wide.yaw && last.distance == 1.0f);
+    for (double t = kFrame; t < 12; t += kFrame) {
+        const auto now = ShotAt(CameraStyle::Film, wide, -1.0f, t);
+        POE_CHECK(now.index == 0 && now.aim.pitch == wide.pitch);
+        POE_CHECK(now.aim.yaw <= last.aim.yaw && last.aim.yaw - now.aim.yaw < 0.2f * static_cast<float>(kFrame));
+        POE_CHECK(now.distance <= last.distance && now.distance > 0.8f);
+        last = now;
+    }
+    POE_CHECK(wide.yaw - last.aim.yaw > 0.3f && wide.yaw - last.aim.yaw <= CameraDrift::kMost);
+    const auto still = ShotAt(CameraStyle::Wide, wide, 1.0f, 5.0);
+    POE_CHECK(still.aim.yaw == wide.yaw && still.distance == 1.0f && still.index == 0);
+}
+
+POE_TEST("The cuts camera changes shot at a steady beat and opens on the wide one (decision 581)")
+{
+    const CameraAim wide{ 0.4f, 0.52f };
+    POE_CHECK(ShotAt(CameraStyle::Cuts, wide, 1.0f, 0.0).aim.yaw == wide.yaw);
+    POE_CHECK(ShotAt(CameraStyle::Cuts, wide, 1.0f, 0.85).index == 0);  // 짧은 연타는 끊지 않는다
+    unsigned cuts = 0, last = 0;
+    for (double t = 0; t < 2.2; t += kFrame) {
+        const auto shot = ShotAt(CameraStyle::Cuts, wide, 1.0f, t);
+        cuts += shot.index != last;
+        last = shot.index;
+        POE_CHECK(shot.distance >= 0.5f && shot.distance <= 1.0f && shot.aim.pitch > 0.0f);
+    }
+    POE_CHECK(cuts == 3);
+}
+
+POE_TEST("The closing shot shows the front of the body from a little below without spinning round it (decision 581)")
+{
+    const float pi = std::numbers::pi_v<float>;
+    for (const float yaw : { -3.0f, 0.0f, 1.4f }) {
+        for (const float facing : { -2.5f, 0.0f, 0.9f, 3.1f }) {
+            for (const float side : { -1.0f, 1.0f }) {
+                const auto aim = CloseAim({ yaw, 0.5f }, facing, side * kCloseAside);
+                POE_CHECK(aim.pitch < 0 && aim.pitch > -0.2f);
+                POE_CHECK(std::abs(aim.yaw - yaw) <= kCloseTurnMost + 1e-4f);
+                // 얼마든지 돌아도 되면 캐릭터의 앞쪽 옆에 선다.
+                const auto free = CloseAim({ yaw, 0.5f }, facing, side * kCloseAside, pi);
+                POE_CHECK_NEAR(std::cos(free.yaw - facing), -std::cos(kCloseAside), 1e-3);
+            }
+        }
+    }
+    POE_CHECK(CloseDistance(kUsualHalfHeight) < 0.6f * HoldDistance(300, kUsualHalfHeight));
+}
+
+POE_TEST("The camera never lunges when something blocks its way back, and moves out again (decision 581)")
+{
+    float distance = 900.0f;
+    for (int i = 0; i < 4; ++i) {
+        const float next = EaseDistance(distance, 80.0f, kFrame);
+        POE_CHECK(next < distance && distance - next < 11.0f);
+        distance = next;
+    }
+    for (int i = 0; i < 120; ++i) distance = EaseDistance(distance, 900.0f, kFrame);
+    POE_CHECK_NEAR(distance, 900.0, 2.0);
+    POE_CHECK(EaseDistance(300.0f, 900.0f, 0.0) == 300.0f);
+}
+
+POE_TEST("Only a body between the camera and the player is in the way of the closing shot (decision 581)")
+{
+    const float pi = std::numbers::pi_v<float>;
+    for (const float yaw : { 0.0f, 1.1f, -2.6f, pi }) {
+        const CameraPoint eye{ 40, -70, 60 };
+        const auto at = [&](float ahead, float aside) {
+            return CameraPoint{ eye[0] + ahead * std::sin(yaw) + aside * std::cos(yaw), eye[1] + ahead * std::cos(yaw) - aside * std::sin(yaw), 0 };
+        };
+        POE_CHECK(InTheWay(eye, yaw, 300, at(120, 0)) > 0.9f);
+        POE_CHECK(InTheWay(eye, yaw, 300, at(120, 60)) > InTheWay(eye, yaw, 300, at(120, 90)));
+        POE_CHECK(InTheWay(eye, yaw, 300, at(120, 200)) == 0.0f);
+        POE_CHECK(InTheWay(eye, yaw, 300, at(290, 40)) == 0.0f);   // 방금 벤 적은 캐릭터 곁에 있다
+        POE_CHECK(InTheWay(eye, yaw, 300, at(-100, 0)) == 0.0f);
+    }
+}
+
+POE_TEST("The closing shot sets the player and the fallen enemy side by side (decision 581)")
+{
+    const float pi = std::numbers::pi_v<float>;
+    for (const float yaw : { 0.0f, 1.1f, -2.6f, pi }) {
+        const CameraPoint player{ 500, -300, 80 };
+        const auto at = [&](const CameraPoint& from, float ahead, float aside) {
+            return CameraPoint{ from[0] + ahead * std::sin(yaw) + aside * std::cos(yaw), from[1] + ahead * std::cos(yaw) - aside * std::sin(yaw), from[2] };
+        };
+        for (const float side : { -1.0f, 1.0f }) {
+            const auto fallen = at(player, -40, side * 90);
+            const auto middle = BetweenThem(player, fallen, yaw);
+            const auto eye = at(middle, -250, 0);
+            POE_CHECK_NEAR(std::hypot(middle[0] - player[0], middle[1] - player[1]), 27.0, 0.1);
+            POE_CHECK(OutOfFrame(eye, yaw, fallen) == 0.0f);
+            POE_CHECK(std::hypot(BetweenThem(player, at(player, 0, side * 900), yaw)[0] - player[0], 0.0f) <= kCloseShift + 0.1f);
+        }
+        const auto eye = at(player, -250, 0);
+        POE_CHECK(OutOfFrame(eye, yaw, at(player, -60, 4)) > 0.8f);    // 캐릭터를 가린다
+        POE_CHECK(OutOfFrame(eye, yaw, at(player, 0, 260)) == 1.0f);   // 화면 밖이다
+        POE_CHECK(OutOfFrame(eye, yaw, at(player, -300, 30)) == 1.0f); // 카메라 뒤다
+    }
+}
+
+POE_TEST("The camera glides into the closing shot, holds it and returns in the time asked for (decision 581)")
+{
+    CameraHold hold;
+    const CameraPoint body{ 0, 0, 80 };
+    const auto look = [&](CameraAim aim, float reach) {
+        const auto forward = ForwardOf(aim);
+        return CameraPose{ { body[0] - reach * forward[0], body[1] - reach * forward[1], body[2] - reach * forward[2] }, TurnOf(aim), reach };
+    };
+    const auto live = look({ 0.0f, 0.1f }, 200), wide = look({ 0.2f, 0.5f }, 700), close = look({ 1.0f, -0.1f }, 250);
+    hold.Start(live);
+    for (int i = 0; i < 30; ++i) { hold.Keep(wide); (void)hold.Advance(kFrame, live); }
+    auto last = wide;
+    hold.Glide(CameraHold::kCloseSec);
+    POE_CHECK(!hold.Settled());
+    float turned = 0;
+    double seconds = 0;
+    while (!hold.Settled() && seconds < 3) {
+        hold.Keep(close);
+        const auto shown = hold.Advance(kFrame, live).value_or(live);
+        turned = std::max(turned, Between(shown, last));
+        last = shown;
+        seconds += kFrame;
+    }
+    POE_CHECK_NEAR(seconds, CameraHold::kCloseSec, 2 * kFrame);
+    POE_CHECK(Apart(last, close) < 1.0f && turned < 0.07f);
+    // 0초면 다음 장에 바로 그 자리다.
+    hold.Glide(0.0);
+    hold.Keep(wide);
+    POE_CHECK(Apart(hold.Advance(kFrame, live).value_or(live), wide) < 1e-2f);
+    hold.Release(0.7);
+    POE_CHECK(hold.Leaving());
+    seconds = 0;
+    while (hold.Active() && seconds < 3) {
+        (void)hold.Advance(kFrame, live);
+        seconds += kFrame;
+    }
+    POE_CHECK_NEAR(seconds, 0.7, 2 * kFrame);
+}
+
+POE_TEST("Slow moments bend time briefly and always give it back (decision 581)")
+{
+    SlowMoment moment;
+    POE_CHECK(!moment.Active() && moment.Advance(kFrame) == 1.0f);
+    moment.Start(0.28f, 0.34);
+    double real = 0, game = 0;
+    float low = 1;
+    while (moment.Active() && real < 5) {
+        const float scale = moment.Advance(kFrame);
+        POE_CHECK(scale >= 0.28f - 1e-4f && scale <= 1.0f);
+        low = std::min(low, scale);
+        real += kFrame;
+        game += kFrame * scale;
+    }
+    POE_CHECK_NEAR(low, 0.28, 1e-3);
+    POE_CHECK_NEAR(real, SlowMoment::kInSec + 0.34 + SlowMoment::kOutSec, 2 * kFrame);
+    POE_CHECK(game < 0.55 * real && moment.Advance(kFrame) == 1.0f);
+
+    // 다른 모드가 이미 늦춰 둔 때에는 그 빠르기에서 시작한다.
+    moment.Start(0.28f, 0.1, 0.6f);
+    POE_CHECK_NEAR(moment.Advance(0.0), 0.6, 1e-4);
+    while (moment.Active()) (void)moment.Advance(kFrame);
+
+    // 되돌아오던 도중에 다시 늦추거나 그만둬도 빠르기가 튀지 않는다.
+    moment.Start(0.3f, 0.1);
+    float last = 1;
+    for (double t = 0; t < 0.2; t += kFrame) last = moment.Advance(kFrame);
+    moment.Start(0.3f, 0.1);
+    POE_CHECK(std::abs(moment.Advance(0.0) - last) < 1e-4f);
+    for (double t = 0; t < 0.06; t += kFrame) last = moment.Advance(kFrame);
+    moment.Stop();
+    POE_CHECK(std::abs(moment.Advance(0.0) - last) < 1e-4f);
+    for (double t = 0; t < SlowMoment::kOutSec + kFrame; t += kFrame) last = moment.Advance(kFrame);
+    POE_CHECK(last == 1.0f && !moment.Active());
+    // 게임이 멈춘 동안에는 그대로 있는다.
+    moment.Start(0.5f, 0.2);
+    (void)moment.Advance(0.1);
+    last = moment.Scale();
+    for (int i = 0; i < 100; ++i) POE_CHECK(moment.Advance(0.0) == last);
+}
+
+POE_TEST("Camera INI section reads FlurryCamera (decision 581)")
+{
+    POE_CHECK(LoadConfigFromString("").config.flurryCamera == CameraStyle::Film);
+    for (std::size_t i = 0; i < kCameraStyleNames.size(); ++i) {
+        const auto read = LoadConfigFromString("[Camera]\nFlurryCamera = " + std::string(kCameraStyleNames[i]) + "\n");
+        POE_CHECK(read.warnings.empty() && read.config.flurryCamera == static_cast<CameraStyle>(i));
+        POE_CHECK(CameraStyleOf(NameOf(static_cast<CameraStyle>(i))) == static_cast<CameraStyle>(i));
+    }
+    const auto bad = LoadConfigFromString("[Camera]\nFlurryCamera = 3\n");
+    POE_CHECK(bad.warnings.size() == 1 && bad.config.flurryCamera == CameraStyle::Film);
 }

@@ -33,6 +33,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool HasLocationBossRefType(const RE::Actor* actor) noexcept;
         [[nodiscard]] static bool IsBossOrDragon(const RE::Actor* actor) noexcept;
 
+        // 죽었거나 곧 죽을 액터인가. 엔진은 생명이 바닥난 액터의 죽음을 작업 대기열에 넣어(AE 37316 → 36993) 조금 뒤에
+        // 처리하므로, 방금 준 피해로 죽었는지를 IsDead()로 물으면 늘 거짓이다.
+        [[nodiscard]] static bool IsSlain(const RE::Actor& actor);
+
         // 결정 134, 148, 181: 처치 보상용 첫 타격 적대 판정. 활성 회차가 스폰한 지도 몬스터는 늘 적대로 보고,
         // 그 밖의 대상은 엔진의 IsHostileToActor(player)를 따른다(엔진은 교전 전의 지도 몬스터를 비적대로 볼 수 있음).
         [[nodiscard]] static bool IsHostileForFirstHitReward(RE::Actor* target, RE::Actor* player);

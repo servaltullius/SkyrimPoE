@@ -40,6 +40,18 @@ POE_TEST("SoundScheduler_PlaysOnceAndWaitsForTheDelay")
     POE_CHECK(sounds.Advance(10.0, {}).started.empty());
 }
 
+POE_TEST("SoundScheduler_RapidLightningDoesNotSoundLikeGunfire")
+{
+    // 전기 줄기가 0.1초마다 튀어도 1초에 다섯 번보다 자주 울리지 않는다.
+    SoundScheduler sounds;
+    std::size_t heard = 0;
+    for (int i = 0; i < 10; ++i) {
+        sounds.Play(SoundCue::Beam, {});
+        heard += sounds.Advance(0.1, {}).started.size();
+    }
+    POE_CHECK(heard >= 3 && heard <= 5);
+}
+
 POE_TEST("SoundScheduler_CrowdedCueKeepsTheNearestAndOthersStillPlay")
 {
     SoundScheduler sounds;

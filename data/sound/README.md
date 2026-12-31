@@ -47,7 +47,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 <a id="new-skills"></a>
 ### 많이 쓰는 새 스킬의 소리
 
-[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 59종 159개를 만들고, 전부터 있던 4종 13개(`cast_fire`, `hail_hit`, `arctic_shield`, `mark_cast`)를 새로 만들었다. 사용자는 앞선 판을 게임 시연에서 들었고 지금 판은 아직 듣지 않았다.
+[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 60종 162개를 만들고, 전부터 있던 4종 13개(`cast_fire`, `hail_hit`, `arctic_shield`, `mark_cast`)를 새로 만들었다. 사용자는 앞선 판을 게임 시연에서 들었고 지금 판은 아직 듣지 않았다.
 
 | 파일 | 만든 쪽 | 재료 |
 |---|---|---|
@@ -55,10 +55,11 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | `sand_burst_1~2.wav`, `smoke_screen_1~2.wav`, `gas_burst_1~3.wav`, `snipe_burst_1~3.wav`, `curse_despair_1~2.wav`, `wind_dance_1~3.wav`, `ghost_dance_1~2.wav` | Claude Opus. 일부는 GPT-6.3 Astra가 듣고 다시 섞음 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
 | `evis_finish_1~3.wav`, `shadow_strike_1~3.wav`, `echo_strike_1~3.wav`, `vine_bind_1~3.wav`, `infernal_cry_1~2.wav` | GPT-6.3 Astra | sfx-skill의 합성과 CC0 녹음 |
 | `glory_ready_1~2.wav`, `parry_open_1~2.wav`, `armour_break_1~3.wav`, `comet_fall_1~2.wav`, `avatar_rise_1~2.wav` | Claude Opus. 일부는 GPT-6.3 Astra가 듣고 고침 | 위와 같은 재료에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
-| `bomb_burst_1~3.wav`, `fire_burst_1~3.wav`, `fire_spray_1~3.wav`, `forge_slam_1~3.wav`, `infuse_spend_1~3.wav`, `oil_ignite_1~2.wav`, `collect_mana_1~3.wav`, `contagion_1~3.wav`, `shadow_burst_1~3.wav`, `shock_awe_1~2.wav`, `tornado_loop_1.wav`, `tornado_start_1~2.wav`, `blade_burst_1~3.wav`, `ground_break_1~4.wav`, `evis_open_1~3.wav`, `eviscerate_1~4.wav`, `knife_throw_1~3.wav`, `firestorm_hit_1~4.wav` | GPT-6.3 Astra. 원작의 효과음과 이름을 가리고 견준 뒤 새로 만듦 | sfx-skill의 합성과 CC0 녹음에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
-| `cast_fire_1~3.wav`, `curse_weakness_1~2.wav`, `mana_tempest_1~2.wav`, `mark_cast_1~2.wav`, `blood_burst_1~4.wav`, `evis_end_1~3.wav`, `whirling_daggers_1~3.wav`, `arctic_shield_1~3.wav`, `charge_spend_1~3.wav`, `frost_nock_1~2.wav`, `eclipse_1~2.wav`, `frost_hit_1~4.wav`, `hail_hit_1~5.wav`, `intimidate_1~2.wav`, `wall_break_1~3.wav`, `wall_rise_1~3.wav`, `dagger_slash_1~3.wav`, `blade_swing_1~4.wav` | 위와 같음 | sfx-skill의 합성과 CC0 녹음 |
+| `bomb_burst_1~3.wav`, `fire_burst_1~3.wav`, `fire_spray_1~3.wav`, `forge_slam_1~3.wav`, `infuse_spend_1~3.wav`, `oil_ignite_1~2.wav`, `collect_mana_1~3.wav`, `contagion_1~3.wav`, `shadow_burst_1~3.wav`, `shock_awe_1~2.wav`, `tornado_loop_1.wav`, `tornado_start_1~2.wav`, `blade_burst_1~3.wav`, `ground_break_1~4.wav`, `evis_open_1~3.wav`, `evis_dash_1~3.wav`, `eviscerate_1~4.wav`, `evis_end_1~3.wav`, `knife_throw_1~3.wav`, `firestorm_hit_1~4.wav` | GPT-6.3 Astra. 원작의 효과음과 이름을 가리고 견준 뒤 새로 만듦 | sfx-skill의 합성과 CC0 녹음에 ElevenLabs의 생성음(`eleven_text_to_sound_v3`)을 섞음 |
+| `cast_fire_1~3.wav`, `curse_weakness_1~2.wav`, `mana_tempest_1~2.wav`, `mark_cast_1~2.wav`, `blood_burst_1~4.wav`, `whirling_daggers_1~3.wav`, `arctic_shield_1~3.wav`, `charge_spend_1~3.wav`, `frost_nock_1~2.wav`, `eclipse_1~2.wav`, `frost_hit_1~4.wav`, `hail_hit_1~5.wav`, `intimidate_1~2.wav`, `wall_break_1~3.wav`, `wall_rise_1~3.wav`, `dagger_slash_1~3.wav`, `blade_swing_1~4.wav` | 위와 같음 | sfx-skill의 합성과 CC0 녹음 |
+| `evis_burst_1~3.wav` | Claude Opus. GPT-6.3 Astra가 듣고 3번을 고침 | 위와 같음 |
 
-생성음을 섞은 80개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`, `put4.py`, `put5.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 것은 `astra_v3`과 `astra_v4`에, 원작과 견줘 새로 만든 것은 `n5a`~`n5c`, `n6a`~`n6c`, `n7a`, `n7b`에 있다. 단발음은 −11 LUFS가 기준이고 정점이 세거나 자주 나는 것은 −12~−16으로 낮췄다. 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20, 반복하는 `sand_loop`와 `tornado_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
+생성음을 섞은 86개에는 위의 ElevenLabs 약관이 똑같이 걸린다. 설계와 섞은 순서는 `G:\skyrim-build\SkyrimPoE\gems81\sfx`에 있고, 그 폴더의 `put.py`, `put2.py`, `put3.py`, `put4.py`, `put5.py`, `put6.py`가 크기를 맞춰 넣는다. 듣고 다시 만든 것은 `astra_v3`과 `astra_v4`에, 원작과 견줘 새로 만든 것은 `n5a`~`n5c`, `n6a`~`n6c`, `n7a`, `n7b`에 있다. 내장 적출의 `evis_open`, `evis_dash`, `eviscerate`, `evis_end`는 만든 소리를 `evis_cut/cut.py`가 베기의 박자에 맞춰 잘라 넣은 것이다. 0.1초마다 나는 `eviscerate`는 0.24초에서 끊고, `evis_end`에는 `evis_open_1`의 뒷부분을 겹쳤다. 자르기 전의 파일은 `evis_cut/before`에 있다. 단발음은 −11 LUFS가 기준이고 정점이 세거나 자주 나는 것은 −12~−16으로 낮췄다. 회피할 때마다 나는 `wind_dance`는 −17, 몇 초마다 나는 `ghost_dance`는 −20, 반복하는 `sand_loop`와 `tornado_loop`는 −17이다. `frost_pulse`는 1초마다 나므로 `attenuationDb`로 6dB 줄인다.
 
 ## 녹음 출처
 

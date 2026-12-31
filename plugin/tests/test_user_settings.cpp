@@ -26,7 +26,7 @@ namespace
         settings.autoScale = false;
         settings.scaleMultiplier = 1.25;
         settings.critEnergyNormalMult = 4.5;
-        settings.cameraHold = false;
+        settings.flurryCamera = CameraStyle::Wide;
         settings.hitImpact = false;
         settings.hitJolt = false;
         return settings;
@@ -41,15 +41,18 @@ POE_TEST("User settings start from the INI keys and the minimal HUD")
     config.uiAutoScale = false;
     config.uiScaleMultiplier = 1.4;
     config.critEnergyNormalMult = 7.0;
-    config.cameraHold = false;
+    config.flurryCamera = CameraStyle::Cuts;
     const auto settings = DefaultUserSettings(config);
     POE_CHECK(settings.Key(PanelAction::Skills) == 0x25 && settings.Key(PanelAction::Tree) == 0x26);
     POE_CHECK(settings.Key(PanelAction::Gear) == 0x22 && settings.Key(PanelAction::Maps) == 0x16);
     POE_CHECK(settings.Key(PanelAction::Layout) == 0x44);
     POE_CHECK(!settings.autoScale && settings.scaleMultiplier == 1.4);
     POE_CHECK(settings.critEnergyNormalMult == 7.0);
-    POE_CHECK(!settings.cameraHold && DefaultUserSettings({}).cameraHold);
-    POE_CHECK(ParseUserSettings(R"({"version":1,"combat":{"cameraHold":1}})", settings).warnings.size() == 1);
+    POE_CHECK(settings.flurryCamera == CameraStyle::Cuts && DefaultUserSettings({}).flurryCamera == CameraStyle::Film);
+    for (const auto* bad : { R"({"version":1,"combat":{"flurryCamera":1}})", R"({"version":1,"combat":{"flurryCamera":"zoom"}})" }) {
+        const auto kept = ParseUserSettings(bad, settings);
+        POE_CHECK(kept.warnings.size() == 1 && kept.settings.flurryCamera == CameraStyle::Cuts);
+    }
     POE_CHECK(MatchingPreset(settings.hud) == HudPreset::Minimal);
     for (std::size_t i = 0; i < kHudPieceCount; ++i) {
         const auto piece = static_cast<HudPiece>(i);
@@ -70,7 +73,7 @@ POE_TEST("User settings survive a save and load and store only what differs")
     const auto root = json::parse(text);
     POE_CHECK(root["keys"].size() == 3 && !root["keys"].contains("tree"));
     POE_CHECK(root["hud"].size() == 2 && root["hud"].contains("charge") && root["hud"].contains("xp"));
-    POE_CHECK(root["combat"] == json({ { "critEnergyNormalMult", 4.5 }, { "cameraHold", false }, { "hitImpact", false }, { "hitJolt", false } }));
+    POE_CHECK(root["combat"] == json({ { "critEnergyNormalMult", 4.5 }, { "flurryCamera", "wide" }, { "hitImpact", false }, { "hitJolt", false } }));
     POE_CHECK(json::parse(SerializeUserSettings(defaults, defaults)) == json({ { "version", 1 } }));
 
     // 저장하지 않은 단축키는 나중에 바뀐 INI를 따른다

@@ -13,6 +13,8 @@
 #include "core/SandDisk.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/SandDiskRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/CycloneClip.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/BodyBend.h"
 #include "core/BladePillar.h"

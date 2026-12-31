@@ -116,6 +116,8 @@
   {"id": "blade_swing", "range": 3000, "slider": "effects", "pitchPct": 5},
   {"id": "dagger_slash", "range": 3000, "slider": "effects", "pitchPct": 6},
   {"id": "wall_rise", "range": 3000, "pitchPct": 3},
-  {"id": "wall_break", "range": 3000, "pitchPct": 4}
+  {"id": "wall_break", "range": 3000, "pitchPct": 4},
+  {"id": "evis_dash", "range": 2000, "slider": "effects", "pitchPct": 5},
+  {"id": "evis_burst", "range": 6000, "slider": "effects", "pitchPct": 3}
  ]
 }

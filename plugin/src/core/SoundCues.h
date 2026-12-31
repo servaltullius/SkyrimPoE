@@ -27,7 +27,7 @@ namespace SkyrimPoE::Core
         EvisOpen, EvisFinish, ChargeSpend, InfuseSpend, GloryReady, ParryOpen, ShadowStrike, EchoStrike, ArmourBreak,
         VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, FrostHit, EvisEnd, KnifeThrow,
         FrostNock, FireBurst, ForgeSlam, OilIgnite, FireSpray, FirestormHit, BombBurst, Contagion, ShadowBurst,
-        GroundBreak, TornadoStart, TornadoLoop, BladeSwing, DaggerSlash, WallRise, WallBreak, Count
+        GroundBreak, TornadoStart, TornadoLoop, BladeSwing, DaggerSlash, WallRise, WallBreak, EvisDash, EvisBurst, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -38,7 +38,7 @@ namespace SkyrimPoE::Core
     };
     inline constexpr std::array<SoundCueRule, kSoundCueCount> kSoundCueRules{ {
         { "cast_lightning", 0.06 }, { "cast_fire", 0.06 }, { "cast_cold", 0.06 }, { "cast_darts", 0.06 },
-        { "nova_cold", 0.10 }, { "snap", 0.06 }, { "beam", 0.05 }, { "thunder", 0.12 },
+        { "nova_cold", 0.10 }, { "snap", 0.06 }, { "beam", 0.22 }, { "thunder", 0.12 },
         { "volley_arrows", 0.06 }, { "arrow_fall", 0.05 }, { "arrow_hit", 0.05 },
         { "volley_hail", 0.06 }, { "hail_fall", 0.05 }, { "hail_hit", 0.05 },
         { "remnant_fire", 0.15 }, { "remnant_cold", 0.15 }, { "remnant_lightning", 0.15 },
@@ -63,7 +63,7 @@ namespace SkyrimPoE::Core
         { "blade_burst", 0.10 }, { "frost_hit", 0.15 }, { "evis_end", 0.30 }, { "knife_throw", 0.08 },
         { "frost_nock", 0.15 }, { "fire_burst", 0.08 }, { "forge_slam", 0.15 }, { "oil_ignite", 0.15 }, { "fire_spray", 0.10 },
         { "firestorm_hit", 0.05 }, { "bomb_burst", 0.12 }, { "contagion", 0.15 }, { "shadow_burst", 0.12 }, { "ground_break", 0.10 },
-        { "tornado_start", 0.20 }, { "tornado_loop" }, { "blade_swing", 0.10 }, { "dagger_slash", 0.06 }, { "wall_rise", 0.30 }, { "wall_break", 0.12 },
+        { "tornado_start", 0.20 }, { "tornado_loop" }, { "blade_swing", 0.10 }, { "dagger_slash", 0.06 }, { "wall_rise", 0.30 }, { "wall_break", 0.12 }, { "evis_dash", 0.05 }, { "evis_burst", 0.30 },
     } };
 
     // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.

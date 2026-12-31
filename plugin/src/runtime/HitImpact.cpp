@@ -12,6 +12,7 @@
 #include "runtime/UserSettingsStore.h"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <mutex>
 #include <numbers>
@@ -36,12 +37,12 @@ namespace SkyrimPoE::Runtime::HitImpact
 
         struct Pending
         {
-            RE::ActorHandle target, from;
+            RE::ActorHandle target;
+            Point away;  // 때린 쪽에서 멀어지는 방향. 순간이동하며 때린 쪽은 다음 갱신에서 이미 다른 곳에 있다
             double lost{};
             Core::DamageType type{};
             bool physical{}, blood{}, weapon{}, landed{}, byEngine{};
             std::optional<Point> at;  // 닿은 자리. 모르면 비어 있다
-            bool flashed{};
         };
 
         std::mutex g_lock;
@@ -62,6 +63,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         };
         std::unordered_map<RE::FormID, Body> g_bodies;
         Stats g_stats;
+        std::atomic_uint32_t g_blocked{ 0 };
 
         // BGSImpactManager가 받는 사건. CommonLib에는 이름만 있다.
         struct CombatImpactEvent
@@ -157,7 +159,6 @@ namespace SkyrimPoE::Runtime::HitImpact
                 ModelEffects::kHitChaos };
             constexpr float kReach = 100.0f;
             auto marks = Core::MarksFor(blow.type, blow.physical, blow.blood && Bleeds(target), blunt);
-            if (blow.flashed) marks.element.reset();
             if (blow.landed) marks.body.reset();
             const float size = Core::MarkScale(lifeRatio) * BuildOf(target).mark * target.GetScale();
             const auto show = [&](Core::HitMark mark, float share) {
@@ -261,29 +262,72 @@ namespace SkyrimPoE::Runtime::HitImpact
         return !setting || !setting->GetBool();
     }
 
-    Contact::Contact(const RE::Actor& target, const RE::NiPoint3& at, bool flashed) :
-        target_(target.GetFormID()), at_(at), flashed_(flashed), outer_(std::exchange(t_contact, this))
+    void CutThrough(const RE::Actor* victim, const Point& feet, const Point& blow)
+    {
+        const auto wound = victim && victim->Is3DLoaded() ? ModelEffects::BodyCenter(*victim) : feet + Point{ 0, 0, 78 };
+        if (!GoreAllowed() || (victim && !Bleeds(*victim))) {
+            ModelEffects::Play(ModelEffects::kEvisMark, wound, 1.8f, Core::kEvisMarkSec, blow);
+            return;
+        }
+        ModelEffects::Play(ModelEffects::kEvisFinish, wound, 1.0f, Core::kEvisFinishSec, blow);
+        ModelEffects::Play(ModelEffects::kEvisPool, feet, 1.0f, Core::kEvisPoolSec, blow);
+    }
+
+    void Spurt(const RE::Actor& target, const Point& wound, const Point& blow, const Core::FloorNormal& up)
+    {
+        if (Bleeds(target)) ModelEffects::Play(ModelEffects::kEvisGore, wound, BuildOf(target).mark * target.GetScale(), Core::kEvisGoreSec, blow, up);
+    }
+
+    void Burst(const RE::Actor& target, const Point& from)
+    {
+        const auto wound = ModelEffects::BodyCenter(target);
+        auto away = wound - from;
+        away.z = 0.0f;
+        if (!(away.Length() > 1.0f)) away = { 0.0f, 1.0f, 0.0f };
+        const float size = BuildOf(target).mark * target.GetScale();
+        if (Bleeds(target)) ModelEffects::Play(ModelEffects::kEvisBloom, wound, size, Core::kEvisBloomSec, away);
+        else ModelEffects::Play(ModelEffects::kEvisMark, wound, 1.4f * size, Core::kEvisMarkSec, away);
+    }
+
+    Contact::Contact(const RE::Actor& target, const RE::NiPoint3& at) :
+        target_(target.GetFormID()), at_(at), outer_(std::exchange(t_contact, this))
     {}
 
     Contact::~Contact() { t_contact = outer_; }
+
+    Point OnSkin(const RE::Actor& target, const Point& at)
+    {
+        const auto build = BuildOf(target);
+        const auto middle = ModelEffects::BodyCenter(target);
+        const float scale = target.GetScale(), skin = build.skin * scale;
+        auto out = at - middle;
+        if (!std::isfinite(out.Length())) return middle;
+        if (const float reach = std::hypot(out.x, out.y); reach > skin) {
+            out.x *= skin / reach;
+            out.y *= skin / reach;
+        }
+        constexpr float kThigh = 26.0f, kNeck = 34.0f;  // 몸 가운데에서 잰다
+        out.z = std::clamp(out.z, -kThigh * build.mark * scale, kNeck * build.mark * scale);
+        return middle + out;
+    }
 
     void Strike(RE::Actor& target, const Blow& blow)
     {
         if (!(blow.lost > 0.0) || !std::isfinite(blow.lost) || target.IsPlayerRef()) return;
         const auto handle = target.GetHandle();
-        const auto from = blow.from ? blow.from->GetHandle() : RE::ActorHandle{};
+        const RE::Actor* from = blow.from ? blow.from : RE::PlayerCharacter::GetSingleton();
+        const auto away = from ? Away(target, *from) : Point{ 0.0f, 1.0f, 0.0f };
         std::scoped_lock lk(g_lock);
         auto& pending = g_pending[target.GetFormID()];
         if (pending.target != handle) pending = { .target = handle };
         if (blow.lost >= pending.lost) {
             pending.lost = blow.lost;
             pending.type = blow.type;
-            pending.from = from;
+            pending.away = away;
         }
         for (const auto* contact = t_contact; contact; contact = contact->outer_) {
             if (contact->target_ != target.GetFormID()) continue;
             pending.at = contact->at_;
-            pending.flashed |= contact->flashed_;
             break;
         }
         pending.physical |= blow.physical;
@@ -323,8 +367,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         for (const auto& [id, blow] : blows) {
             const auto who = blow.target.get();
             if (!player || !who || !who->Is3DLoaded() || who->IsDisabled() || who->IsDeleted()) continue;
-            const auto source = blow.from.get();
-            const auto away = Away(*who, source ? *source : *player);
+            const auto away = blow.away;
             auto& body = g_bodies[id];
             if (body.who != blow.target) body = { .who = blow.target };
             const double lifeRatio = blow.lost / std::max(1.0f, who->GetActorValueMax(RE::ActorValue::kHealth));
@@ -362,5 +405,12 @@ namespace SkyrimPoE::Runtime::HitImpact
 
     void Reset() { g_reset.store(true); }
 
-    Stats GetStatsForTest() { return g_stats; }
+    void NoteBlocked() { g_blocked.fetch_add(1, std::memory_order_relaxed); }
+
+    Stats GetStatsForTest()
+    {
+        auto stats = g_stats;
+        stats.blocked = g_blocked.load(std::memory_order_relaxed);
+        return stats;
+    }
 }

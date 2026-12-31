@@ -111,8 +111,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             Cast cast;
             RE::ActorHandle target;
             Point from{}, aim{}, end{};
+            std::optional<Point> focus;  // 겨눈 자리. 뒤로 뛰어 던져도 칼은 이리로 날아간다
             double time{};
             unsigned next{}, count{}, segments{}, completed{};
+            unsigned swung{};  // 휘두르기 시작한 수. 맞는 것은 날이 닿은 뒤라 next가 늦게 따라온다
         };
 
         struct Flight
@@ -120,6 +122,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             Cast cast;
             Point point{}, direction{};
             double speed{}, distance{};
+            Point lead{};  // 던진 손에서 나온 것처럼 그림만 옮기는 거리. 판정은 조준한 길 그대로다
+            double age{};
             Epoch serial{};
             Hand hand{};
             bool forked{}, chained{};
@@ -899,15 +903,28 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             }
         }
 
+        Point AimOf(Scene& scene, Player* player, const Sequence& action)
+        {
+            const auto locked = action.target.get();
+            const auto direction = Enemy(scene, player, locked.get()) ? locked->GetPosition() - player->GetPosition() : action.aim;
+            return G::NormalizeVec({ direction.x, direction.y, 0 });
+        }
+
+        void Swing(Scene& scene, Player* player, const Sequence& action, unsigned step)
+        {
+            const auto& cast = action.cast;
+            const bool night = cast.data.kind == Kind::Night;
+            SkillMotion::Strike(cast.period, AimOf(scene, player, action), step > 0, night ? Core::SkillMotion::Flurry : Core::SkillMotion::Stabs,
+                night ? -1 : static_cast<int>(step), !night && step + 1 == action.count);
+        }
+
         void Combo(Scene& scene, Player* player, const Sequence& action, unsigned step)
         {
             const auto& cast = action.cast;
             const bool night = cast.data.kind == Kind::Night;
             const auto stage = D::StrikeStep::At(cast.data.kind, cast.ambush.hidden, cast.hands.Pair(), cast.ancestral, step);
-            const auto locked = action.target.get();
             const auto at = player->GetPosition();
-            const auto direction = Enemy(scene, player, locked.get()) ? locked->GetPosition() - at : action.aim;
-            const auto aim = G::NormalizeVec({ direction.x, direction.y, 0 });
+            const auto aim = AimOf(scene, player, action);
             const float reach = cast.Radius(14 + (night ? (cast.ambush.hidden ? cast.data.secondaryRadius : cast.data.radius) : 2),
                 cast.ancestral);
             const double factor = night && stage.both ? cast.data.dualHitMult : 1;
@@ -930,8 +947,6 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     if (stage.both) (void)Hit(scene, player, cast, target, kind, Hand::Off, factor * modifier);
                 }
             };
-            SkillMotion::Strike(std::clamp(cast.period, 0.08, 0.4), aim, step > 0,
-                night ? Core::SkillMotion::Flurry : Core::SkillMotion::Stabs);
             SoundEffects::Play(cast.ambush.hidden ? Core::SoundCue::ShadowStrike : Core::SoundCue::DaggerSlash, at);
             if (stage.spirits) SoundEffects::Play(Core::SoundCue::EchoStrike, at);
             sweep(at, false);
@@ -982,6 +997,15 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             }
         }
 
+        // 무기를 쥔 손의 자리. 3인칭의 몸이 없으면 비어 있다.
+        std::optional<Point> GripOf(Player* player, Hand hand)
+        {
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            auto* root = camera && !camera->IsInFirstPerson() ? player->Get3D(false) : nullptr;
+            const auto* grip = root ? root->GetObjectByName(hand == Hand::Off ? "SHIELD" : "WEAPON") : nullptr;
+            return grip ? std::optional{ grip->world.translate } : std::nullopt;
+        }
+
         void Launch(Scene& scene, Player* player, const Sequence& action, unsigned shot)
         {
             if (scene.flights.size() >= kMaxFlights) return;
@@ -994,11 +1018,31 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             flight.cast = cast;
             flight.serial = ++scene.serial;
             flight.point = G::ActorAimCenter(player);
-            flight.direction = G::RotateYaw(action.aim, static_cast<float>(angle) * kRad);
+            const auto aim = action.focus ? G::NormalizeVec(*action.focus - flight.point) : action.aim;
+            flight.direction = G::RotateYaw(aim, static_cast<float>(angle) * kRad);
             flight.speed = 18.5 * kMetre * skill.projectileSpeedMult * (cast.spectral ? data.spectralSpeedMult : 1);
             flight.hand = cast.hands.Pair() && (shot % 2) ? Hand::Off : Hand::Main;
             flight.chains = skill.chainCount + (100 * Roll() < skill.additionalChainChancePct ? 1u : 0u);
+            if (data.kind == Kind::Knives)
+                if (const auto grip = GripOf(player, flight.hand)) flight.lead = *grip - flight.point;
             if (flight.speed > 0 && std::isfinite(flight.speed)) scene.flights.push_back(std::move(flight));
+        }
+
+        // 조준선이 닿는 자리. 땅을 겨누면 그 위 허리 높이로 본다. 발밑을 겨눈 칼이 던지자마자 땅에 박히지 않는다.
+        Point Focus(const Point& origin, const Point& aim)
+        {
+            Point end;
+            if (const auto actor = ProjectileRuntime::TraceTotemShot(origin, aim, 24 * kMetre, end)) return G::ActorAimCenter(actor.get());
+            return aim.z < 0.0f ? end + Point{ 0, 0, 55 } : end;
+        }
+
+        // 단검 투척의 동작 길이와, 뛴 채로 팔을 뿌려 칼이 손을 떠나는 때. 다음 공격보다 늦게 던지지는 않는다.
+        // 칼날 선회는 몸이 돌기 시작한 뒤에 첫 칼이 나간다.
+        constexpr double kWhirlLead = 0.07;
+        double ThrowSec(const Cast& cast) { return std::clamp(cast.period, 0.5, 0.8); }
+        double ThrowAt(const Cast& cast)
+        {
+            return std::min(cast.period * 0.5, Core::ContactSec(ThrowSec(cast), Core::kHopContact, Core::kHopRising));
         }
 
         void Perform(Scene& scene, Player* player, double dt)
@@ -1016,8 +1060,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 // Distribute the spiral over the dash. A late frame still launches
                 // each due knife from the part of the path it actually traversed.
                 const bool whirl = kind == Kind::Whirl;
-                const double progress = whirl ? std::min(1.0, action.time / cast.period) : 1.0;
-                const auto due = std::min(action.count, static_cast<unsigned>(std::ceil(progress * action.count)));
+                const double lead = whirl ? std::min(cast.period * 0.25, kWhirlLead) : ThrowAt(cast);
+                if (action.time < lead) return;
+                const double progress = whirl ? std::min(1.0, (action.time - lead) / (cast.period - lead)) : 1.0;
+                const auto due = std::min(action.count, std::max(1u, static_cast<unsigned>(std::ceil(progress * action.count))));
                 if (action.next == 0) {
                     // 어둠이나 은신을 쓴 던지기는 칼이 늘거나 세진다. 몸에서 어둠이 터져 나온다.
                     const bool dark = cast.spectral || cast.ambush.hidden || cast.ambush.expended > 0;
@@ -1025,7 +1071,11 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                         if (whirl) Fx::PlayOnPlayer(Fx::kShadowSlash, 66.0f, 1.0f, Core::kShadowSlashSec, action.aim);
                         SoundEffects::Play(Core::SoundCue::ShadowBurst, player->GetPosition());
                     }
-                    if (!whirl) Fx::Play(dark ? Fx::kKnifeThrowShadow : Fx::kKnifeThrow, G::ActorAimCenter(player), player->GetScale(), Core::kKnifeThrowSec, action.aim);
+                    if (!whirl) {
+                        auto sweep = G::ActorAimCenter(player);
+                        if (const auto grip = GripOf(player, Hand::Main)) sweep.z = grip->z;  // 팔이 지나간 높이에 호를 그린다
+                        Fx::Play(dark ? Fx::kKnifeThrowShadow : Fx::kKnifeThrow, sweep, player->GetScale(), Core::kKnifeThrowSec, action.aim);
+                    }
                     SoundEffects::Play(whirl ? Core::SoundCue::WhirlingDaggers : Core::SoundCue::KnifeThrow, player->GetPosition());
                 }
                 if (whirl) Hold(0x600000000ULL, Fx::kWhirlingDaggers, G::ActorAimCenter(player), player->GetScale());
@@ -1055,7 +1105,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                     Launch(scene, player, action, action.next++);
                 }
             } else {
-                while (action.next < action.count && action.time >= action.next * cast.period && Current(scene, player)) {
+                while (action.swung < action.count && action.time >= action.swung * cast.period)
+                    Swing(scene, player, action, action.swung++);
+                const double contact = Core::ContactSec(Core::MotionClock::CutSec(cast.period), Core::kCutContact);
+                while (action.next < action.count && action.time >= action.next * cast.period + contact && Current(scene, player)) {
                     Combo(scene, player, action, action.next);
                     ++action.next;
                 }
@@ -1137,12 +1190,18 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
         void AdvanceFlights(Scene& scene, Player* player, double dt)
         {
             if (scene.flights.empty()) return;
+            constexpr double kLeadSec = 0.08;  // 손에서 떠난 칼이 조준한 길에 드는 시간
             std::vector<Flight> flights;
             flights.swap(scene.flights);
             scene.flights.reserve(flights.size());
             for (auto& shot : flights) {
-                if (!Advance(scene, player, shot, dt) || scene.flights.size() >= kMaxFlights) continue;
-                Hold(shot.serial, shot.cast.spectral ? Fx::kKnifeShadow : Fx::kVortexBlade, shot.point, 0.8f,
+                if (!Advance(scene, player, shot, dt) || scene.flights.size() >= kMaxFlights) {
+                    Fx::Drop(Fx::Owner::Mark, kArt + shot.serial);  // 그대로 두면 멎은 칼이 허공에 떠 있다
+                    continue;
+                }
+                shot.age += dt;
+                const auto shown = shot.point + shot.lead * static_cast<float>(std::max(0.0, 1.0 - shot.age / kLeadSec));
+                Hold(shot.serial, shot.cast.spectral ? Fx::kKnifeShadow : Fx::kVortexBlade, shown, 0.8f,
                     std::atan2(-shot.direction.x, shot.direction.y));
                 scene.flights.push_back(std::move(shot));
             }
@@ -1365,8 +1424,9 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 if (std::hypot(direction.x, direction.y) < 0.01f) return "SkyrimPoE: 이동할 방향을 바라보세요.";
                 // Surrounded or cornered, both still work where the player stands.
                 end = Travel(player, flat, static_cast<float>(cast.data.range) * kScale);
-            } else if (knives && !ambush && std::hypot(direction.x, direction.y) > 0.01f) {
-                end = Travel(player, flat * -1.0f, 1.8f * kMetre);
+            } else if (knives) {
+                action.focus = Focus(origin, aim);
+                if (!ambush && std::hypot(direction.x, direction.y) > 0.01f) end = Travel(player, flat * -1.0f, 1.8f * kMetre);
             } else if (melee) {
                 // A failed aim check must not spend the support's cooldown.
                 const bool ready = RallyRuntime::AncestralActive(scene.generation) ||
@@ -1420,19 +1480,21 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 } else {
                     const auto way = G::NormalizeVec({ end->x - from.x, end->y - from.y, 0 });
                     Fx::Play(Fx::kDaggerDash, G::ActorAimCenter(player), player->GetScale(), Core::kDaggerDashSec, way);
-                    constexpr double kSlide = 0.18;
+                    constexpr double kSlide = 0.18, kHop = 0.30;
                     if (melee) {
                         // The combo measures its reach from where the player already stands.
                         player->SetPosition(*end, true);
                         SkillMotion::Trail(from, 0.12);
                         BodyLook::Wear(player, BodyLook::Look::ShadeDash, 0.08f);
-                    } else SkillMotion::Glide(*end, kSlide, shroud ? 0.0f : 24.0f, true);
+                    } else if (shroud) SkillMotion::Glide(*end, kSlide, 0.0f, Core::Pace::Burst);
+                    else SkillMotion::Glide(*end, kHop, 24.0f, Core::Pace::Surge);
                 }
             }
-            if (whirl) SkillMotion::Turn(Core::SkillMotion::Twirl, cast.period + Core::MotionClock::kFadeSec,
-                std::max(1, static_cast<int>(std::lround(cast.period / 0.42))), 34.0f);
+            // The spin closes as the dash ends, and only the settling is left to blend.
+            if (whirl) SkillMotion::Turn(Core::SkillMotion::Twirl, cast.period / Core::MotionClock::kShown, 0, 16.0f);
             else if (shroud) SkillMotion::Play(Core::SkillMotion::Throw, 0.7);
-            else if (knives) SkillMotion::Play(Core::SkillMotion::Hop, std::clamp(cast.period, 0.5, 0.8), 0.04);
+            else if (knives) SkillMotion::Play(Core::SkillMotion::Hop, ThrowSec(cast), Core::kHopRising);
+            if (!melee) SkillMotion::Face(aim);
             // Shroud is a cancel. It never locks out the attack that should break stealth.
             scene.busy = shroud ? 0.0 : cast.period * (kind == Kind::Assault ? action.count : 1);
             action.cast = std::move(cast);

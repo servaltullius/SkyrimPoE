@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Linger.h"
 #include "core/Types.h"
 
 // 결정 581: 스킬에 맞은 순간의 이펙트, 타격음, 몸의 밀림.
@@ -21,11 +22,11 @@ namespace SkyrimPoE::Runtime::HitImpact
     };
 
     // 이 값이 살아 있는 동안 target에게 준 타격은 at에 닿은 것으로 본다. 투사체와 줄기처럼 닿은 자리를 아는 공격이 피해를 주기
-    // 직전에 만든다. flashed는 그 공격이 제 원소 섬광을 이미 그 자리에 띄웠다는 뜻이다.
+    // 직전에 만든다.
     class Contact
     {
     public:
-        Contact(const RE::Actor& target, const RE::NiPoint3& at, bool flashed = false);
+        Contact(const RE::Actor& target, const RE::NiPoint3& at);
         ~Contact();
         Contact(const Contact&) = delete;
         Contact& operator=(const Contact&) = delete;
@@ -34,14 +35,19 @@ namespace SkyrimPoE::Runtime::HitImpact
         friend void Strike(RE::Actor& target, const Blow& blow);
         RE::FormID target_;
         RE::NiPoint3 at_;
-        bool flashed_;
         const Contact* outer_;
     };
+
+    // 엔진이 잡은 무기 타격의 자리를 몸의 살갗으로 당긴다. 무기의 자리라 몸 밖 허공일 수 있고, 섬광과 피가 거기서 터진다.
+    [[nodiscard]] RE::NiPoint3 OnSkin(const RE::Actor& target, const RE::NiPoint3& at);
 
     // 스킬의 타격 한 번. 어느 스레드에서 불러도 된다. 보이고 들리는 것은 Update가 한다.
     void Strike(RE::Actor& target, const Blow& blow);
     // 엔진이 플레이어의 공격으로 직접 때렸다. 피와 소리가 이미 나왔으므로 같은 순간의 스킬 타격은 내지 않는다.
     void OnEngineHit(RE::Actor& target);
+
+    // 적이 막아서 피해가 없었던 무기 스킬의 타격. 어느 스레드에서 불러도 된다.
+    void NoteBlocked();
 
     // 주 갱신에서만 부른다.
     void Update(double dt);
@@ -55,9 +61,19 @@ namespace SkyrimPoE::Runtime::HitImpact
         std::uint32_t byEngine{};  // 엔진이 이미 내서 넘긴 타격
         std::uint32_t landed{};    // 스킬이 엔진의 근접 타격으로 준 것
         std::uint32_t held{};      // 얼거나 쓰러져 있어 밀지 않은 타격
+        std::uint32_t blocked{};   // 적이 막아 피해가 없었던 타격
     };
     [[nodiscard]] Stats GetStatsForTest();
 
     // 게임의 유혈 끄기 설정이 꺼져 있다
     [[nodiscard]] bool GoreAllowed();
+
+    // 단칼에 베여 죽은 몸. 몸통에서 피가 튀고 발밑에 고인다. 유혈을 끈 게임과 피가 없는 몸에는 큰 칼자국만 남는다.
+    void CutThrough(const RE::Actor* victim, const RE::NiPoint3& feet, const RE::NiPoint3& blow);
+
+    // 날이 지나간 살갗에서 피가 뿜어 나온다. up은 날이 지나간 길의 기울기다.
+    void Spurt(const RE::Actor& target, const RE::NiPoint3& wound, const RE::NiPoint3& blow, const Core::FloorNormal& up);
+
+    // 벤 상처가 뒤늦게 한꺼번에 터진다. from은 벤 사람의 자리다.
+    void Burst(const RE::Actor& target, const RE::NiPoint3& from);
 }

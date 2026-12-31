@@ -74,7 +74,7 @@ namespace SkyrimPoE::Core
         bool autoScale = true;
         double scaleMultiplier = 1.0;
         double critEnergyNormalMult = 1.0;  // 치명타 시 시전이 일반 적에게서 얻는 에너지의 배율
-        bool cameraHold = true;             // 내장 적출의 연타 동안 카메라를 넓게 세워 둔다
+        CameraStyle flurryCamera = CameraStyle::Film;  // 내장 적출의 연타 동안 카메라를 두는 방식
         bool hitImpact = true;              // 스킬에 맞은 적의 피와 타격음
         bool hitJolt = true;                // 스킬에 맞은 적의 몸이 밀린다
 

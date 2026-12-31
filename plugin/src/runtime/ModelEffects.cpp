@@ -3,6 +3,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,15 @@ namespace SkyrimPoE::Runtime::ModelEffects
             return true;
         }
 
+        // 이펙트가 보이지 않는 까닭을 로그로 남긴다. 매 장 부르는 자리라 모델마다 한 번만 적는다.
+        void Complain(const char* model, std::string_view why)
+        {
+            static std::mutex mutex;
+            static auto& told = *new std::set<std::string>;
+            std::scoped_lock lock(mutex);
+            if (told.insert(model).second) SKSE::log::warn("이펙트 {}: {}", model, why);
+        }
+
         // 엔진 목록에서 빠져 우리 참조만 남았으면 끝난 이펙트다.
         bool Ended(const RE::NiPointer<RE::BSTempEffectParticle>& effect) { return !effect || effect->GetRefCount() <= 1; }
 
@@ -83,7 +93,10 @@ namespace SkyrimPoE::Runtime::ModelEffects
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* cell = player && player->Is3DLoaded() ? player->GetParentCell() : nullptr;
             if (!cell || !std::isfinite(scale) || scale <= 0.0f || !std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return nullptr;
-            if (!KeepMaster(model)) return nullptr;
+            if (!KeepMaster(model)) {
+                Complain(model, "모델을 읽지 못함");
+                return nullptr;
+            }
             // NiPoint3를 받는 쪽은 회전이 아니라 법선이라 영벡터를 주면 모델이 점으로 찌그러진다. 행렬을 받는 쪽을 쓴다.
             return RE::BSTempEffectParticle::Spawn(cell, seconds, model, turned, at, scale, kCloneModel, nullptr);
         }
@@ -157,6 +170,8 @@ namespace SkyrimPoE::Runtime::ModelEffects
         const RE::NiPoint3 forward{ -std::sin(yaw), std::cos(yaw), 0.0f };
         auto it = effects.find(key);
         if (it != effects.end() && (Ended(it->second.effect) || it->second.model != model)) {
+            if (const auto& gone = it->second.effect; gone && it->second.model == model && gone->age < gone->lifetime)
+                Complain(model, "붙들고 있는데 엔진이 먼저 거둠");
             effects.erase(it);
             it = effects.end();
         }

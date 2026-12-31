@@ -80,6 +80,54 @@ void FillGemSlot(std::uint8_t slot, const GemBuild& build)
 }
 
 // 새 게임 직후 몇 분은 다른 모드의 설치 알림이 오른쪽 위에 밀려 나온다. 남에게 보일 녹화이므로 가린다. 장면 제목은 기록에 남는다.
+// 새 게임에서 MCM Recorder가 다른 모드의 설정을 재생하는 동안인지 Papyrus에 1초마다 묻는다.
+class McmReplay
+{
+public:
+    // 재생이 시작됐다가 끝났고 마지막 안내 창도 닫혔으면 참이다.
+    [[nodiscard]] bool Finished()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next_) {
+            next_ = now + std::chrono::seconds(1);
+            Ask();
+        }
+        auto* ui = RE::UI::GetSingleton();
+        return answer_->load() == Answer::Ended && ui && !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
+    }
+
+private:
+    enum class Answer { Unknown, Playing, Ended };
+
+    class Reply final : public RE::BSScript::IStackCallbackFunctor
+    {
+    public:
+        explicit Reply(std::shared_ptr<std::atomic<Answer>> answer) : answer_(std::move(answer)) {}
+        void operator()(RE::BSScript::Variable result) override
+        {
+            if (!result.IsBool()) return;
+            if (result.GetBool()) answer_->store(Answer::Playing);
+            else if (auto playing = Answer::Playing; answer_->compare_exchange_strong(playing, Answer::Ended))
+                LogInfo("showcase: 다른 모드의 설정 재생이 끝남.");
+        }
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        std::shared_ptr<std::atomic<Answer>> answer_;
+    };
+
+    void Ask()
+    {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm) return;
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> reply{ new Reply(answer_) };
+        vm->DispatchStaticCall("McmRecorder_Player", "IsPlayingRecording", RE::MakeFunctionArguments(), reply);
+    }
+
+    std::shared_ptr<std::atomic<Answer>> answer_{ std::make_shared<std::atomic<Answer>>(Answer::Unknown) };
+    std::chrono::steady_clock::time_point next_{};
+};
+
 void HideShowcaseMessages()
 {
     auto* ui = RE::UI::GetSingleton();
@@ -617,10 +665,10 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
     wait(1.5f);
 
-    // 새 게임이면 설정을 재생하는 모드가 3분 남짓 안내 창과 알림을 띄운다. 창이 뜨면 시전이 끊기고 스킬 화면이 닫히므로(결정 311) 다 끝난 뒤에 시작한다.
-    list.push_back({ .kind = K::Wait, .value = 200.0f, .until = [] {
+    // 새 게임이면 설정을 재생하는 모드가 1분 남짓 안내 창과 알림을 띄운다. 창이 뜨면 시전이 끊기고 스킬 화면이 닫히므로(결정 311) 다 끝난 뒤에 시작한다.
+    list.push_back({ .kind = K::Wait, .value = 200.0f, .until = [replay = McmReplay{}]() mutable {
         auto* data = RE::TESDataHandler::GetSingleton();
-        return !data || !data->LookupModByName("McmRecorder.esp");
+        return !data || !data->LookupModByName("McmRecorder.esp") || replay.Finished();
     } });
     // 기다리는 동안 집어넣은 무기를 다시 꺼낸다.
     script.Arm(kIronSwordId, 0);
@@ -629,7 +677,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     readyHands();
     // scenes=popular와 conditions는 준비만 남기고 새 스킬 장면으로 바로 간다. impacts는 맞은 반응이 다른 장면 몇 개만 돈다.
     const bool onlyImpacts = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Impacts;
-    const bool onlyPopular = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Popular || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Conditions;
+    const bool onlyPopular = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Popular || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Conditions ||
+        g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Eviscerate;
     const auto readySize = static_cast<std::ptrdiff_t>(list.size());
     const auto readyScenes = g_showcase.scenes;
     if (hasDevGemBatch) {

@@ -41,7 +41,7 @@ POE_TEST("A hit pushes the body away once and it settles without swinging back (
     POE_CHECK_NEAR(peak, 1.0, 0.01);
     POE_CHECK_NEAR(peakAt, HitJolt::kPeakSec, 0.003);
     POE_CHECK_NEAR(jolt.X() / jolt.Y(), 0.75, 0.01);
-    POE_CHECK(still > 0.2f && still < 0.35f);
+    POE_CHECK(still > 0.3f && still < 0.45f);
 }
 
 POE_TEST("The jolt does not depend on the frame rate")
@@ -72,7 +72,7 @@ POE_TEST("The head and the arms stay behind the chest and then swing past it (de
     POE_CHECK_NEAR(chest, 1.0, 0.01);
     POE_CHECK(behind < -0.3f && past > 0.3f);
     POE_CHECK(behindAt < HitJolt::kPeakSec && pastAt > HitBend::kFollowSec);
-    POE_CHECK(still < 0.7f && !bend.Moving());
+    POE_CHECK(still < 0.95f && !bend.Moving());
 
     HitBend whirl;  // 회오리처럼 연달아 맞아도 머리와 팔이 멀리 가지 않는다
     for (int frame = 0; frame < 120; ++frame) {

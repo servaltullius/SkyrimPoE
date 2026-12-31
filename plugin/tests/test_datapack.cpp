@@ -180,6 +180,12 @@ POE_TEST("Config: loads real distribution SkyrimPoE.ini with zero warnings")
     POE_CHECK_NEAR(res.config.defenseDref, 10.7, 1e-6);
     POE_CHECK_NEAR(res.config.baseHitRate, 1.6, 1e-6);
     POE_CHECK_NEAR(res.config.mainUpdateBudgetMs, 2.0, 1e-6);
+    // The shipped file overrides the built-in values, so a new default has to reach both.
+    const Config builtIn;
+    POE_CHECK_NEAR(res.config.skillFlinchMinLifeRatio, builtIn.skillFlinchMinLifeRatio, 1e-12);
+    POE_CHECK_NEAR(res.config.skillFlinchCooldownSec, builtIn.skillFlinchCooldownSec, 1e-12);
+    POE_CHECK_NEAR(res.config.skillFlinchMagnitude, builtIn.skillFlinchMagnitude, 1e-12);
+    POE_CHECK_NEAR(res.config.heavyStunStaggerMagnitude, builtIn.heavyStunStaggerMagnitude, 1e-12);
 }
 
 POE_TEST("DataPack: Stage 2 support and CoC compatibility")

@@ -257,6 +257,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/BodyLook.cpp
         src/runtime/CameraShake.cpp
         src/runtime/CameraHold.cpp
+        src/runtime/SlowMoment.cpp
         src/runtime/HeadTracking.cpp
         src/runtime/SoundEffects.cpp
         src/runtime/SkillCues.cpp

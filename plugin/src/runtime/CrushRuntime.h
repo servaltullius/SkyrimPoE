@@ -29,4 +29,6 @@ namespace SkyrimPoE::Runtime::CrushRuntime
     void OnBlock(RE::Actor* attacker, const RE::HitData& hit, std::uint64_t generation);
     void OnWarcry(double radiusSkyrim);
     void OnSlam(RE::Actor* target, double radiusSkyrim);
+    [[nodiscard]] unsigned WaveStepsForTest();     // 마지막 산산조각이나 지면 분쇄의 물결이 나아간 칸
+    [[nodiscard]] unsigned ShieldPulsesForTest();  // 지금까지 공명하는 방패가 울린 횟수
 }

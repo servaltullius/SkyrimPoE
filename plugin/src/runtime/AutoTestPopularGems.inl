@@ -290,9 +290,18 @@ const auto demoPower = [&](PopularShowcase::Step step) {
                 ShowcaseFailed("급습 전 동결의 징표 준비 안 됨");
         }
     });
+    // 앞의 적에게 뛰어드는 질주는 뒤에서 보면 제 몸이 베는 순간을 가린다.
+    const bool aside = step.gem == "gem.RendingDash";
+    if (aside) custom([](RE::PlayerCharacter*) { g_showcase.cameraTurn = RE::NiPoint2{ -0.9f, 0.0f }; });
     shout(step.slot);
     const bool block = step.gem == "gem.ResonatingShield";
-    if (block) list.push_back({ .kind = K::Hold, .value = step.seconds, .right = false });
+    const auto rung = std::make_shared<unsigned>();
+    const auto shown = std::make_shared<std::uint64_t>();
+    custom([=](RE::PlayerCharacter*) {
+        *rung = CrushRuntime::ShieldPulsesForTest();
+        *shown = CycloneClip::Followed();
+        g_showcase.bracing = block;
+    });
     expect(name, 2.0f, [used, step] {
         return used->gem && ProxySpellRuntime::PowerUseCountForTest(step.slot) > used->count;
     });
@@ -305,7 +314,7 @@ const auto demoPower = [&](PopularShowcase::Step step) {
             const auto expected = step.action == DemoAction::Press ? 0 : used->gem;
             return DaggerSkillRuntime::GetView().channel == expected;
         });
-    if (step.gem == "gem.ShadowAssault" || step.gem == "gem.ArmourBreaker" || step.gem == "gem.GladiatorsProwess")
+    if (std::ranges::contains(step.supports, "sup.AncestralCall2"sv))
         expect("선대의 부름 II 발동", 1.5f, [used] { return SpiritRuntime::GetView(used->gem).strikeWait > 0; });
     if (step.gem == "gem.Pounce")
         expect("급습 착지 뒤 연결한 징표 발동", 2.5f, [used] {
@@ -325,9 +334,29 @@ const auto demoPower = [&](PopularShowcase::Step step) {
             const auto summon = RetinueRuntime::ViewForTest();
             return summon.spikes == 1 && summon.mages == 1 && summon.separated && !summon.corpses;
         });
-    if (!block) wait(step.seconds);
-    if (block || step.gem == "gem.BladeOfNight" || step.gem == "gem.ShadowAssault" ||
-        step.gem == "gem.ArmourBreaker" || step.gem == "gem.BloodiedBlade") struck(name);
+    wait(step.seconds);
+    if (aside) custom([](RE::PlayerCharacter*) { StopShowcaseCameraTurn(); });
+    custom([=](RE::PlayerCharacter* p) {
+        const auto clips = CycloneClip::Followed() - *shown;
+        LogInfo(std::format("showcase {}: 동작 클립을 넘긴 횟수 {}.", name, clips));
+        if (step.gem == "gem.Sunder" || step.gem == "gem.Earthshatter") {
+            const auto steps = CrushRuntime::WaveStepsForTest();
+            LogInfo(std::format("showcase {}: 물결이 나아간 칸 {}.", name, steps));
+            if (steps < 5) ShowcaseFailed(std::format("{}: 물결이 {}칸에서 멈춤", name, steps));
+        }
+        if (!block) return;
+        g_showcase.bracing = false;
+        p->AsActorState()->actorState2.wantBlocking = 0;
+        (void)p->NotifyAnimationGraph("blockStop");
+        const auto rings = CrushRuntime::ShieldPulsesForTest() - *rung;
+        LogInfo(std::format("showcase {}: 방패가 울린 횟수 {}.", name, rings));
+        if (rings < 2 || !clips) ShowcaseFailed(std::format("{}: 방패가 {}번 울리고 두드리는 동작이 {}번 나옴", name, rings, clips));
+    });
+    // 천상의 단도가 모두 땅에 박혔는데도 쓴 횟수만 보고 통과한 적이 있다(2026-12-31).
+    static constexpr std::array kStrikes{ "gem.BladeOfNight"sv, "gem.ShadowAssault"sv, "gem.EtherealKnives"sv, "gem.WhirlingBlades"sv,
+        "gem.BloodiedBlade"sv, "gem.GladiatorsProwess"sv, "gem.RendingDash"sv, "gem.Earthrend"sv, "gem.BladeConduit"sv,
+        "gem.ArmourBreaker"sv, "gem.Earthshatter"sv, "gem.Sunder"sv, "gem.LeapSlam"sv, "gem.ForgeHammer"sv };
+    if (block || std::ranges::contains(kStrikes, step.gem)) struck(name);
     custom([](RE::PlayerCharacter*) {
         g_showcase.facing.reset();
         CombatHooks::SetTestCritOverride(0);
@@ -335,7 +364,7 @@ const auto demoPower = [&](PopularShowcase::Step step) {
 };
 
 // 검에 끼운 젬. 교전은 보통 공격, 내장 적출은 강공격으로 나간다.
-const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& build, bool faint) {
+const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& build, bool faint, bool finale) {
     const std::string name(step.title);
     const bool heavy = step.action == DemoAction::Heavy;
     const bool fires = !heavy || step.given == DemoGiven::Frenzy;
@@ -356,7 +385,19 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
         custom([](RE::PlayerCharacter*) { RE::PlayerCamera::GetSingleton()->ForceFirstPerson(); });
         wait(0.6f);
     }
-    custom([](RE::PlayerCharacter*) { g_showcase.camera = {}; });
+    if (step.guarded) {
+        custom([](RE::PlayerCharacter*) { g_showcase.guarded = true; });
+        expect("적이 모두 막음", 3.0f, [] {
+            return std::ranges::all_of(g_melee.targets, [](const auto& handle) {
+                const auto foe = handle.get();
+                return foe && foe->IsBlocking();
+            });
+        });
+    }
+    custom([](RE::PlayerCharacter*) {
+        g_showcase.camera = {};
+        (void)SwordSkillRuntime::TakeFirstBlowForTest();
+    });
     list.push_back({ .kind = heavy ? K::Hold : K::Tap, .value = heavy ? 0.6f : 0.0f, .right = true });
     wait(step.seconds);
     if (heavy) custom([=](RE::PlayerCharacter*) {
@@ -368,8 +409,25 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
             if (seen.ticks) ShowcaseFailed(name + ": 연타가 없는데 카메라를 세움");
             return;
         }
+        // 처음 휘두르기에서 나가지 않으면 이어진 휘두르기에서야 연타가 시작돼, 한 박자 헛친 것처럼 보인다.
+        const auto* first = SwordSkillRuntime::TakeFirstBlowForTest();
+        if (!first || first != std::string_view(SwordSkillRuntime::kChainOpened))
+            ShowcaseFailed(std::format("{}: 처음 맞은 강공격에서 연타가 시작되지 않음({})", name, first ? first : "강공격으로 맞은 적이 없음"));
         if (seen.ticks < 20 || seen.leap < 60.0f) ShowcaseFailed(name + ": 카메라를 세우지 않았거나 뛰지 않음");
-        if (seen.step > 20.0f || seen.turnedDeg > 1.0f) ShowcaseFailed(name + ": 연타 동안 카메라가 움직임");
+        const auto last = SwordSkillRuntime::LastChainForTest();
+        LogInfo(std::format("showcase {}: 벤 횟수 {}, 남은 횟수 {}, 쓰러뜨린 적 {}, 되짚어 간 횟수 {}, 막힌 횟수 {}, 끝난 까닭: {}.",
+            name, last.strikes, last.left, last.kills, last.retraced, last.stopped, last.why));
+        LogInfo(std::format("showcase {}: 거둔 검을 뿌린 때: {}.", name, last.thrown ? last.thrown : "뿌리지 않음"));
+        if (finale && !last.thrown) ShowcaseFailed(name + ": 마지막에 검을 뿌리지 않아 상처가 터지지 않음");
+        if (step.guarded && !last.stopped) ShowcaseFailed(name + ": 막힌 베기가 없어 확인하지 못함");
+        if (last.left && last.why != "벨 적이 없음"sv) ShowcaseFailed(std::format("{}: 연타가 {}번 남기고 끊김({})", name, last.left, last.why));
+        // 천천히 돌고 다가가는 것은 한 갱신에 아주 조금이다. 거리는 초마다 600까지 변하므로 20fps에서 30쯤이다. 끊어 바꾸는 방식만 크게 옮겨 간다.
+        if (g_showcase.style != Core::CameraStyle::Cuts && (seen.step > 45.0f || seen.turnedDeg > 1.5f)) ShowcaseFailed(name + ": 연타 동안 카메라가 튐");
+        LogInfo(std::format("showcase {}: 카메라 방식 {}, 다가선 갱신 {}, 가장 느린 시간 {:.2f}배.", name, Core::NameOf(g_showcase.style), seen.closing, seen.slowest));
+        if (finale && (!seen.closing || seen.slowest > 0.5f)) ShowcaseFailed(name + ": 마지막 적을 벴는데 다가서거나 느려지지 않음");
+        if (!finale && !faint && seen.closing) ShowcaseFailed(name + ": 적이 남았는데 카메라가 다가섬");
+        if (RE::BSTimer::QGlobalTimeMultiplier() != 1.0f) ShowcaseFailed(name + ": 시간이 원래 빠르기로 돌아오지 않음");
+        if (!RE::UI::GetSingleton()->IsShowingMenus()) ShowcaseFailed(name + ": 화면 표시가 돌아오지 않음");
         auto* camera = RE::PlayerCamera::GetSingleton();
         if (CameraHold::Active() || camera->IsInFirstPerson() != step.firstPerson) ShowcaseFailed(name + ": 카메라가 돌아오지 않음");
         if (step.firstPerson) camera->ForceThirdPerson();
@@ -385,16 +443,31 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
         });
         LogInfo(std::format("showcase {}: 쓰러진 적 {}/{}.", name, fallen, g_melee.targets.size()));
         if (faint && !fallen) ShowcaseFailed(name + ": 아무도 쓰러지지 않아 더 이어지지 않음");
+        if (finale && fallen < std::ssize(g_melee.targets)) ShowcaseFailed(name + ": 살아남은 적이 있음");
+        // 쓰러뜨릴 때마다 연타가 한 번 는다. 죽음을 늦게 알아채면 이 규칙이 통째로 사라진다.
+        if ((faint || finale) && SwordSkillRuntime::LastChainForTest().kills < static_cast<unsigned>(fallen))
+            ShowcaseFailed(name + ": 쓰러뜨린 적이 연타 횟수에 더해지지 않음");
+        g_showcase.guarded = false;
     });
-    struck(name);
+    if (!step.guarded) struck(name);
 };
 
+// 물결이 끝까지 나아가는 것을 볼 때는 가장 멀리 트인 쪽을 본다. 다른 장면은 처음에 고른 쪽을 본다.
+const auto demoYaw = [&](bool open) {
+    custom([open](RE::PlayerCharacter* p) {
+        static std::optional<float> usual;
+        if (!usual) usual = g_showcase.yaw;
+        g_showcase.yaw = open ? LongestShowcaseRunYaw(p) : *usual;
+    });
+};
 const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
     std::uint16_t demoMask{};
     bool faint = false;  // 지금 세워 둔 적이 한두 번에 쓰러지는 무리인가
+    bool finale = false;  // 연타 하나로 모두 쓰러뜨릴 수 있는 무리인가
     for (const auto& step : steps) {
         if (step.Start()) {
             demoMask = 0;
+            demoYaw(false);
             demoGroup(step.action);
             continue;
         }
@@ -403,17 +476,22 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
                 if (p->GetPosition().GetDistance(g_showcase.home) > 60.0f) p->SetPosition(g_showcase.home, true);
             });
             // 두 번쯤 맞으면 죽는 적을 흩어 세운다. 옆에서 보아야 적에게서 적으로 옮겨 가는 것이 보인다.
-            static constexpr float kPackLife = 14.0f;
+            static constexpr float kPackLife = 14.0f, kFrailLife = 3.0f;  // 뒤의 것은 한 번에 쓰러진다
             // 앞쪽 200 너머에는 말뚝 울타리가 있어 양옆과 뒤에 세운다.
             static constexpr std::array kPack{ std::pair{ 110.0f, 0.0f }, std::pair{ 160.0f, -200.0f }, std::pair{ 160.0f, 210.0f },
                 std::pair{ 10.0f, -330.0f }, std::pair{ 10.0f, 340.0f }, std::pair{ -200.0f, -190.0f }, std::pair{ -200.0f, 200.0f } };
-            faint = step.action == DemoAction::Faint;
+            // 앞으로 나아가는 물결의 길이와 폭이 보이게 한 줄로 조금씩 벌려 세운다.
+            static constexpr std::array kRow{ std::pair{ 110.0f, 0.0f }, std::pair{ 260.0f, 70.0f }, std::pair{ 400.0f, -90.0f }, std::pair{ 560.0f, 40.0f } };
+            demoYaw(step.action == DemoAction::Row);
+            faint = step.action == DemoAction::Faint || step.action == DemoAction::Frail;
+            finale = step.action == DemoAction::Frail;
             if (step.action == DemoAction::Close) crowd(kRing, kCrowdLife, 0.0f);
-            else if (step.action == DemoAction::Faint) {
+            else if (step.action == DemoAction::Row) crowd(kRow, kCrowdLife, 1.0f);
+            else if (faint) {
                 crowd(kPack, 0.0f, 1.0f);
-                custom([](RE::PlayerCharacter*) {
+                custom([life = finale ? kFrailLife : kPackLife](RE::PlayerCharacter*) {
                     for (const auto& handle : g_melee.targets)
-                        if (const auto actor = handle.get()) SetMeleeTargetLife(actor.get(), kPackLife, kPackLife);
+                        if (const auto actor = handle.get()) SetMeleeTargetLife(actor.get(), life, life);
                 });
             } else crowd(kCrowd, kCrowdLife, kShowcaseRight);
             continue;
@@ -421,6 +499,10 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
         GemBuild build{ .gem = step.gem, .held = step.held };
         for (const auto support : step.supports) if (!support.empty()) build.supports.push_back(support);
         const std::string title(step.title);
+        if (step.ahead > 0.0f)
+            custom([ahead = step.ahead](RE::PlayerCharacter* p) {
+                p->SetPosition(SpellsPointAtYaw(g_showcase.home, g_showcase.yaw, ahead, 0.0f, 0.0f), true);
+            });
         switch (step.action) {
         case DemoAction::Reserve:
             if (step.gem == "gem.Convalescence")
@@ -451,7 +533,7 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
             break;
         case DemoAction::Strike:
         case DemoAction::Heavy:
-            demoBlade(step, build, faint);
+            demoBlade(step, build, faint, finale);
             demoSpent(step.given);
             break;
         case DemoAction::Power:
@@ -467,7 +549,16 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
         });
     }
 };
-if (onlyImpacts) runDemos(PopularShowcase::kWeaponSteps);
+if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Eviscerate)
+    for (int i = 0; i < 6; ++i) {  // 어쩌다 한 번 나가지 않는 것을 잡으려고 되풀이한다. 카메라의 두 방식도 번갈아 본다
+        custom([i](RE::PlayerCharacter*) {
+            g_showcase.style = i % 2 ? Core::CameraStyle::Cuts : Core::CameraStyle::Film;
+            CameraHold::SetStyleForTest(g_showcase.style);
+        });
+        runDemos(PopularShowcase::kEviscerateSteps);
+        custom([](RE::PlayerCharacter*) { CameraHold::SetStyleForTest(std::nullopt); });
+    }
+else if (onlyImpacts) runDemos(PopularShowcase::kWeaponSteps);
 else {
     if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Conditions) runDemos(PopularShowcase::kSteps);
     if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Popular) runDemos(PopularShowcase::kConditionSteps);

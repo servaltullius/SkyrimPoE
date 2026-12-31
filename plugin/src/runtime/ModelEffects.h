@@ -97,7 +97,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kFragmentShatter = "SkyrimPoE\\vfx\\fragment_shatter.nif";  // 동결을 깨는 얼음 파편. 반경에 맞춘다
 
     // 많이 쓰는 새 스킬의 전용 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
-    inline constexpr const char* kEviscerate = "SkyrimPoE\\vfx\\eviscerate.nif";  // 내장 적출의 칼자국. 가슴, +Y가 적. up으로 벨 때마다 기울기를 바꾼다
+    inline constexpr const char* kEviscerate = "SkyrimPoE\\vfx\\eviscerate.nif";  // 내장 적출에서 날이 지나간 길. 가슴, +Y가 적. up으로 자세마다 기울기를 맞춘다
     inline constexpr const char* kEngageRiposte = "SkyrimPoE\\vfx\\engage_riposte.nif";  // 교전의 반격 폭발. 가슴. 반경에 맞춘다
     inline constexpr const char* kSandDisc = "SkyrimPoE\\vfx\\sand_disc.nif";  // 모래돌풍. 반복. 발밑. 반경에 맞춘다
     inline constexpr const char* kSandBurst = "SkyrimPoE\\vfx\\sand_burst.nif";  // 모래돌풍의 시작. 발밑. 반경에 맞춘다
@@ -177,10 +177,22 @@ namespace SkyrimPoE::Runtime::ModelEffects
 
     // 조건이 맞을 때만 나는 연출(결정 581). 한 번짜리의 길이는 core/BuffShow.h
     inline constexpr const char* kEvisOpen = "SkyrimPoE\\vfx\\evis_open.nif";  // 내장 적출의 첫 타격. 가슴, +Y가 적
+    inline constexpr const char* kEvisMark = "SkyrimPoE\\vfx\\evis_mark.nif";  // 내장 적출에 베인 자리. 적의 살갗, +Y가 벤 쪽. up은 날이 지나간 길과 같다
+    inline constexpr const char* kEvisGlint = "SkyrimPoE\\vfx\\evis_glint.nif";  // 칼날의 번쩍임. 날 위
     inline constexpr const char* kEvisFinish = "SkyrimPoE\\vfx\\evis_finish.nif";  // 내장 적출의 연타로 죽은 적. 가슴
+    inline constexpr const char* kEvisPool = "SkyrimPoE\\vfx\\evis_pool.nif";  // 그 적의 발밑에 고이는 피. 바닥, +Y가 벤 쪽
+    inline constexpr const char* kEvisGore = "SkyrimPoE\\vfx\\evis_gore.nif";  // 벨 때마다 뿜는 피. 적의 살갗, +Y가 벤 쪽. up은 날이 지나간 길과 같다
+    inline constexpr const char* kEvisBloom = "SkyrimPoE\\vfx\\evis_bloom.nif";  // 검을 뿌리는 순간 벤 적의 상처가 한꺼번에 터지는 피. 가슴, +Y가 바깥
     inline constexpr const char* kEvisDash = "SkyrimPoE\\vfx\\evis_dash.nif";  // 연타 사이에 적에게서 적으로 옮겨 간 자취. +Y로 200
-    inline constexpr const char* kEvisDust = "SkyrimPoE\\vfx\\evis_dust.nif";  // 연타의 시작과 끝에 이는 먼지와 칼날의 번쩍임. 발밑, +Y가 앞
+    inline constexpr const char* kEvisDust = "SkyrimPoE\\vfx\\evis_dust.nif";  // 연타의 시작과 끝에 이는 먼지. 발밑, +Y가 앞
     inline constexpr const char* kEvisStep = "SkyrimPoE\\vfx\\evis_step.nif";  // 연타로 자리를 옮길 때 떠난 자리에 남는 몸의 빛. 발밑, +Y가 간 쪽
+    inline constexpr const char* kEvisBurst = "SkyrimPoE\\vfx\\evis_burst.nif";  // 연타를 다 마치고 검을 뿌릴 때 터지는 빛. 발밑, +Y가 앞
+    // 연타로 자리를 옮길 때 떠난 자리에 남는 몸의 잔상. 한 손, 쌍수, 양손마다 베는 자세 넷. 발밑, +Y가 벤 쪽
+    inline constexpr const char* kEvisGhost[3][4] = {
+        { "SkyrimPoE\\vfx\\evis_ghost_one_0.nif", "SkyrimPoE\\vfx\\evis_ghost_one_1.nif", "SkyrimPoE\\vfx\\evis_ghost_one_2.nif", "SkyrimPoE\\vfx\\evis_ghost_one_3.nif" },
+        { "SkyrimPoE\\vfx\\evis_ghost_dual_0.nif", "SkyrimPoE\\vfx\\evis_ghost_dual_1.nif", "SkyrimPoE\\vfx\\evis_ghost_dual_2.nif", "SkyrimPoE\\vfx\\evis_ghost_dual_3.nif" },
+        { "SkyrimPoE\\vfx\\evis_ghost_two_0.nif", "SkyrimPoE\\vfx\\evis_ghost_two_1.nif", "SkyrimPoE\\vfx\\evis_ghost_two_2.nif", "SkyrimPoE\\vfx\\evis_ghost_two_3.nif" }
+    };
     inline constexpr const char* kEvisZone = "SkyrimPoE\\vfx\\evis_zone.nif";  // 연타가 닿는 범위. 반복. 바닥. 반경에 맞춘다
     inline constexpr const char* kSpend[] = {  // 충전과 주입을 써 버린 순간. 플레이어의 가슴. SkillCues::Spent 순서
         "SkyrimPoE\\vfx\\spend_frenzy.nif", "SkyrimPoE\\vfx\\spend_endurance.nif", "SkyrimPoE\\vfx\\spend_power.nif",

@@ -19,6 +19,7 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/EquipmentSync.h"
 #include "runtime/FieldScene.h"
+#include "runtime/HitImpact.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/ModelEffects.h"
@@ -104,6 +105,23 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             ID ancestralPrimary{};
             Core::NativeHitOrder order{};
         };
+        // 누른 뒤 칼이 닿기를 기다리는 공격
+        struct Windup
+        {
+            Plan plan;
+            Point at{}, direction{};
+            std::vector<Point> path;  // 대지 분리가 갈라 나갈 길, 찢는 질주의 두 끝
+            bool spent{};             // 격분을 썼다
+            bool readied{};           // 자세를 잡고 썼다
+            double wait{};
+            double lunge{}, dash{};   // 찢는 질주가 튀어 나갈 때까지와 나아가는 시간
+            double again{};           // 첫 베기에서 두 번째 베기까지. 검투사의 기량은 한 바퀴 도는 동안 두 검이 차례로 지난다
+            // 두 베기가 나눠 쓰는 것
+            Sword::AncestralEchoes echoes{};
+            Serial order{};
+            unsigned struck{};
+            bool blood{}, sand{};
+        };
         struct PairedEcho
         {
             Serial swing{};
@@ -166,6 +184,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             double stanceGrace{}, highlight{};
             double recovery{};  // 앞선 검 공격이 끝날 때까지 남은 시간
             std::optional<Plan> stance;
+            std::optional<Windup> windup;
             std::unordered_map<ID, Blades> blades;
             std::vector<Loss> losses;
             std::vector<Element> fields;
@@ -710,7 +729,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (!Hit(plan, actor, Part::Main, data.attack).hit) continue;
                 if (cull) {
                     if (!actor->IsDead()) SkillExecution::LoseLinkedLife(actor, Health(actor));
-                    ModelEffects::Play(ModelEffects::kEvisFinish, actor->GetPosition() + kChest, 1.1f, Core::kEvisFinishSec, direction);
+                    HitImpact::CutThrough(actor, actor->GetPosition(), direction);
                     SoundEffects::Play(Core::SoundCue::EvisFinish, actor->GetPosition());
                 }
                 if (!actor->IsDead()) {
@@ -725,7 +744,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                         }
                     }
                 }
-                if (actor->IsDead() || Health(actor) <= 0) {
+                if (SkillExecution::IsSlain(*actor)) {
                     if (SkillExecution::WasHostileOnFirstHit(id))
                         PassiveRuntime::GainCharge(*plan.snapshot, Core::ChargeKind::Frenzy,
                             Sword::DashCharges(data, rarity, unique), generation);
@@ -757,20 +776,29 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             }
         }
 
-        void Strikes(const Plan& plan, Point at, Point direction, bool spent)
+        // 휘두르기 한 번의 타격을 준다. 다 주지 않았으면 참이고, 나머지는 다음에 부를 때 준다.
+        bool Strikes(Windup& swing, Point at)
         {
-            Sword::AncestralEchoes echoes{ plan.ancestral };
+            const auto& plan = swing.plan;
+            const auto direction = swing.direction;
+            const bool spent = swing.spent;
             const auto& data = plan.data;
             const bool gladiator = data.kind == Action::Gladiator;
             const auto generation = plan.scene.generation;
             const auto radius = plan.Radius(15 + data.range);
             const auto targets = Targets(plan.scene, at, radius);
             const unsigned strikes = data.StrikeHits(plan.paired != 0);
-            const Serial order = ++g_nextSwing;
-            bool blood = spent, sand = spent && gladiator;
-            for (unsigned i = 0; i < strikes; ++i) {
+            const bool opening = !swing.struck;
+            if (opening) {
+                swing.echoes = { plan.ancestral };
+                swing.order = ++g_nextSwing;
+                swing.blood = spent;
+                swing.sand = spent && gladiator;
+            }
+            const unsigned until = swing.again > 0 ? swing.struck + 1 : strikes;
+            for (unsigned i = std::exchange(swing.struck, until); i < until; ++i) {
                 for (const auto& target : targets) {
-                    if (!Valid(plan)) return;
+                    if (!Valid(plan)) return false;
                     auto* actor = target.get();
                     if (!plan.scene.Eligible(actor)) continue;
                     const auto pos = actor->GetPosition();
@@ -778,28 +806,33 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                     const auto id = actor->GetFormID();
                     const bool guarded = Actions::Guarded(id, generation, false);
                     const auto impact = Hit(plan, actor, Part::Main, data.attack, 0, plan.paired && i % 2,
-                        &echoes, data.StrikePortion(i));
+                        &swing.echoes, data.StrikePortion(i));
                     if (!impact.hit) continue;
-                    sand |= gladiator && impact.stunned;
+                    swing.sand |= gladiator && impact.stunned;
                     // A lethal native callback can have cleared the parry before we return.
                     if (guarded) Actions::Guarded(id, generation, true);
                     if (spent || guarded) {
-                        blood = true;
+                        swing.blood = true;
                         BloodBurst(plan, pos, 0);
                     }
                     if (!gladiator) break;
                 }
             }
-            if (gladiator && spent) SpawnDisks(plan, at, direction);
-            ModelEffects::Play(ModelEffects::kBladeCut, at + kChest, radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, direction);
+            // 두 번째 검은 반대쪽에서 온다.
+            ModelEffects::Play(ModelEffects::kBladeCut, at + kChest, radius / ModelEffects::kModelRadius, Core::kWeaponCutSec, direction,
+                { 0, 0, opening ? 1.0f : -1.0f });
             SoundEffects::Play(Core::SoundCue::BladeSwing, at);
-            if (Valid(plan) && order == g_nextSwing.load()) {
+            const bool current = Valid(plan) && swing.order == g_nextSwing.load();
+            if (until < strikes) return Valid(plan);
+            if (gladiator && spent) SpawnDisks(plan, at, direction);
+            if (current) {
                 g_state.stance = plan;
-                g_state.stanceSwing = order;
+                g_state.stanceSwing = swing.order;
                 g_state.stanceGrace = 0.55;
-                g_state.blood = blood;
-                g_state.sand = sand;
+                g_state.blood = swing.blood;
+                g_state.sand = swing.sand;
             }
+            return false;
         }
 
         void Pillar(const Plan& plan, Point at)
@@ -840,6 +873,21 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 prev = point;
             }
             return path;
+        }
+
+        void Conduit(const Plan& plan, Point at)
+        {
+            const auto& data = plan.data;
+            const auto radius = plan.Radius(data.radius);
+            Element field{ plan, at };
+            field.remaining = data.duration;
+            field.visual = ++g_state.visual;
+            g_state.fields.push_back(field);
+            ProjectileRuntime::DrawSkyBolt(at, radius);
+            for (const auto& t : Targets(plan.scene, at, radius)) {
+                Hit(plan, t.get(), Part::Main, data.attack);
+                if (plan.paired) Hit(plan, t.get(), Part::Main, data.attack, 0, true);
+            }
         }
 
         void Earthrend(const Plan& plan, Point from, Point dir, const std::vector<Point>& path, bool ready)
@@ -1239,47 +1287,55 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             destination = Route(at, direction, static_cast<float>(data.range) * kScale);
         }
         if (!Valid(plan) || (Melee(kind) && !MayMove(true))) return "SkyrimPoE: 검 스킬이 취소되었습니다.";
-        if (kind == Action::Dash) {
-            constexpr double kDashSeconds = 0.16;
-            SkillMotion::Glide(*destination, kDashSeconds, 0.0f, true);
-            SkillMotion::Play(Core::SkillMotion::Rend, std::clamp(UseSeconds(plan) * 1.2, 0.5, 0.95));
-            BodyLook::Wear(player, BodyLook::Look::BladeDash, 0.10f);
-        } else if (destination) {
-            player->SetPosition(*destination, true);
-            if (player->GetPosition().GetDistance(*destination) > 16 || !Valid(plan))
-                return "SkyrimPoE: 검 스킬의 이동이 취소되었습니다.";
-        }
         InterruptSequence(generation);
         if (kind != Action::Dash) g_state.stance.reset();
         plan.warcry = WarcryRuntime::TakeAttack(Melee(kind), generation);
         plan.action = ++g_action;
         g_state.recovery = UseSeconds(plan);
-        // 이 스킬들은 누르는 순간 맞는다. 준비 동작을 건너뛰고 치는 자세부터 보인다.
-        if (kind == Action::Bloodied) SkillMotion::Strike(std::clamp(g_state.recovery * 0.6, 0.2, 0.4), direction, false);
-        else if (kind == Action::Gladiator) SkillMotion::Turn(Core::SkillMotion::Twin, std::clamp(g_state.recovery, 0.45, 0.9), 1);
-        else if (kind == Action::Earthrend) SkillMotion::Play(Core::SkillMotion::Rise, std::clamp(g_state.recovery * 0.8, 0.45, 0.8), Core::kRiseCoiled);
-        else if (kind == Action::Conduit) SkillMotion::Play(Core::SkillMotion::Raise, 0.75, Core::kRaiseRising);
+        // 피해는 날이 닿는 때 준다. 다음에 쓸 때까지의 시간보다 짧게 끝나야 이어서 쓸 때 동작이 처음으로 튀지 않는다.
+        double contact = 0.0, again = 0.0;
         if (kind == Action::Dash) {
-            Dash(plan, at, *destination);
+            const double length = std::clamp(g_state.recovery * 1.2, 0.5, 0.95);
+            SkillMotion::Play(Core::SkillMotion::Rend, length);
+            contact = Core::ContactSec(length, Core::kRendContact);
+        } else if (kind == Action::Bloodied) {
+            const double length = std::clamp(g_state.recovery * 0.9, 0.4, 0.85);
+            SkillMotion::Play(Core::SkillMotion::Swing, length);
+            contact = Core::ContactSec(length, Core::kSwingContact);
+            // 휘두르면서 앞으로 디딘다. 타격은 그때 서 있는 자리에서 낸다.
+            if (destination) SkillMotion::Glide(*destination, contact * 0.9);
+        } else if (kind == Action::Gladiator) {
+            const double length = std::clamp(g_state.recovery, 0.5, 1.1);
+            SkillMotion::Play(Core::SkillMotion::Twin, length);
+            contact = Core::ContactSec(length, Core::kTwinContact);
+            again = std::min(Core::ContactSec(length, Core::kTwinSecond), g_state.recovery * 0.8) - std::min(contact, g_state.recovery * 0.8);
+        } else if (kind == Action::Earthrend) {
+            const double length = std::clamp(g_state.recovery * 0.9, 0.5, 0.95);
+            SkillMotion::Play(Core::SkillMotion::Rise, length);
+            contact = Core::ContactSec(length, Core::kRiseContact);
+        } else if (kind == Action::Conduit) {
+            constexpr double kRaiseSeconds = 0.9;
+            SkillMotion::Play(Core::SkillMotion::Raise, kRaiseSeconds, Core::kRaiseRising);
+            contact = Core::ContactSec(kRaiseSeconds, Core::kRaiseContact, Core::kRaiseRising);  // 검을 하늘로 치켜든 순간 번개가 떨어진다
+        }
+        contact = std::min(contact, g_state.recovery * 0.8);  // 다음 공격이 이 타격을 밀어내기 전에 맞는다
+        SkillMotion::Face(direction);
+        if (kind == Action::Dash) {
+            // 웅크려 날을 당긴 뒤에 튀어 나가고, 다 나아간 자리에서 벤다. 누르는 순간 옮기면 휘두르는 자세로 미끄러진다.
+            const double lunge = contact * Core::kRendLunge / Core::kRendContact;
+            g_state.windup = Windup{ .plan = plan, .at = at, .direction = direction, .path = { at, *destination }, .wait = contact,
+                .lunge = lunge, .dash = contact - lunge };
         } else if (kind == Action::Bloodied || kind == Action::Gladiator) {
             plan.avatarFire = RallyRuntime::AncestralActive(generation);
             plan.ancestral = SpiritRuntime::TakeAncestral(plan.Skill(), generation);
             if (plan.ancestral && kind == Action::Gladiator)
                 plan.data.disk.areaMultiplier = plan.Skill().ancestralAreaOfEffectMod;
-            Strikes(plan, player->GetPosition(), direction, PassiveRuntime::ConsumeRainFrenzy(stats, generation));
+            const bool spent = PassiveRuntime::ConsumeRainFrenzy(stats, generation);
+            g_state.windup = Windup{ .plan = plan, .at = player->GetPosition(), .direction = direction, .spent = spent, .wait = contact, .again = again };
         } else if (kind == Action::Conduit) {
-            const auto radius = plan.Radius(data.radius);
-            Element field{ plan, at };
-            field.remaining = data.duration;
-            field.visual = ++g_state.visual;
-            g_state.fields.push_back(field);
-            ProjectileRuntime::DrawSkyBolt(at, radius);
-            for (const auto& t : Targets(plan.scene, at, radius)) {
-                Hit(plan, t.get(), Part::Main, data.attack);
-                if (plan.paired) Hit(plan, t.get(), Part::Main, data.attack, 0, true);
-            }
+            g_state.windup = Windup{ .plan = plan, .at = at, .direction = direction, .wait = contact };
         } else if (kind == Action::Earthrend) {
-            Earthrend(plan, at, direction, path, readied);
+            g_state.windup = Windup{ .plan = plan, .at = at, .direction = direction, .path = std::move(path), .readied = readied, .wait = contact };
         }
         return {};
     }
@@ -1299,6 +1355,24 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         auto& s = g_state;
         auto* player = Player::GetSingleton();
         s.recovery = std::max(0.0, s.recovery - dt);
+        if (s.windup && s.windup->lunge > 0.0 && (s.windup->lunge -= dt) <= 0.0 && Valid(s.windup->plan) && MayMove(true)) {
+            SkillMotion::Glide(s.windup->path.back(), s.windup->dash, 0.0f, Core::Pace::Surge);
+            BodyLook::Wear(player, BodyLook::Look::BladeDash, static_cast<float>(s.windup->dash));
+        }
+        if (s.windup && (s.windup->wait -= dt) <= 0.0) {
+            // 타격이 다른 공격을 부를 수 있으니 먼저 비운다.
+            auto swing = std::move(*s.windup);
+            s.windup.reset();
+            if (Valid(swing.plan) && !player->IsDead()) {
+                if (swing.plan.data.kind == Action::Conduit) Conduit(swing.plan, swing.at);
+                else if (swing.plan.data.kind == Action::Dash) Dash(swing.plan, swing.path.front(), swing.path.back());
+                else if (swing.plan.data.kind == Action::Earthrend) Earthrend(swing.plan, swing.at, swing.direction, swing.path, swing.readied);
+                else if (Strikes(swing, player->GetPosition()) && !s.windup) {
+                    swing.wait += std::exchange(swing.again, 0.0);
+                    s.windup = std::move(swing);
+                }
+            }
+        }
         if (s.stance) {
             s.stanceGrace -= dt;
             if (s.stanceSwing != g_nextSwing.load() || !Valid(*s.stance) ||
@@ -1371,7 +1445,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (!actor || g_epoch.load() != epoch || !scene->Eligible(actor.get())) continue;
             SkillExecution::LoseLinkedLife(actor.get(), item.loss.Advance(dt));
             if (g_epoch.load() != epoch || scene->generation != CombatHooks::CombatGeneration()) continue;
-            if (actor->IsDead() || Health(actor.get()) <= 0) {
+            if (SkillExecution::IsSlain(*actor)) {
                 if (SkillExecution::WasHostileOnFirstHit(actor->GetFormID()))
                     PassiveRuntime::GainCharge(*item.stats, Core::ChargeKind::Frenzy, item.charges, scene->generation);
             } else if (item.loss.remaining > 0) s.losses.push_back(item);

@@ -11,7 +11,7 @@ namespace SkyrimPoE::Runtime::BodyBend
 {
     namespace
     {
-        constexpr float kBendDeg = 32.0f;   // 허리에서 가슴까지 모두 더한 각도
+        constexpr float kBendDeg = 38.0f;   // 허리에서 가슴까지 모두 더한 각도
         constexpr float kTwistDeg = 15.0f;  // 어깨가 돌아가는 각도
         constexpr float kHeadDeg = 30.0f;   // 머리가 뒤처지는 각도
         constexpr float kArmDeg = 38.0f;

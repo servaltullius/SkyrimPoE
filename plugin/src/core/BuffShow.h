@@ -28,7 +28,7 @@ namespace SkyrimPoE::Core
     inline constexpr float kFragmentShotSec = 0.7f;
     inline constexpr float kFragmentShatterSec = 0.9f;
     // 새 스킬(결정 581)
-    inline constexpr float kEviscerateSec = 0.85f;
+    inline constexpr float kEviscerateSec = 0.6f;
     inline constexpr float kEngageRiposteSec = 1.1f;
     inline constexpr float kSandBurstSec = 1.3f;
     inline constexpr float kShockAweSec = 0.9f;
@@ -65,11 +65,18 @@ namespace SkyrimPoE::Core
     inline constexpr float kFireStreakSec = 0.45f;
     inline constexpr float kBreakerHitSec = 0.9f;
     inline constexpr float kArmourShatterSec = 1.1f;
-    inline constexpr float kEvisOpenSec = 0.7f;
-    inline constexpr float kEvisFinishSec = 1.3f;
-    inline constexpr float kEvisDashSec = 0.24f;
+    inline constexpr float kEvisOpenSec = 0.6f;
+    inline constexpr float kEvisMarkSec = 1.0f;
+    inline constexpr float kEvisGlintSec = 0.24f;
+    inline constexpr float kEvisFinishSec = 1.2f;
+    inline constexpr float kEvisPoolSec = 5.0f;
+    inline constexpr float kEvisGoreSec = 0.7f;
+    inline constexpr float kEvisBloomSec = 1.4f;
+    inline constexpr float kEvisDashSec = 0.2f;
+    inline constexpr float kEvisGhostSec = 0.36f;
+    inline constexpr float kEvisBurstSec = 0.8f;
     inline constexpr float kEvisDustSec = 1.1f;
-    inline constexpr float kEvisStepSec = 0.32f;
+    inline constexpr float kEvisStepSec = 0.9f;
     inline constexpr float kKnifeHitSec = 0.45f;
     inline constexpr float kHitMarkSec = 0.6f;
     inline constexpr float kKnifeThrowSec = 0.3f;

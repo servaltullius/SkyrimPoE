@@ -18,7 +18,7 @@ param(
     # newgame이면 메인 메뉴의 StartNewGame 콜백으로 세대 1 새 게임에 들어가(캐릭터 생성 창은 사람이 마침) 패널을 처음 열 때의 시작 지급·저장 재로드를 돈다(-Save 금지, -OutSave 필수).
     # dev10은 1.0 개발판 새 게임에서 시작 젬 선택·활 발사·저장 재로드를 시험한다(-OutSave dev10_<숫자> 필수, 기본 1800초).
     # showcase는 새 게임으로 들어가 야외에서 스킬 연출을 차례로 보여 주고 끝낸다(-OutSave 필수, 저장은 -Scenes gems만 하며 빈 슬롯이어야 함, 기본 1200초).
-    # -Scenes popular는 새 스킬 장면만, conditions는 조건이 맞을 때 달라지는 장면만 돈다(둘 다 gems의 일부). impacts는 맞은 적의 반응만 짧게 본다.
+    # -Scenes popular는 새 스킬 장면만, conditions는 조건이 맞을 때 달라지는 장면만 돈다(둘 다 gems의 일부). eviscerate는 내장 적출의 연타만 되풀이해 어쩌다 한 번 나가지 않는 것을 잡는다. impacts는 맞은 적의 반응만 짧게 본다.
     # preserve이면 -PreserveSaves 목록을 차례로 불러와 보존 판정·무정리·무지급·<stem>_out 저장을 돈다(-Save 금지).
     # gen1gate이면 세대 1 게이트(C5)·세대 0 양성 대조를 돈다(-Save 필수, 세대 1 패키지는 -OutSave 필수·세대 0 패키지는 -OutSave 금지).
     # spells이면 세대 1 주문 6종 시전·주문 보조 14종·미가공 보조 젬 새기기(P4b-2, SP·SPS·SPR)와 저장 재로드를 돈다(-Save 필수, 세대 1 패키지).
@@ -45,7 +45,7 @@ param(
     [string]$OutSave = "",
     [string[]]$PreserveSaves = @(),
     # showcase에서 한 묶음만 돌린다. cyclone은 회오리바람, gear는 고정 옵션 장비와 그 장비가 쓰는 젬, tree는 패시브 트리의 작동 표시, gems는 젬을 가득 채운 스킬 화면과 보조에 따라 달라지는 전투, coc는 갖춘 빌드의 치명타 시 시전 발동 횟수 측정이다.
-    [ValidateSet("", "cyclone", "gear", "tree", "gems", "coc", "popular", "conditions", "impacts")]
+    [ValidateSet("", "cyclone", "gear", "tree", "gems", "coc", "popular", "conditions", "impacts", "eviscerate")]
     [string]$Scenes = ""
 )
 

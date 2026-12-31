@@ -35,6 +35,20 @@ namespace SkyrimPoE::Runtime
         void Tick(double dt);
         [[nodiscard]] double StormSeconds(std::uint64_t instance);
         [[nodiscard]] std::uint64_t LastStrikeForTest();
+        // 마지막 내장 적출 연타가 어떻게 끝났는지. 시연이 도중에 끊긴 연타를 잡는다.
+        struct ChainEnd
+        {
+            unsigned strikes{}, left{};  // 벤 횟수와 남은 횟수
+            unsigned retraced{};         // 지나온 자리로 되짚어 가서 벤 횟수
+            unsigned stopped{};          // 적이 막아 피해가 없던 횟수
+            unsigned kills{};            // 쓰러뜨려 연타가 늘어난 적
+            const char* thrown{};        // 거둔 검을 뿌린 때를 무엇으로 알았는지. 뿌리지 않았으면 null
+            const char* why{ "새 공격이 시작됨" };  // 그 길로 끊기면 연타가 스스로 끝날 틈이 없다
+        };
+        [[nodiscard]] ChainEnd LastChainForTest();
+        // 강공격이 처음 맞았을 때 연타가 시작됐는지, 아니면 그 까닭. 읽으면 비운다. 맞은 강공격이 없으면 null
+        inline constexpr const char* kChainOpened = "시작됨";
+        const char* TakeFirstBlowForTest();
 
         // Graph events only latch the input. No equipment writes or resource costs until contact.
         void OnAttackStart(bool power, bool leftHand, bool enginePair, std::uint64_t generation,
