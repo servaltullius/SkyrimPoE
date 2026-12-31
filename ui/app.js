@@ -2596,7 +2596,7 @@
     if (!s) return;
     for (const [label, value, minor] of [
       ["힘", s.str, 1], ["민첩", s.dex, 1], ["지능", s.intel, 1], ["생명력", s.poeMaxLife], ["최대 PoE 마나", s.poeMaxMana],
-      ["에너지 실드", s.esMax], ["방어도", s.armour, 1], ["회피", s.evasion, 1],
+      ["에너지 보호막", s.esMax], ["방어도", s.armour, 1], ["회피", s.evasion, 1],
       ["화염", `${s.fireResist}%`], ["냉기", `${s.coldResist}%`], ["번개", `${s.lightningResist}%`], ["카오스", `${s.chaosResist}%`]
     ]) {
       const item = el("span", minor ? "is-minor" : "", label);
@@ -3315,7 +3315,7 @@
       ...(s.attackLeech?.some((value) => value > 0)
         ? [["공격 흡수 (생명력 / 마나)", s.attackLeech.map((value) => `${Number(value.toFixed(1))}%`).join(" / ")]] : []),
       ...(s.lifePerHit > 0 ? [["공격 적중 시 생명력", s.lifePerHit]] : []),
-      ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
+      ["에너지 보호막", `${s.esCurrent} / ${s.esMax}`],
       ["용암 방패 보호막", `${s.guardShield ?? 0} / ${s.guardMax ?? 0}`],
       ["방어도 / 회피", `${s.armour} / ${s.evasion}`],
       ["물리 / 원소 피해 감소", `${s.physDR}% / ${s.elemDR}%`],

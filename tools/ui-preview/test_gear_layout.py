@@ -365,7 +365,7 @@ draw(only(7));poeOnPanelClose();poeOnPanelOpen(JSON.stringify({tab:'gear'}));dra
 @pytest.mark.parametrize(("size", "scale", "text"), [(*SIZES[1], "1032 / 1210"), (*SIZES[6], "1210")])
 def test_the_strip_shows_how_much_energy_shield_is_left(preview_page, size, scale, text):
     js, _ = open_gear(preview_page, "&full=1", size, scale)
-    assert js("all('#g2-strip > span').find(n=>n.textContent.startsWith('에너지 실드')).querySelector('b').innerText") == text
+    assert js("all('#g2-strip > span').find(n=>n.textContent.startsWith('에너지 보호막')).querySelector('b').innerText") == text
 
 
 def test_the_game_hears_which_items_are_on_screen(preview_page):

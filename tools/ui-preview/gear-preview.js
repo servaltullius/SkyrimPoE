@@ -416,9 +416,9 @@
         Object.assign(equipped[2], { uniqueId: 36, tracked: true });
         const pair = (id, type, scope, ...texts) => texts.map((text) => affix(id, type, "", text, scope));
         equipped[2].item.affixes = [
-          ...pair("affix.HybridLife", "prefix", "local", "방어도 및 에너지 실드 42% 증가", "생명력 최대치 +38"),
-          ...pair("affix.HybridFlat", "prefix", "local", "방어도 +61", "에너지 실드 최대치 +24"),
-          ...pair("affix.HybridMana", "prefix", "local", "에너지 실드 37% 증가", "마나 최대치 +45"),
+          ...pair("affix.HybridLife", "prefix", "local", "방어도 및 에너지 보호막 42% 증가", "생명력 최대치 +38"),
+          ...pair("affix.HybridFlat", "prefix", "local", "방어도 +61", "에너지 보호막 최대치 +24"),
+          ...pair("affix.HybridMana", "prefix", "local", "에너지 보호막 37% 증가", "마나 최대치 +45"),
           ...pair("affix.HybridResist", "suffix", "global", "냉기 저항 +38%", "카오스 저항 +17%"),
           ...pair("affix.FireResist", "suffix", "global", "화염 저항 +41%"), ...pair("affix.LightningResist", "suffix", "global", "번개 저항 +29%")];
       }

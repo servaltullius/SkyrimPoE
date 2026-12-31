@@ -177,11 +177,17 @@ POE_TEST("Tooltips of plain armour name the material and the temper that scaled 
     const auto has = [&](std::string_view text) {
         return std::ranges::contains(BuildItemTooltipContent(item), text, &TooltipLineContent::text);
     };
-    POE_CHECK(has("방어도 231") && has("재질 배율 ×1.30"));
+    // 같은 화면의 스카이림 방어력과 헷갈리지 않게 어느 수치로 피해를 계산하는지 적는다.
+    constexpr std::string_view basis = "내가 받는 피해는 방어력이 아니라 PoE 수치로 계산합니다";
+    POE_CHECK(has("PoE 방어도 231") && has("재질 배율 ×1.30") && has(basis));
+    // 방패의 방어력은 막기에서 막아 낸 양을 정하므로 그 말을 쓰지 않는다.
+    (*item.equipment)["local"]["blockChance"] = 26;
+    POE_CHECK(has("PoE 방어도 231") && has("막기 확률 26") && !has(basis));
+    (*item.equipment)["local"].erase("blockChance");
     (*item.equipment)["armourScale"]["qualityPct"] = 12.0;
     POE_CHECK(has("재질 배율 ×1.30 · 담금질 품질 +12%"));
     item.equipment->erase("armourScale");
-    POE_CHECK(!has("재질 배율 ×1.30 · 담금질 품질 +12%"));
+    POE_CHECK(!has("재질 배율 ×1.30 · 담금질 품질 +12%") && !has(basis));
 }
 
 POE_TEST("Tooltips of crafted armour keep its defence, and rows of unlike tempers show the range")
@@ -190,14 +196,23 @@ POE_TEST("Tooltips of crafted armour keep its defence, and rows of unlike temper
     item.name = "데이드릭 갑옷";
     item.tracked = true;
     item.equipment = nlohmann::json{ { "rarity", "magic" }, { "name", "판금" }, { "itemLevel", 90 },
-        { "requirements", nlohmann::json::object() }, { "implicit", nlohmann::json::array() },
+        { "requirements", { { "level", 73 }, { "str", 121 }, { "dex", 0 }, { "int", 0 } } }, { "implicit", nlohmann::json::array() },
         { "affixes", nlohmann::json::array() },
         { "local", { { "armour", 889 }, { "evasion", 40 }, { "blockChance", 26 } } },
         { "armourScale", { { "material", 1.3 }, { "qualityPct", 20.0 } } } };
     (*item.equipment)["affixes"].push_back({ { "type", "prefix" }, { "textKo", "생명력" } });
     auto lines = BuildItemTooltipContent(item);
-    POE_CHECK(lines.size() == 6 && lines[3].text == "방어도 889 · 회피 40 · 막기 확률 26" &&
+    POE_CHECK(lines.size() == 6 && lines[2].text == "요구치 · 레벨 73 · 힘 121" && lines[2].rgba == 0 && lines[3].text == "PoE 방어도 889 · 회피 40 · 막기 확률 26" &&
               lines[4].text == "재질 배율 ×1.30 · 담금질 품질 +20%" && lines[5].text == "접두 · 생명력");
+    (*item.equipment)["local"].erase("blockChance");
+    lines = BuildItemTooltipContent(item);
+    POE_CHECK(lines.size() == 7 && lines[4].text == "내가 받는 피해는 방어력이 아니라 PoE 수치로 계산합니다");
+    // 요구치가 모자라면 적힌 방어 수치도 꺼져 있다.
+    item.requirementsMet = false;
+    lines = BuildItemTooltipContent(item);
+    POE_CHECK(lines.size() == 8 && lines[2].text == "요구치 · 레벨 73 · 힘 121 (모자람)" && lines[2].rgba == 0xff5555ff);
+    POE_CHECK(lines[3].text == "채울 때까지 수치와 옵션이 꺼집니다" && lines[3].rgba == 0xff5555ff);
+    item.requirementsMet = true;
     item.equipment->erase("armourScale");
     POE_CHECK(BuildItemTooltipContent(item).size() == 4);
 
@@ -209,7 +224,7 @@ POE_TEST("Tooltips of crafted armour keep its defence, and rows of unlike temper
     (*item.bestTempered)["local"]["armour"] = 889;
     (*item.bestTempered)["armourScale"]["qualityPct"] = 20.0;
     lines = BuildItemTooltipContent(item);
-    POE_CHECK(lines[2].text == "방어도 741–889" && lines[3].text == "막기 확률 26" &&
+    POE_CHECK(lines[2].text == "PoE 방어도 741–889" && lines[3].text == "막기 확률 26" &&
               lines[4].text == "재질 배율 ×1.30 · 담금질 품질 +0–20%");
 }
 
@@ -490,13 +505,13 @@ POE_TEST("Grid adapter keeps ABI text, colors, indentation, separators and foote
     item.equipment = nlohmann::json{{"rarity", "magic"},
                                     {"name", "장검"},
                                     {"itemLevel", 3},
-                                    {"requirements", nlohmann::json::object()},
+                                    {"requirements", {{"level", 3}}},
                                     {"implicit", nlohmann::json::array()},
                                     {"affixes", nlohmann::json::array()}};
     item.tracked = true;
     item.requirementsMet = false;
     auto& options = (*item.equipment)["affixes"];
-    for (int i = 0; i < 12; ++i)
+    for (int i = 0; i < 11; ++i)
         options.push_back({{"type", "prefix"}, {"textKo", "힘"}});
     POE_CHECK(BuildItemTooltipLines(item).size() == 16 &&
               std::string(BuildItemTooltipLines(item).back().text) == "자세한 것은 장비 탭");
@@ -505,17 +520,17 @@ POE_TEST("Grid adapter keeps ABI text, colors, indentation, separators and foote
     options.push_back({{"type", "suffix"}, {"textKo", "저항"}});
     content = BuildItemTooltipContent(item);
     grid = BuildItemTooltipLines(item);
-    POE_CHECK(content.size() == 17 && content[3].separatorBefore && content.back().kind == TooltipLineKind::Suffix);
-    POE_CHECK(grid[3].separatorBefore == 0 && grid[3].indent == 1 && grid[2].rgba == 0xff5555ff);
+    POE_CHECK(content.size() == 17 && content[4].separatorBefore && content.back().kind == TooltipLineKind::Suffix);
+    POE_CHECK(grid[4].separatorBefore == 0 && grid[4].indent == 1 && grid[2].rgba == 0xff5555ff);
     POE_CHECK(std::string(grid[15].text) == "…외 2줄(장비 탭)");
     auto copy = content;
     ++copy[2].rgba;
     POE_CHECK(copy != content);
     copy = content;
-    copy[3].separatorBefore = false;
+    copy[4].separatorBefore = false;
     POE_CHECK(copy != content);
     copy = content;
-    copy[3].indent = 0;
+    copy[4].indent = 0;
     POE_CHECK(copy != content);
     TooltipProbe::RequestId a{1, 2, 3, 4, 5}, b{1, 2, 3, 4, 6};
     POE_CHECK(a != b);

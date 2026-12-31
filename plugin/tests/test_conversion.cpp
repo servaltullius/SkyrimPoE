@@ -180,6 +180,17 @@ POE_TEST("DamageConversion: Life, ES, and Magicka (including Blood Magic 0/0 gua
     POE_CHECK_NEAR(ComputeSkyrimMaxHealth(100.0, 68.0, life), 100.0, 1e-9);
     POE_CHECK_NEAR(ComputeSkyrimMaxHealth(100.0, 102.0, life), 150.0, 1e-9);
     POE_CHECK_NEAR(ComputeSkyrimMaxEnergyShield(100.0, 34.0, life), 50.0, 1e-9);
+    for (const double health : { 100.0, 310.0, 1190.0 }) {
+        for (const double poeMax : { 34.0, 188.0, 4200.0 }) {
+            const double pool = ComputeSkyrimMaxEnergyShield(health, poeMax, life);
+            for (const double left : { 0.0, 0.25, 1.0 }) {
+                POE_CHECK_NEAR(ComputePoeEnergyShield(pool * left, health, poeMax, life), poeMax * left, 1e-9);
+            }
+            // 옵션이 바뀐 직후에는 풀이 새 최대치보다 많을 수 있다.
+            POE_CHECK_NEAR(ComputePoeEnergyShield(pool * 3.0, health, poeMax, life), poeMax, 1e-9);
+        }
+        POE_CHECK_NEAR(ComputePoeEnergyShield(50.0, health, 0.0, life), 0.0, 1e-9);
+    }
 
     const double mana = ExpectedMana(1, scion->baseInt, cfg);
     POE_CHECK_NEAR(mana, 74.0, 1e-9);

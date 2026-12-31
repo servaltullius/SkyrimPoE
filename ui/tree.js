@@ -2259,7 +2259,7 @@
         ["PoE 생명력", s.poeMaxLife],
         ["PoE 마나", s.poeMaxMana],
         ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
-        ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
+        ["에너지 보호막", `${s.esCurrent} / ${s.esMax}`],
         ["방어도 / 회피", `${s.armour} / ${s.evasion}`],
         ["화염 저항", `${s.fireResist}% (상한 ${s.maxFireResist ?? 75}%)`],
         ["냉기 저항", `${s.coldResist}% (상한 ${s.maxColdResist ?? 75}%)`],

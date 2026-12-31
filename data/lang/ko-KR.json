@@ -67,7 +67,7 @@
     },
     "Discipline": {
       "name": "단련",
-      "short": "[정신력 35] 최대 에너지 실드 및 ES 재충전 속도 증가 오라"
+      "short": "[정신력 35] 최대 에너지 보호막 및 ES 재충전 속도 증가 오라"
     },
     "Hatred": {
       "name": "증오",
@@ -125,7 +125,7 @@
   },
   "ui": {
     "exileLevel": "유배자 레벨",
-    "energyShield": "에너지 실드",
+    "energyShield": "에너지 보호막",
     "skillSlots": "스킬 칸",
     "linkedAttack": "연결 공격 칸",
     "equip": "장착",

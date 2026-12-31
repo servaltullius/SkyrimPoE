@@ -101,6 +101,7 @@ namespace SkyrimPoE::Core
     namespace
     {
         // 방어 수치들과 막기 확률. 담금질이 다른 개체가 섞였으면 낮은 값과 높은 값을 함께 적는다.
+        // 같은 화면에 스카이림의 "방어력"이 보이므로 첫 수치에 PoE를 붙여 가른다.
         std::vector<std::string> DefenceTexts(const nlohmann::json& card, const nlohmann::json& best)
         {
             std::vector<std::string> texts;
@@ -110,7 +111,14 @@ namespace SkyrimPoE::Core
                 const double high = best.at("local").value(key, 0.0);
                 if (high > 0) texts.push_back(high > low ? std::format("{} {:g}–{:g}", label, low, high) : std::format("{} {:g}", label, high));
             }
+            if (!texts.empty()) texts.front().insert(0, "PoE ");
             return texts;
+        }
+
+        // 받는 타격에는 스카이림의 방어력이 들어가지 않는다(결정 68). 방패의 방어력은 막아 낸 양을 정하므로 뺀다.
+        std::string_view DamageBasisText(const nlohmann::json& card)
+        {
+            return card.at("local").value("blockChance", 0.0) > 0 ? "" : "내가 받는 피해는 방어력이 아니라 PoE 수치로 계산합니다";
         }
 
         std::string ArmourScaleText(const nlohmann::json& card, const nlohmann::json& best)
@@ -124,14 +132,17 @@ namespace SkyrimPoE::Core
             return text;
         }
 
-        // 기록 없는 장비에 화폐를 쓰면 생길 능력치 요구치. 없으면 빈 문자열이다.
-        std::string CraftNeedText(const nlohmann::json& card)
+        constexpr std::uint32_t kUnmetColor = 0xff5555ff;
+        constexpr std::string_view kUnmetText = "채울 때까지 수치와 옵션이 꺼집니다";
+
+        // 카드의 key 칸(requirements나 기록 없는 장비의 craftRequirements)에 있는 요구치. 없으면 빈 문자열이다.
+        std::string NeedText(const nlohmann::json& card, std::string_view key)
         {
             std::string text;
-            const auto needs = card.find("craftRequirements");
+            const auto needs = card.find(key);
             if (needs == card.end()) return text;
-            for (auto [key, label] : {std::pair{"str", "힘"}, {"dex", "민첩"}, {"int", "지능"}}) {
-                if (const auto need = needs->value(key, 0u); need > 0) text += std::format("{}{} {}", text.empty() ? "" : " · ", label, need);
+            for (auto [stat, label] : {std::pair{"level", "레벨"}, {"str", "힘"}, {"dex", "민첩"}, {"int", "지능"}}) {
+                if (const auto need = needs->value(stat, 0u); need > 0) text += std::format("{}{} {}", text.empty() ? "" : " · ", label, need);
             }
             return text;
         }
@@ -159,15 +170,17 @@ namespace SkyrimPoE::Core
             lines.push_back(Line(std::format("[{}] {} · {}", Rarity(rarity), item.name, name), ItemRarityColor(rarity), 0, Title));
             if (item.tracked) {
                 lines.push_back(Line(std::format("아이템 레벨 {}", card.at("itemLevel").get<unsigned>()), 0, 0, Meta));
-                const auto& r = card.at("requirements");
-                lines.push_back(Line(std::format("요구치 · 레벨 {} · 힘 {} · 민첩 {} · 지능 {}",
-                    r.value("level", 0), r.value("str", 0), r.value("dex", 0), r.value("int", 0)),
-                    item.requirementsMet ? 0 : 0xff5555ff, 0, Requirement));
+                if (const auto needs = NeedText(card, "requirements"); !needs.empty()) {
+                    lines.push_back(Line(std::format("요구치 · {}{}", needs, item.requirementsMet ? "" : " (모자람)"),
+                        item.requirementsMet ? 0 : kUnmetColor, 0, Requirement));
+                    if (!item.requirementsMet) lines.push_back(Line(kUnmetText, kUnmetColor, 0, Requirement));
+                }
                 // 옵션 줄이 많아 Grid의 16줄을 넘지 않게 방어 수치는 한 줄로 잇는다.
                 if (armour) {
                     std::string defences;
                     for (const auto& text : DefenceTexts(card, best)) defences += (defences.empty() ? "" : " · ") + text;
                     lines.push_back(Line(defences));
+                    if (const auto basis = DamageBasisText(card); !basis.empty()) lines.push_back(Line(basis));
                     lines.push_back(Line(ArmourScaleText(card, best)));
                 }
             }
@@ -187,15 +200,18 @@ namespace SkyrimPoE::Core
                 lines.push_back(Line(allowCrafting && item.owned ? "PoE 옵션 없음 · 화폐로 제작 가능" : "PoE 옵션 없음"));
                 const auto& local = card.at("local");
                 for (const auto& text : DefenceTexts(card, best)) lines.push_back(Line(text));
-                if (armour) lines.push_back(Line(ArmourScaleText(card, best)));
+                if (armour) {
+                    if (const auto basis = DamageBasisText(card); !basis.empty()) lines.push_back(Line(basis));
+                    lines.push_back(Line(ArmourScaleText(card, best)));
+                }
                 if (local.value("weaponPhysMax", 0.0) > 0) lines.push_back(Line(std::format("물리 피해 {:g}–{:g}",
                     local.value("weaponPhysMin", 0.0), local.value("weaponPhysMax", 0.0))));
-                if (const auto needs = item.owned ? CraftNeedText(card) : std::string{}; !needs.empty()) {
+                if (const auto needs = item.owned ? NeedText(card, "craftRequirements") : std::string{}; !needs.empty()) {
                     // "요구치 감소" 옵션이 붙으면 실제 요구치가 더 낮아 바로 채워질 수 있다.
-                    const std::uint32_t color = item.requirementsMet ? 0 : 0xff5555ff;
+                    const std::uint32_t color = item.requirementsMet ? 0 : kUnmetColor;
                     lines.push_back(Line(std::format("화폐를 쓰면 {} 필요{}", needs, item.requirementsMet ? "" : " (모자람)"),
                         color, 0, Requirement));
-                    if (!item.requirementsMet) lines.push_back(Line("채울 때까지 수치와 옵션이 꺼집니다", color, 0, Requirement));
+                    if (!item.requirementsMet) lines.push_back(Line(kUnmetText, color, 0, Requirement));
                 }
             }
         } else if (!item.name.empty()) {

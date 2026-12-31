@@ -882,6 +882,19 @@ namespace SkyrimPoE::Core
         return std::max(0.0, base * (poeMaxEnergyShield / expLife));
     }
 
+    double ComputePoeEnergyShield(
+        double skyrimEnergyShield,
+        double baseSkyrimMaxHealth,
+        double poeMaxEnergyShield,
+        double expectedPoeLife) noexcept
+    {
+        const double skyrimMax = ComputeSkyrimMaxEnergyShield(baseSkyrimMaxHealth, poeMaxEnergyShield, expectedPoeLife);
+        if (!(skyrimMax > 0.0) || !(skyrimEnergyShield > 0.0)) {
+            return 0.0;
+        }
+        return poeMaxEnergyShield * std::min(1.0, skyrimEnergyShield / skyrimMax);
+    }
+
     MagickaScalingResult ComputeMagickaScaling(
         double baseSkyrimMaxMagicka,
         double poeMaxMana,

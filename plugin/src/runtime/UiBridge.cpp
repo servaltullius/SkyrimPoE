@@ -65,6 +65,7 @@
 #include "core/NativeBinding.h"
 #include "core/PassiveTree.h"
 #include "core/Config.h"
+#include "core/DamageConversion.h"
 #include "core/RulesPack.h"
 #include "core/UiBuildCheck.h"
 #include "core/UncutGems.h"
@@ -1959,9 +1960,13 @@ namespace SkyrimPoE::Runtime
                     st["charges"] = snap->charges;
                     st["maxCharges"] = snap->chargeRules.maximum;
                 }
-                st["poeMaxEs"] = std::round(snap->poeMaxEnergyShield);
-                st["esCurrent"] = std::round(es.current);
-                st["esMax"] = std::round(es.max);
+                // 생명력·마나와 같은 PoE 단위로 보낸다. 풀의 최대치는 창이 게임을 멈춘 동안 갱신되지 않아 스냅샷에서 읽는다.
+                const double baseHealth = std::max(1.0,
+                    static_cast<double>(player->AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kHealth)) -
+                        state.appliedHealthDelta);
+                st["esCurrent"] = std::round(Core::ComputePoeEnergyShield(
+                    es.current, baseHealth, snap->poeMaxEnergyShield, snap->expectedPoeLife));
+                st["esMax"] = std::round(snap->poeMaxEnergyShield);
                 st["armour"] = std::round(snap->armour);
                 st["evasion"] = std::round(AilmentRuntime::PlayerEvasion(*snap));
                 st["deflectionRating"] = std::round(snap->deflectionRating);

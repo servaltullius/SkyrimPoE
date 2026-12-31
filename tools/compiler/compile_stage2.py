@@ -512,7 +512,7 @@ def build_lang_packs() -> tuple[dict[str, Any], dict[str, Any]]:
             "MoltenShell": {"name": "용암 방패", "short": "방어도 비례 보호막으로 타격 피해 75% 흡수 후 화염 반사 폭발"},
             "Determination": {"name": "결의", "short": "[정신력 50] 고정 방어도 및 방어도 증폭 오라"},
             "Grace": {"name": "은총", "short": "[정신력 50] 고정 회피 및 회피 증폭 오라"},
-            "Discipline": {"name": "단련", "short": "[정신력 35] 최대 에너지 실드 및 ES 재충전 속도 증가 오라"},
+            "Discipline": {"name": "단련", "short": "[정신력 35] 최대 에너지 보호막 및 ES 재충전 속도 증가 오라"},
             "Hatred": {"name": "증오", "short": "[정신력 50] 물리 피해의 일정 비율을 추가 냉기 피해로 부여"},
             "Wrath": {"name": "진노", "short": "[정신력 50] 공격 번개 피해 추가 및 주문 번개 피해 증폭"},
             "Anger": {"name": "분노", "short": "[정신력 50] 공격 및 주문에 화염 피해 추가"},
@@ -539,7 +539,7 @@ def build_lang_packs() -> tuple[dict[str, Any], dict[str, Any]]:
         },
         "ui": {
             "exileLevel": "유배자 레벨",
-            "energyShield": "에너지 실드",
+            "energyShield": "에너지 보호막",
             "skillSlots": "스킬 칸",
             "linkedAttack": "연결 공격 칸",
             "equip": "장착",

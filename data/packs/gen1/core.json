@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "36f032d90b37e39f4af85ace8eacaf3da0c462dd12e3f9db79e10e9ad5124ce7",
+      "data/packs/gen1/gems.json": "530ae867af68a070c7a452c50207c1520dbe4e447a856caf76c5db7594c073c8",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -43558,7 +43558,7 @@
       "shape": "S8",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "켜 두면 {consume_frenzy_power_and_endurance_charge_every_x_ms/1000}초마다 충전을 종류별로 하나씩 소모합니다. 격분 충전이 있으면 스킬 속도가 {charge_mastery_skill_speed_+%_with_frenzy_charges}% 빨라지고, 권능 충전이 있으면 치명타 확률이 {charge_mastery_crit_chance_+%_final_with_power_charges}%, 인내 충전이 있으면 방어도·회피·에너지 실드가 {charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges}% 증폭됩니다."
+      "helpKo": "켜 두면 {consume_frenzy_power_and_endurance_charge_every_x_ms/1000}초마다 충전을 종류별로 하나씩 소모합니다. 격분 충전이 있으면 스킬 속도가 {charge_mastery_skill_speed_+%_with_frenzy_charges}% 빨라지고, 권능 충전이 있으면 치명타 확률이 {charge_mastery_crit_chance_+%_final_with_power_charges}%, 인내 충전이 있으면 방어도·회피·에너지 보호막이 {charge_mastery_armour_evasion_energy_shield_+%_final_with_endurance_charges}% 증폭됩니다."
     }
   }
 }

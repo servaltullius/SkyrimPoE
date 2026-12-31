@@ -30,7 +30,7 @@ POE_TEST("Grid formatter preserves UTF-8, affixes, rarity and unmet requirements
     input.requirementsMet = false;
     input.equipment = nlohmann::json{{"name", "검"}, {"rarity", "rare"}, {"itemLevel", 50},
         {"requirements", {{"level", 49}}}, {"implicit", nlohmann::json::array()}, {"affixes", nlohmann::json::array()}};
-    for (int i = 0; i < 13; ++i) (*input.equipment)["affixes"].push_back({{"type", "prefix"}, {"textKo", "피해 증가"}});
+    for (int i = 0; i < 12; ++i) (*input.equipment)["affixes"].push_back({{"type", "prefix"}, {"textKo", "피해 증가"}});
     const auto exact = BuildItemTooltipLines(input);
     POE_CHECK(exact.size() == 16 && exact[2].rgba == 0xff5555ff);
     POE_CHECK(std::string(exact.back().text) == "접두 · 피해 증가");
@@ -43,8 +43,9 @@ POE_TEST("Grid formatter preserves UTF-8, affixes, rarity and unmet requirements
     POE_CHECK(!nlohmann::json(text).dump().empty()); // throws on broken UTF-8
     POE_CHECK(lines.front().rgba == ItemRarityColor("rare") && lines.front().separatorBefore == 0);
     POE_CHECK(std::string(lines[1].text) == "아이템 레벨 50");
-    POE_CHECK(std::string_view(lines[2].text).starts_with("요구치") && lines[2].rgba == 0xff5555ff);
-    POE_CHECK(std::string(lines[3].text) == "접두 · 피해 증가");
+    POE_CHECK(std::string(lines[2].text) == "요구치 · 레벨 49 (모자람)" && lines[2].rgba == 0xff5555ff);
+    POE_CHECK(std::string(lines[3].text) == "채울 때까지 수치와 옵션이 꺼집니다" && lines[3].rgba == 0xff5555ff);
+    POE_CHECK(std::string(lines[4].text) == "접두 · 피해 증가");
     POE_CHECK(std::string(lines[14].text) == "접두 · 피해 증가");
     POE_CHECK(std::string(lines.back().text) == "…외 4줄(장비 탭)");
 }
@@ -54,7 +55,7 @@ POE_TEST("Grid formatter keeps fixed effects and uses the supplied gear key")
     ItemTooltip item;
     item.tracked = true;
     item.equipment = nlohmann::json{{"name", "검"}, {"rarity", "normal"}, {"itemLevel", 10},
-        {"requirements", nlohmann::json::object()},
+        {"requirements", {{"level", 10}}},
         {"implicit", nlohmann::json::array({{{"textKo", "명중"}, {"rollable", false}}})},
         {"affixes", nlohmann::json::array()}};
     item.charmSlots = 2;

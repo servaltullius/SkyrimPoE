@@ -185,7 +185,7 @@ def test_presets_home_and_cancel(preview_page):
     assert js("click('모두');pressed()") == ["모두"]
     js("document.querySelectorAll('.layout-row')[2].querySelector('.layout-seg button').click();0")
     assert js("pressed()") == []
-    assert js("q('.layout-row.is-picked b').textContent + q('.layout-row.is-picked small').textContent") == "적의 에너지 실드보이지 않습니다"
+    assert js("q('.layout-row.is-picked b').textContent + q('.layout-row.is-picked small').textContent") == "적의 에너지 보호막보이지 않습니다"
     drag("foe", 200, 200)
     js("click('처음 자리로');0")
     assert near(js("at('foe')"), [960, 134])

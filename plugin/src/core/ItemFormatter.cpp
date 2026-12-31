@@ -137,7 +137,7 @@ namespace SkyrimPoE::Core
             const double blk = std::max(0.0, computedSlot.baseBlockChance * std::max(0.0, 1.0 + s.localIncBlockPct / 100.0));
             if (arm > 0.5) card.baseStatLines.push_back("방어도: " + FormatNumber(arm, false));
             if (eva > 0.5) card.baseStatLines.push_back("회피: " + FormatNumber(eva, false));
-            if (es > 0.5) card.baseStatLines.push_back("에너지 실드: " + FormatNumber(es, false));
+            if (es > 0.5) card.baseStatLines.push_back("에너지 보호막: " + FormatNumber(es, false));
             if (blk > 0.5) card.baseStatLines.push_back("막기 확률: " + FormatNumber(blk, false) + "%");
         }
 

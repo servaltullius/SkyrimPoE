@@ -514,7 +514,7 @@
       ["힘 / 민첩 / 지능", `${s.str} / ${s.dex} / ${s.intel}`],
       ["PoE 생명력 / 마나", `${s.poeMaxLife} / ${s.poeMaxMana}`],
       ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold], ["물리 가시 피해", s.physicalThorns]] : []),
-      ["에너지 실드", `${s.esCurrent} / ${s.esMax}`],
+      ["에너지 보호막", `${s.esCurrent} / ${s.esMax}`],
       ["방어도 / 회피", `${s.armour} / ${s.evasion}`],
       ["화염 / 냉기 저항", `${s.fireResist}% / ${s.coldResist}%`],
       ["번개 / 카오스 저항", `${s.lightningResist}% / ${s.chaosResist}%`],
@@ -1142,7 +1142,7 @@
       single("초당 공격", n("weaponAttackRate"), 2);
       single("초당 피해", packets.reduce((sum, [, min, max]) => sum + (min + max) / 2, 0) * n("weaponAttackRate"), 1);
     }
-    for (const [label, key, unit] of [["방어도", "armour"], ["회피", "evasion"], ["에너지 실드", "energyShield"], ["막기 확률", "blockChance", "%"]]) {
+    for (const [label, key, unit] of [["방어도", "armour"], ["회피", "evasion"], ["에너지 보호막", "energyShield"], ["막기 확률", "blockChance", "%"]]) {
       if (n(key) > 0) single(label, n(key), 0, unit);
     }
     return figures;
@@ -2034,7 +2034,7 @@
     const s = (lastData && lastData.stats) || {};
     const rows = [
       ["힘", s.str, "is-minor"], ["민첩", s.dex, "is-minor"], ["지능", s.intel, "is-minor"], ["생명력", s.poeMaxLife], ["최대 PoE 마나", s.poeMaxMana],
-      ["에너지 실드", s.esMax, "", `${s.esCurrent ?? 0} / `], ["방어도", s.armour], ["회피", s.evasion], ["공격 막기", `${s.attackBlock ?? 0}%`],
+      ["에너지 보호막", s.esMax, "", `${s.esCurrent ?? 0} / `], ["방어도", s.armour], ["회피", s.evasion], ["공격 막기", `${s.attackBlock ?? 0}%`],
       ["화염", `${s.fireResist ?? 0}%`], ["냉기", `${s.coldResist ?? 0}%`], ["번개", `${s.lightningResist ?? 0}%`], ["카오스", `${s.chaosResist ?? 0}%`],
       ...(s.stunThreshold != null ? [["기절 한계치", s.stunThreshold, "is-extra"], ["물리 가시 피해", s.physicalThorns, "is-extra"]] : []),
     ];

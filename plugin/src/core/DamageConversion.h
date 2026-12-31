@@ -255,6 +255,13 @@ namespace SkyrimPoE::Core
         double poeMaxEnergyShield,
         double expectedPoeLife) noexcept;
 
+    // 스카이림 체력 단위로 든 에너지 보호막 풀(결정 70)의 남은 양을 PoE 단위로 되돌린다. 최대치를 넘지 않는다.
+    [[nodiscard]] double ComputePoeEnergyShield(
+        double skyrimEnergyShield,
+        double baseSkyrimMaxHealth,
+        double poeMaxEnergyShield,
+        double expectedPoeLife) noexcept;
+
     [[nodiscard]] MagickaScalingResult ComputeMagickaScaling(
         double baseSkyrimMaxMagicka,
         double poeMaxMana,
