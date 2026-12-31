@@ -44,6 +44,25 @@ namespace SkyrimPoE::Runtime
             DirectDamageScope& operator=(const DirectDamageScope&) = delete;
         };
 
+        // 엔진의 근접 타격에 실어 보내는 피해 하나
+        struct WeaponBlow
+        {
+            const RE::Actor* target;
+            float damage;  // 난이도 배율을 곱하기 전
+            const std::function<void(const std::function<void()>&)>& apply;
+            bool landed{};
+        };
+        thread_local WeaponBlow* t_blow = nullptr;
+
+        // 그 손의 근접 무기로 엔진의 근접 타격을 줄 수 있는지. 훅이 없으면 엔진의 무기 피해가 그대로 들어가므로 쓰지 않는다.
+        bool CanBlow(const RE::PlayerCharacter& player, bool offHand)
+        {
+            const auto* form = player.GetEquippedObject(offHand);
+            const auto* weapon = form ? form->As<RE::TESObjectWEAP>() : nullptr;
+            return weapon && weapon->IsMelee() && CombatHooks::ArePhysicalHitHooksInstalled() &&
+                !RE::TaskQueueInterface::ShouldUseTaskQueue();
+        }
+
         // 엔진은 소리가 붙은 폭발이 터질 때마다 카메라를 1.25초 흔든다(AE 43869가 ShakeCamera를 부름, 세기는 반경 × 0.001).
         // 우리 폭발은 연출뿐이라 폼에서 소리를 떼어 두고 같은 소리를 직접 튼다. 화면은 CameraShake만 흔든다(결정 522).
         // 주 갱신 스레드 전용.
@@ -135,6 +154,20 @@ namespace SkyrimPoE::Runtime
         // DllMain 로더 락 안에서 Address Library를 열지 않도록 함수 내부 static으로 지연 해석한다.
         static const REL::Relocation<Fn> fn{ REL::RelocationID(37673, 38627) };
         (void)fn(attacker, target, nullptr, leftHand);
+    }
+
+    bool SkillExecution::LandBlow(RE::Actor* target, RE::HitData* hit, const std::function<void()>& strike)
+    {
+        auto* blow = t_blow;
+        if (!blow || !hit || target != blow->target || hit->flags.any(RE::HitData::Flag::kPredictDamage)) return false;
+        t_blow = nullptr;  // 타격 하나에 한 번만 싣는다
+        blow->landed = true;
+        // 치명타와 은신 배율은 우리 피해에 들어 있지 않으므로 엔진이 알림을 띄우지 않게 한다.
+        hit->totalDamage = blow->damage;
+        hit->flags.reset(RE::HitData::Flag::kCritical, RE::HitData::Flag::kSneakAttack);
+        hit->flags.set(RE::HitData::Flag::kIgnoreCritical);
+        blow->apply(strike);
+        return true;
     }
 
     bool SkillExecution::IsAllyOfPlayer(const RE::PlayerCharacter* player, const RE::Actor* actor) noexcept
@@ -429,7 +462,8 @@ namespace SkyrimPoE::Runtime
         // 결정 113, 134, 140 + C-15: 피격 직전 적대 선기록 → 실제 피해 실행 → 0 감소(무적 등)면 기여 확정 생략!
         const bool wasHostile = g_killTracker && IsHostileForFirstHitReward(target, player);
         auto* av = target->AsActorValueOwner();
-        const double hpBefore = av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
+        const auto health = [&] { return av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0; };
+        double hpBefore = health(), hpAfter = hpBefore;
         const bool targetAlive = !target->IsDead() && (!av || hpBefore > 0.0);
         if (!targetAlive) {
             return false;
@@ -438,24 +472,41 @@ namespace SkyrimPoE::Runtime
             g_killTracker->RecordFirstHitHostility(targetId, wasHostile, targetAlive);
         }
 
+        const bool blow = origin == Origin::MainHandBlow || origin == Origin::OffHandBlow;
+        const bool secondary = blow || origin == Origin::SecondaryAttack;
+        const std::function<void(const std::function<void()>&)> apply = [&](const std::function<void()>& strike) {
+            const DirectDamageScope scope;
+            const Core::KillTracker::DirectHitScope contribution(g_killTracker, targetId);
+            const BloodLossRuntime::Observation bloodLoss(target, origin != Origin::Totem && snap && snap->passiveAilments.choiceRules ?
+                BloodLossRuntime::Damage{ hitRes, isDamageOverTime, generation } : BloodLossRuntime::Damage{});
+            // The weapon's enchantment may already have hurt the target inside the engine's melee hit.
+            hpBefore = health();
+            // The death callback may run inside the engine call. Capture post-defence, pre-HP-cap
+            // damage with difficulty, but never replay weapon-hit procs for a secondary.
+            if (secondary && !isDamageOverTime && hpBefore > 0.0 && hitRes.remainingHealthDamage > 0.0 &&
+                snap && snap->passiveAilments.choiceRules) {
+                NativeAttackRuntime::NoteSecondaryAttack(targetId, hpBefore, hitRes.remainingHealthDamage * engineDiffMult);
+            }
+            strike();
+            hpAfter = health();
+        };
+        const float engineDamage = hitRes.remainingHealthDamage > 0.0 ? static_cast<float>(hitRes.EngineDamage()) : 0.0f;
+        bool landed = false;
+        if (blow && CanBlow(*player, origin == Origin::OffHandBlow)) {
+            WeaponBlow weapon{ target, engineDamage, apply };
+            auto* outer = std::exchange(t_blow, &weapon);
+            DealWeaponHit(player, target, origin == Origin::OffHandBlow);
+            t_blow = outer;
+            landed = weapon.landed;
+        }
+
         double actualHpLoss = 0.0;
         if (hitRes.remainingHealthDamage > 0.0) {
-            {
-                const DirectDamageScope scope;
-                const Core::KillTracker::DirectHitScope contribution(g_killTracker, targetId);
-                const BloodLossRuntime::Observation bloodLoss(target, origin != Origin::Totem && snap && snap->passiveAilments.choiceRules ?
-                    BloodLossRuntime::Damage{ hitRes, isDamageOverTime, generation } : BloodLossRuntime::Damage{});
-                // The death callback may run inside DoDamage. Capture post-defence, pre-HP-cap
-                // damage with difficulty, but never replay weapon-hit procs for a secondary.
-                if (origin == Origin::SecondaryAttack && !isDamageOverTime && hpBefore > 0.0 &&
-                    snap && snap->passiveAilments.choiceRules) {
-                    NativeAttackRuntime::NoteSecondaryAttack(targetId, hpBefore, hitRes.remainingHealthDamage * engineDiffMult);
-                }
-                // A zero-life totem acts at its last position with no live actor. Do not turn
-                // those delayed kills into player kills by substituting the player.
-                (void)target->DoDamage(static_cast<float>(hitRes.EngineDamage()), origin == Origin::Totem ? totemActor : player, false);
-            }
-            const double hpAfter = av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
+            // The engine refuses a melee hit on a target outside the player's combat group.
+            // A zero-life totem acts at its last position with no live actor. Do not turn
+            // those delayed kills into player kills by substituting the player.
+            if (!landed && !target->IsDead())
+                apply([&] { (void)target->DoDamage(engineDamage, origin == Origin::Totem ? totemActor : player, false); });
             actualHpLoss = std::max(0.0, hpBefore - hpAfter);
             if (target->IsDead() && actualHpLoss <= 0.0) {
                 actualHpLoss = hitRes.remainingHealthDamage;
@@ -469,8 +520,7 @@ namespace SkyrimPoE::Runtime
         const double hitLoss = hitRes.HitLoss(actualHpLoss, engineDiffMult);
         // 사망 통지가 DoDamage 안에서 먼저 오더라도 그 공격이 실제로 줄인 생명력만 공유한다.
         if (origin != Origin::Totem && hitRes.ChaosDealt() > 0 && WarcryRuntime::IsLinkActive(generation)) {
-            const double observed = av ? std::clamp(hpBefore - av->GetActorValue(RE::ActorValue::kHealth),
-                0.0, std::max(0.0, hpBefore)) : 0.0;
+            const double observed = std::clamp(hpBefore - hpAfter, 0.0, std::max(0.0, hpBefore));
             WarcryRuntime::OnChaosDamage(target, hitRes.ChaosLoss(observed, engineDiffMult), generation);
         }
         if (damageDealtBeforeDifficulty) {
@@ -485,12 +535,12 @@ namespace SkyrimPoE::Runtime
         }
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
         if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
-            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor);
+            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor, landed);
         }
         if (confirmedLoss > 0.0 && !isDamageOverTime) {
-            const bool contact = sendHitReaction && origin == Origin::SecondaryAttack;
+            const bool contact = sendHitReaction && secondary;
             HitImpact::Strike(*target, { .lost = hitRes.absorbedByEs + hitLoss, .type = dominantType,
-                .physical = contact || physicalFraction >= Core::kFleshShare, .blood = actualHpLoss > 0.0, .weapon = contact, .from = totemActor });
+                .physical = contact || physicalFraction >= Core::kFleshShare, .blood = actualHpLoss > 0.0, .weapon = contact, .landed = landed, .from = totemActor });
             BodyLook::Hit(target, dominantType);
         }
         return confirmedLoss > 0.0;

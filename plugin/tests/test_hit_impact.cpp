@@ -14,6 +14,8 @@ namespace
 {
     constexpr float kFrame = 1.0f / 60.0f;
 
+    constexpr float kSeen = 0.1f;  // 이보다 작게 남은 꺾임은 눈에 띄지 않는다
+
     float Size(const HitJolt& jolt) { return std::hypot(jolt.X(), jolt.Y()); }
 }
 
@@ -33,12 +35,13 @@ POE_TEST("A hit pushes the body away once and it settles without swinging back (
             peak = Size(jolt);
             peakAt = t;
         }
-        still = t;
+        if (Size(jolt) > kSeen) still = t;
     }
+    POE_CHECK(!jolt.Moving());
     POE_CHECK_NEAR(peak, 1.0, 0.01);
     POE_CHECK_NEAR(peakAt, HitJolt::kPeakSec, 0.003);
     POE_CHECK_NEAR(jolt.X() / jolt.Y(), 0.75, 0.01);
-    POE_CHECK(still > 0.2f && still < 0.45f);
+    POE_CHECK(still > 0.2f && still < 0.35f);
 }
 
 POE_TEST("The jolt does not depend on the frame rate")
@@ -50,6 +53,33 @@ POE_TEST("The jolt does not depend on the frame rate")
         return jolt.X();
     };
     for (const float seconds : { 0.03f, 0.1f, 0.2f }) POE_CHECK_NEAR(after(1, seconds), after(24, seconds), 1e-4);
+}
+
+POE_TEST("The head and the arms stay behind the chest and then swing past it (decision 581)")
+{
+    HitBend bend;
+    POE_CHECK(!bend.Moving() && bend.LagX() == 0.0f);
+    bend.Kick(1.0f, 0.0f, 1.0f);
+    constexpr float kFine = 0.001f;
+    float behind = 0.0f, past = 0.0f, behindAt = 0.0f, pastAt = 0.0f, chest = 0.0f, still = 0.0f;
+    for (float t = kFine; t < 1.5f && bend.Moving(); t += kFine) {
+        bend.Step(kFine);
+        chest = std::max(chest, bend.Chest().X());
+        if (bend.LagX() < behind) { behind = bend.LagX(); behindAt = t; }
+        if (bend.LagX() > past) { past = bend.LagX(); pastAt = t; }
+        if (std::max(bend.Chest().X(), bend.Chest().X() + bend.LagX()) > kSeen) still = t;
+    }
+    POE_CHECK_NEAR(chest, 1.0, 0.01);
+    POE_CHECK(behind < -0.3f && past > 0.3f);
+    POE_CHECK(behindAt < HitJolt::kPeakSec && pastAt > HitBend::kFollowSec);
+    POE_CHECK(still < 0.7f && !bend.Moving());
+
+    HitBend whirl;  // 회오리처럼 연달아 맞아도 머리와 팔이 멀리 가지 않는다
+    for (int frame = 0; frame < 120; ++frame) {
+        if (frame % 2 == 0) whirl.Kick(1.0f, 0.0f, 1.0f);
+        whirl.Step(kFrame);
+        POE_CHECK(std::abs(whirl.LagX()) <= HitJolt::kMost + 1e-4f);
+    }
 }
 
 POE_TEST("Fast hits keep the body moving within the limit")

@@ -14,6 +14,7 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/EquipmentSync.h"
+#include "runtime/HitImpact.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
@@ -624,7 +625,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                 Scope<const Packet*> suppress(g_noExtraction, projectile || part == Part::Blade ? &damage : nullptr);
                 Scope<Extraction*> capture(g_extraction, part == Part::Extract ? &extraction : nullptr);
                 if (!SkillExecution::DealDirectSkillDamage(target, amount, type, false, false, false, fraction, &damage,
-                        penetration, &stats, part == Part::Strike, &dealt, SkillExecution::Origin::SecondaryAttack,
+                        penetration, &stats, part == Part::Strike, &dealt,
+                        part == Part::Strike ? SkillExecution::Blow(hand == Hand::Off) : SkillExecution::Origin::SecondaryAttack,
                         std::nullopt, &physical)) return false;
             }
             if (!Current(scene, player)) return false;
@@ -1091,7 +1093,10 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             shot.struck.push_back(id);
             const auto factor = (shot.forked ? skill.forkedProjectileDamageMult : 1) *
                 (shot.chained ? skill.afterChainDamageMult : 1) * (shot.pierced ? skill.piercedEnemyDamageMult : 1);
-            (void)Hit(scene, player, shot.cast, actor.get(), Part::Knife, shot.hand, factor);
+            {
+                const HitImpact::Contact contact{ *actor, end };
+                (void)Hit(scene, player, shot.cast, actor.get(), Part::Knife, shot.hand, factor);
+            }
             Fx::Play(shot.cast.spectral ? Fx::kKnifeHitShadow : Fx::kKnifeHit, end, 0.85f, Core::kKnifeHitSec, shot.direction);
             if (skill.alwaysPierce || shot.pierced < skill.pierceCount ||
                 100 * Roll() < skill.projectilePierceChancePct + skill.supportPierceChancePct) {

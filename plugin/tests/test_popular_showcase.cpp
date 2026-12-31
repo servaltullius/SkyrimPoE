@@ -213,6 +213,7 @@ void CheckDevPopularShowcase(const DataPack& pack)
     };
     replay(Demo::kSteps, true);
     replay(Demo::kConditionSteps, false);
+    replay(Demo::kWeaponSteps, false);
     unsigned expected{};
     for (const auto& key : GemForms::kDevelopmentKeys) {
         if (key.localFormId < 0x964 || key.localFormId > 0x9A3) continue;

@@ -441,7 +441,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             if (delivery == Delivery::Pursuit && !Pursuing(cast)) return false;
             if (!SkillExecution::DealDirectSkillDamage(target, amount, type, Sword::Direct(delivery), false, false,
                     Core::PhysicalDamageFraction(damage), &damage, penetration, &stats, delivery != Delivery::Area, &dealt,
-                    SkillExecution::Origin::SecondaryAttack, std::nullopt, &physical) ||
+                    delivery == Delivery::Area ? SkillExecution::Origin::SecondaryAttack : SkillExecution::Blow(cast.left != other),
+                    std::nullopt, &physical) ||
                 cast.generation != CombatHooks::CombatGeneration()) return false;
             if (delivery != Delivery::Area) RallyRuntime::OnMeleeHit(target, cast.bonus, true);
             PassiveRuntime::RecordHit({ target, critical, true, &stats, cast.generation,

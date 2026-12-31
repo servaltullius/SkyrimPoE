@@ -87,6 +87,10 @@
             Clock::time_point nextBeat{};       // 되풀이하는 동작의 다음 때
             unsigned beats = 0;
             std::map<RE::FormID, float> lifeSeen;  // 바로 앞 프레임에 본 표적의 생명
+            bool lively = false;                // 세운 적이 숨 쉬고 움찔한다. AI를 끄면 동작까지 멈춘다
+            float refillLife = 0.0f;            // 0보다 크면 최대 생명이 이 값 이상인 적은 절반까지 줄 때마다 다시 채운다
+            std::map<RE::FormID, float> wounds; // 이 장면에서 줄어든 표적의 생명. 그 사이 회복한 것은 빼지 않는다
+            std::uint32_t bent = 0;             // 장면을 시작할 때까지 꺾어서 그린 몸
             float hardestHit = 0.0f;            // 한 프레임에 가장 크게 줄어든 표적의 생명. 이어지는 피해가 섞이지 않는다
             double damageAtCast = 0.0;          // 마지막 손 시전 때 젬의 계산 피해
             float plainHit = 0.0f;              // 견줄 때 앞 장면의 hardestHit와 damageAtCast
@@ -320,6 +324,37 @@
             seen.player = here;
         }
 
+        // 적이 숨 쉬고 움찔하되 걷거나 때리지 않게 한다. AI를 끄면 동작까지 멈춰 맞아도 마네킹처럼 서 있고, SetRestrained로
+        // 묶으면 엔진이 비틀거림을 거절한다.
+        void HoldShowcaseFoe(RE::Actor& foe, bool hold)
+        {
+            using Flag = RE::Actor::BOOL_FLAGS;
+            foe.GetActorRuntimeData().boolFlags.set(hold, Flag::kAttackingDisabled, Flag::kCastingDisabled);
+            constexpr auto kStill = static_cast<RE::ACTOR_LIFE_STATE>(9);  // SetDontMove가 쓰는 생존 상태
+            const auto* state = foe.AsActorState();
+            if (!state || (state->GetLifeState() == kStill) == hold) return;
+            static const REL::Relocation<void(RE::Actor*, bool)> dontMove{ REL::ID(Addresses::kAeDontMoveId) };
+            dontMove(&foe, hold);
+        }
+
+        void KeepShowcaseFoes()
+        {
+            for (std::size_t i = 0; i < g_melee.targets.size(); ++i) {
+                const auto& handle = g_melee.targets[i];
+                const auto foe = handle.get();
+                if (!foe || foe->IsDead() || handle == g_showcase.fighter || handle == g_showcase.pinned) continue;
+                HoldShowcaseFoe(*foe, true);
+                if (!foe->IsAIEnabled()) foe->EnableAI(true);
+                constexpr float kStray = 120.0f;  // 비틀거려 밀려난 만큼은 그대로 둔다
+                if (i < g_showcase.crowdAt.size() && foe->GetPosition().GetDistance(g_showcase.crowdAt[i]) > kStray) foe->SetPosition(g_showcase.crowdAt[i], true);
+                auto* values = foe->AsActorValueOwner();
+                const float most = values->GetPermanentActorValue(RE::ActorValue::kHealth), left = values->GetActorValue(RE::ActorValue::kHealth);
+                if (g_showcase.refillLife <= 0.0f || most < g_showcase.refillLife || left > most * 0.5f) continue;
+                values->RestoreActorValue(RE::ActorValue::kHealth, most - left);
+                g_showcase.lifeSeen[foe->GetFormID()] = most;
+            }
+        }
+
         void ProtectShowcase(RE::PlayerCharacter* player)
         {
             constexpr float kRadius = 5000.0f;
@@ -351,11 +386,14 @@
                 if (!target) continue;
                 const float life = target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
                 const auto [seen, fresh] = g_showcase.lifeSeen.try_emplace(target->GetFormID(), life);
-                if (!fresh) g_showcase.hardestHit = std::max(g_showcase.hardestHit, std::exchange(seen->second, life) - life);
+                const float lost = fresh ? 0.0f : std::exchange(seen->second, life) - life;
+                g_showcase.hardestHit = std::max(g_showcase.hardestHit, lost);
+                if (lost > 0.01f) g_showcase.wounds[target->GetFormID()] += lost;
             }
+            if (g_showcase.lively) KeepShowcaseFoes();
             // 꺼 둔 표적의 AI가 장면 도중에 다시 켜지면 플레이어를 때려눕혀 활을 쏘지 못한다.
             for (const auto& handle : g_melee.targets) {
-                if (handle == g_showcase.fighter) continue;
+                if (handle == g_showcase.fighter || g_showcase.lively) continue;
                 if (const auto target = handle.get(); target && target->IsAIEnabled()) {
                     LogInfo(std::format("showcase: 표적 {:08X}의 AI가 켜져 다시 끔.", target->GetFormID()));
                     target->EnableAI(false);
@@ -576,11 +614,17 @@
                             values->GetPermanentActorValue(RE::ActorValue::kStamina) - values->GetActorValue(RE::ActorValue::kStamina)));
                     }
                     const auto impact = HitImpact::GetStatsForTest();
-                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine > was.jolts + was.marks + was.held + was.byEngine) {
-                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}, 밀지 않음 {}, 엔진이 낸 타격 {}.", show.scene,
-                            impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, impact.held - was.held,
-                            impact.byEngine - was.byEngine));
+                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine + impact.landed > was.jolts + was.marks + was.held + was.byEngine + was.landed) {
+                        const auto reaction = HitReaction::GetStatsForTest();
+                        const auto bent = BodyBend::DrawnForTest() - show.bent;
+                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 움찔 {}.", show.scene,
+                            impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, bent, impact.held - was.held,
+                            impact.byEngine - was.byEngine, impact.landed - was.landed, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns));
+                        // 밀었다고 세기만 하고 화면의 몸은 굳어 있던 적이 있다(2026-12-31).
+                        if (show.lively && impact.jolts > was.jolts && bent < 3) ShowcaseFailed(std::format("{}: 맞은 몸이 꺾이지 않음", show.scene));
                     }
+                    show.bent = BodyBend::DrawnForTest();
+                    show.wounds.clear();
                     show.scene = name;
                     show.impacts = impact;
                     show.reactions = HitReaction::GetStatsForTest();

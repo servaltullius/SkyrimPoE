@@ -64,6 +64,7 @@
 #include "runtime/InfusionRuntime.h"
 #include "runtime/BreachRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
+#include "runtime/BodyBend.h"
 #include "runtime/BodyLook.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
@@ -523,6 +524,7 @@ namespace
         Runtime::RetinueRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
         Runtime::MeleeReachRuntime::Install(&g_statEngine);
         Runtime::SummonLimitRuntime::Install(&g_statEngine);
+        Runtime::BodyBend::Install();
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
         Runtime::InfusionRuntime::Initialize(&g_statEngine);

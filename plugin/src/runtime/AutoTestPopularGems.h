@@ -141,6 +141,20 @@ namespace SkyrimPoE::Runtime::PopularShowcase
         { Action::Power, 3, "gem.PainOffering", "고통의 공물 · 부활 뒤 한 기를 희생", 0.7f },
     };
 
+    // scenes=impacts에서 엔진의 근접 타격으로 주는 무기 스킬만 짧게 본다.
+    inline constexpr Step kWeaponSteps[] = {
+        { Action::Mace },
+        { Action::Power, 3, "gem.ArmourBreaker", "방어구 파괴자", 2.0f },
+        { Action::Power, 6, "gem.Sunder", "산산조각", 2.3f },
+        { Action::SwordPair },
+        { Action::Power, 6, "gem.GladiatorsProwess", "검투사의 기량", 2.3f },
+        { Action::Power, 5, "gem.BloodiedBlade", "피 묻은 칼날", 2.1f },
+        { Action::Dagger },
+        { Action::Power, 7, "gem.ShadowAssault", "그림자 공격", 3.0f },
+        { Action::Sword },
+        { Action::Heavy, kBlade, "gem.Eviscerate", "내장 적출", 3.4f, {}, {}, Given::Frenzy },
+    };
+
     // 조건이 없을 때의 모습은 위의 표와 0.5의 장면에 있다. 여기서는 조건을 갖춘 모습만 이어서 보인다.
     inline constexpr Step kConditionSteps[] = {
         { Action::Sword },

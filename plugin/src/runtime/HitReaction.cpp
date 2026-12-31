@@ -31,7 +31,7 @@ namespace SkyrimPoE::Runtime
             // 기록한 큐 세대. 되돌리기·안전 제거로 세대가 바뀌면 그 전의 타격은 버린다.
             std::uint64_t generation = 0;
             double maxHitSkyrim = 0.0;
-            // 우리 직접 피해의 수(타격마다 적중 이벤트 하나). 엔진 근접 타격(강한 기절만 알려 옴)은 엔진이 이벤트와 전투를 처리한다.
+            // 우리 직접 피해의 수(타격마다 적중 이벤트 하나). 엔진 근접 타격은 엔진이 이벤트와 전투를 처리하므로 세지 않는다.
             std::uint32_t skillHits = 0;
             bool heavyStun = false;
         };
@@ -152,7 +152,7 @@ namespace SkyrimPoE::Runtime
 
             // 결정 236: 적대·범죄 전환(결정 112의 "따로 걸어 줌"). 지도 몬스터는 결정 181대로 처음부터 적이라 전투를 건다.
             if (hit.skillHits == 0) {
-                // 엔진 타격의 강한 기절만 처리한다.
+                // 엔진 타격이다. 경직만 처리한다.
             } else if (!SkillExecution::IsHostileForFirstHitReward(target, player)) {
                 // 이미 전투 중(도망 포함)인 피해자에게는 다시 보내지 않는다. 같은 폭행으로 현상금이 거듭 붙지 않게 한다.
                 bool send = !target->IsInCombat();
@@ -191,6 +191,10 @@ namespace SkyrimPoE::Runtime
                 return;
             }
             if (hit.maxHitSkyrim <= 0.0 || g_config->skillFlinchMagnitude <= 0.0) {
+                return;
+            }
+            // 엔진의 근접 타격이 이미 비틀거리게 했으면 작은 경직으로 덮지 않는다.
+            if (const auto* state = target->AsActorState(); hit.skillHits == 0 && state && state->IsStaggered()) {
                 return;
             }
             // 분모는 임시 변화까지 더한 실제 최대 체력
@@ -288,10 +292,10 @@ namespace SkyrimPoE::Runtime
         });
     }
 
-    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from) noexcept
+    void HitReaction::OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from, bool byEngine) noexcept
     {
         if (std::isfinite(hitSkyrim) && hitSkyrim > 0.0) {
-            Record(target, hitSkyrim, true, false, from);
+            Record(target, hitSkyrim, !byEngine, false, from);
         }
     }
 

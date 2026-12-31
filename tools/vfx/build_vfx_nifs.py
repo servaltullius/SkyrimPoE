@@ -1164,17 +1164,18 @@ class Matter:
 
 
 ICE_MATTER = Matter(r"textures\effects\FXWhite.dds", r"textures\effects\GlacierSlabSmall_n.dds", 64.0, env=r"textures\cubemaps\ShinyContrast_e.dds",
-             through=r"textures\effects\IceSpellBacklight.dds", paint=1.0, hue=1.0, level=0.0, tone=(0.62, 0.80, 0.97), glow=(0.46, 0.70, 1.0, 0.20),
-             gloss=500.0, shine=(0.90, 0.95, 1.0, 2.0), rim=3.0, mirror=1.2, clear=0.88)
+             through=r"textures\effects\IceSpellBacklight.dds", paint=1.0, hue=1.0, level=0.0, tone=(0.42, 0.54, 0.66), glow=(0.46, 0.70, 1.0, 0.20),
+             gloss=500.0, shine=(0.90, 0.95, 1.0, 2.0), rim=3.0, mirror=0.9, clear=0.72)
 # Ice thick enough to have cracks and dirt in it: the pillars of a wall, a comet, the core of a bomb.
 GLACIER_MATTER = Matter(r"textures\landscape\GlacierSlab.dds", r"textures\landscape\GlacierSlab_n.dds", 74.0, env=r"textures\cubemaps\ShinyContrast_e.dds",
                         through=r"textures\landscape\GlacierSubSurface.dds", paint=0.40, hue=0.15, level=1.0, glow=(0.80, 0.92, 1.0, 0.55), gloss=300.0, shine=(0.80, 0.86, 0.92, 1.2), rim=3.0, mirror=0.8)
 # The same ice for pieces that vanish one by one. The slab's picture keeps its gloss in the alpha channel, which the alpha test would read as holes, so these take plain white under the slab's relief.
 GLACIER_CHIPS = Matter(r"textures\effects\FXWhite.dds", r"textures\landscape\GlacierSlab_n.dds", 74.0, env=r"textures\cubemaps\ShinyContrast_e.dds", through=r"textures\landscape\GlacierSubSurface.dds",
                        paint=0.60, hue=0.20, level=0.80, tone=(0.60, 0.70, 0.78), glow=(0.80, 0.92, 1.0, 0.30), gloss=300.0, shine=(0.80, 0.86, 0.92, 1.2), rim=3.0, mirror=0.8)
-# Clear ice: deep blue where it is thick, pale and see-through towards the tips. The colour is all in the paint (make_clear). Drawn by add_ice, which lights up its edges.
+# Clear ice: dark where it is thick, see-through towards the tips. The colour is all in the paint (make_clear). Drawn by add_ice, which lights up its edges.
+# The paint stays dark on purpose. The noon sun is several times brighter than white paint can take, and a pale body burns out to a flat white lump (compared in game, 2026-12-31).
 CLEAR_ICE = Matter(r"textures\effects\FXWhite.dds", r"textures\effects\GlacierSlabSmall_n.dds", 46.0, env=r"textures\cubemaps\ShinyContrast_e.dds", through=r"textures\effects\IceSpellBacklight.dds",
-                   paint=1.0, hue=1.0, level=0.0, glow=(0.46, 0.70, 1.0, 0.20), gloss=500.0, shine=(0.90, 0.95, 1.0, 2.2), rim=3.0, mirror=1.3, clear=1.0)
+                   paint=1.0, hue=1.0, level=0.0, glow=(0.46, 0.70, 1.0, 0.20), gloss=500.0, shine=(0.90, 0.95, 1.0, 2.2), rim=3.0, mirror=0.8, clear=1.0)
 STONE_MATTER = Matter(r"textures\landscape\mountains\MountainSlab02.dds", r"textures\landscape\mountains\MountainSlab02_N.dds", 120.0,
                gloss=187.0, shine=(0.37, 0.37, 0.37, 1.0), hue=0.25)
 EARTH_MATTER = Matter(r"textures\landscape\dirtcliffs\DirtCliffs01.dds", r"textures\landscape\dirtcliffs\DirtCliffs01_n.dds", 110.0, hue=0.20, gloss=30.0, shine=(0.3, 0.3, 0.3, 0.4))
@@ -2503,7 +2504,8 @@ SLAB = ((0.0, 0.0), (0.02, 0.88), (0.50, 1.0), (0.98, 0.80), (1.0, 0.0))
 NEEDLE = ((0.0, 0.80), (0.20, 1.0), (0.56, 0.60), (1.0, 0.0))
 PRISM = ((0.0, 0.90), (0.72, 1.0), (0.87, 0.56), (1.0, 0.0))
 SHARD = ((0.0, 0.0), (0.34, 1.0), (0.62, 0.72), (1.0, 0.0))
-DEEP_BLUE, PALE_BLUE = (30, 74, 128), (214, 236, 252)  # Thick and thin clear ice.
+DEEP_BLUE, PALE_BLUE = (26, 46, 70), (96, 118, 140)  # Thick and thin clear ice.
+ICE_EDGE = 0.27  # The light along the edges of clear ice where add_ice is asked for edge 1.
 
 
 def make_hewn(foot: Sequence[float], way: Sequence[float], long: float, wide: float, outline: Sequence[tuple[float, float]], seed: int, *, sides: int = 7, rough: float = 0.22,
@@ -2565,7 +2567,7 @@ def make_hewn(foot: Sequence[float], way: Sequence[float], long: float, wide: fl
 
 def make_clear(foot: Sequence[float], way: Sequence[float], long: float, wide: float, outline: Sequence[tuple[float, float]], seed: int, *, thick: bool = False, **cut) -> Mesh:
     """A piece of clear ice for add_ice. A thick one is darker and hardly shows what is behind it."""
-    return make_hewn(foot, way, long, wide, outline, seed, tones=((12, 44, 92), (150, 196, 232)) if thick else (DEEP_BLUE, PALE_BLUE), clear=(252, 236) if thick else (250, 165), **cut)
+    return make_hewn(foot, way, long, wide, outline, seed, tones=((14, 28, 48), (76, 98, 120)) if thick else (DEEP_BLUE, PALE_BLUE), clear=(236, 190) if thick else (190, 80), **cut)
 
 
 def swollen(mesh: Mesh, by: float) -> Mesh:
@@ -2582,10 +2584,10 @@ def swollen(mesh: Mesh, by: float) -> Mesh:
 
 
 def add_ice(model: "EffectModel", label: str, mesh: Mesh, *, duration: float, alpha: Sequence[tuple[float, float]], edge: float = 0.55, lit: Sequence[tuple[float, float]] = (), **moves) -> None:
-    """Clear ice: the body itself and a cold light along its edges. lit is how that light comes and goes; it follows the body when left out."""
+    """Clear ice: the body itself and a cold light along its edges, at most about 1 strong. lit is how that light comes and goes; it follows the body when left out."""
     model.body(label, mesh, CLEAR_ICE, duration=duration, alpha=alpha, **moves)
     glow = [(p, uv, (255, 255, 255, 255)) for p, uv, _ in swollen(outward(mesh), 0.15)[0]], outward(mesh)[1]
-    model.layer(f"{label}Edge", glow, GLOW, duration=duration, strength=edge, tint=(0.58, 0.78, 1.0), rim=True, one_sided=True, alpha=lit or alpha, **moves)
+    model.layer(f"{label}Edge", glow, GLOW, duration=duration, strength=ICE_EDGE * edge, tint=(0.58, 0.78, 1.0), rim=True, one_sided=True, alpha=lit or alpha, **moves)
 
 
 def outward(mesh: Mesh) -> Mesh:
@@ -7678,23 +7680,30 @@ def make_side_splash(count: int, start: float, length: tuple[float, float], widt
 
 
 def build_hit_mark(kind: str) -> bytes:
-    """The moment a blow lands, for every skill that has no mark of its own: a white-hot needle flash in the colour of the damage and what the body gives off. Origin in the wound, +Y the way of the blow, reach about 70.
+    """The moment a blow lands, for every skill that has no mark of its own: a white-hot heart in the colour of the damage and what the body gives off. Origin in the wound, +Y the way of the blow, reach about 70.
 
-    Cut and Crush draw blood. Hard is a body without any: bone, metal, stone, chitin.
+    Cut and Crush draw blood. Hard is a body without any: bone, metal, stone, chitin. These three flash in straight needles, the way a weapon does.
+    An element has no needles. Fire throws flames back, cold bursts into splinters and a ring of frost, lightning only forks, chaos curls.
     """
     model = EffectModel(f"Hit{kind}", loop=False)
     end = SHOW_SEC["kHitMarkSec"]
     core, air = {"Cut": ((1.0, 0.86, 0.80), (1.0, 0.09, 0.06)), "Crush": ((1.0, 0.86, 0.80), (1.0, 0.09, 0.06)), "Hard": ((1.0, 0.92, 0.78), (1.0, 0.56, 0.26)), "Fire": ((1.0, 0.84, 0.56), (1.0, 0.44, 0.14)),
                  "Cold": ((0.90, 0.96, 1.0), (0.40, 0.62, 1.0)), "Lightning": ((0.86, 0.86, 1.0), (0.30, 0.28, 1.0)), "Chaos": ((0.96, 0.86, 1.0), (0.52, 0.16, 0.86))}[kind]
-    long = kind == "Cut"
-    needles = [make_star(11 if long else 17, 40.0 if long else 58.0, 4.4, 5), make_glow_ball(34.0, 34.0, 0.0)]
-    rays = [make_star(13, 66.0 if long else 80.0, 5.0, 18)]
-    if long:  # A blade leaves a line, not a point.
-        needles.append(make_spear((-36.0, 0.0, 0.0), (42.0, 0.0, 0.0), 8.0, full=0.35))
-        rays.append(make_spear((-56.0, 0.0, 0.0), (68.0, 0.0, 0.0), 10.0, full=0.35))
-    model.layer("Air", make_glow_ball(150.0, 150.0, 0.0), GLOW, duration=0.16, strength=0.85, tint=air, soft=14.0, haze=True, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.16, 0.0)])
-    model.layer("Rays", merged(rays), GLOW, duration=0.15, strength=1.7, tint=air, soft=6.0, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.15, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.15, 1.1)])
-    model.layer("Needles", merged(needles), GLOW, duration=0.12, strength=2.6, tint=core, soft=6.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.12, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.12, 0.85)])
+    long, weapon = kind == "Cut", kind in ("Cut", "Crush", "Hard")
+    needles = [make_glow_ball(34.0, 34.0, 0.0) if weapon else make_glow_ball(74.0, 74.0, 0.0)]
+    if weapon:
+        needles.append(make_star(11 if long else 17, 40.0 if long else 58.0, 4.4, 5))
+        rays = [make_star(13, 66.0 if long else 80.0, 5.0, 18)]
+        if long:  # A blade leaves a line, not a point.
+            needles.append(make_spear((-36.0, 0.0, 0.0), (42.0, 0.0, 0.0), 8.0, full=0.35))
+            rays.append(make_spear((-56.0, 0.0, 0.0), (68.0, 0.0, 0.0), 10.0, full=0.35))
+        model.layer("Rays", merged(rays), GLOW, duration=0.15, strength=1.7, tint=air, soft=6.0, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.15, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.15, 1.1)])
+    if weapon:
+        model.layer("Air", make_glow_ball(150.0, 150.0, 0.0), GLOW, duration=0.16, strength=0.85, tint=air, soft=14.0, haze=True, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.16, 0.0)])
+        model.layer("Needles", merged(needles), GLOW, duration=0.12, strength=2.6, tint=core, soft=6.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.12, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.12, 0.85)])
+    else:  # No needles carry the flash, so the light itself has to be as large as a weapon's.
+        model.layer("Air", make_glow_ball(230.0, 230.0, 0.0), GLOW, duration=0.26, strength=1.15, tint=air, soft=14.0, haze=True, alpha=[(0.0, 0.8), (0.03, 1.0), (0.12, 0.6), (0.26, 0.0)])
+        model.layer("Heart", merged(needles), GLOW, duration=0.18, strength=3.2, tint=core, soft=6.0, alpha=[(0.0, 1.0), (0.08, 0.9), (0.18, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.18, 0.8)])
     fall = [(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 5.0)), (0.34, (0.0, 0.0, -12.0)), (end, (0.0, 0.0, -56.0))]
     if kind in ("Cut", "Crush"):
         burst = [(0.0, 0.0), (0.02, 0.6), (0.05, 1.0), (0.16, 0.95), (0.36, 0.0)]
@@ -7708,24 +7717,32 @@ def build_hit_mark(kind: str) -> bytes:
         drops = merged([make_drops(16 if long else 24, 16.0, 70.0, 6.4, 7, low=-0.5), make_cone_sparks(10, 1.4, 18.0, 74.0, 6.0, 3.2, 11, lift=0.25)])
         model.layer("Drops", drops, DROPS, duration=end, strength=1.7, tint=FRESH_BLOOD, soft=2.0, cover=True, lit=0.6, alpha=[(0.0, 0.0), (0.03, 1.0), (0.42, 0.9), (end, 0.0)], scale=[(0.0, 0.30), (0.10, 0.90), (end, 1.15)], move=fall)
         return build_show(model, "kHitMarkSec")
-    sparks = make_cone_sparks(18, 2.4, 14.0, 72.0, 8.0, 2.0, 6, lift=0.25)
-    model.layer("Sparks", sparks, SPARKS, duration=end, strength=2.7, tint=paled(air, 0.35), alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.8), (end, 0.0)], scale=[(0.0, 0.25), (0.08, 0.85), (end, 1.2)], move=fall)
+    if kind in ("Hard", "Lightning"):
+        sparks = make_cone_sparks(18, 2.4, 14.0, 72.0, 8.0, 2.0, 6, lift=0.25)
+        model.layer("Sparks", sparks, SPARKS, duration=end, strength=2.7, tint=paled(air, 0.35), alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.8), (end, 0.0)], scale=[(0.0, 0.25), (0.08, 0.85), (end, 1.2)], move=fall)
     if kind == "Hard":
         model.layer("Dust", make_puffs(9, 20.0, 46.0, 8), SMOKE, duration=end, strength=1.6, tint=(0.60, 0.56, 0.50), cover=True, lit=0.9, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.06, 0.6), (0.24, 0.4), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.4)])
     elif kind == "Fire":
-        model.layer("Balls", make_fireballs(9, 22.0, 50.0, 5), FIREBALL, duration=0.42, strength=1.35, tint=(1.0, 0.66, 0.30), soft=8.0, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (0.16, 0.75), (0.42, 0.0)], scale=[(0.0, 0.3), (0.07, 0.9), (0.42, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (0.42, (0.0, 0.0, 16.0))])
+        for part, (count, long_, wide, seed, last) in enumerate(((13, 84.0, 46.0, 7, 0.30), (9, 62.0, 38.0, 19, 0.44))):
+            model.layer(f"Licks{part}", make_licks(count, 6.0, long_, wide, seed, low=-0.5), LICKS, duration=last, strength=1.8, tint=(1.0, 0.62, 0.26), soft=6.0,
+                        alpha=[(0.0, 0.0), (0.02 + part * 0.05, 1.0), (last * 0.6, 0.8), (last, 0.0)], scale=[(0.0, 0.25), (0.05 + part * 0.05, 0.9), (last, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, -6.0, 14.0))])
+        model.layer("Balls", make_fireballs(10, 30.0, 66.0, 5), FIREBALL, duration=0.42, strength=1.5, tint=(1.0, 0.66, 0.30), soft=8.0, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (0.16, 0.75), (0.42, 0.0)], scale=[(0.0, 0.3), (0.07, 0.9), (0.42, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (0.42, (0.0, 0.0, 16.0))])
         model.layer("Embers", make_spark_debris_cloud(22, 12.0, 62.0, -30.0, 44.0, 7.0, 2.4, WHITE, (255, 255, 255, 210), 5), SPARKS, duration=end, strength=2.6, tint=(1.0, 0.60, 0.24), alpha=[(0.0, 0.0), (0.03, 1.0), (0.36, 0.85), (end, 0.0)], scale=[(0.0, 0.25), (0.10, 0.9), (end, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 12.0))])
     elif kind == "Cold":
-        model.layer("Snow", make_puffs(7, 18.0, 46.0, 8), SMOKE, duration=end, strength=1.3, tint=SNOW_FOG, cover=True, lit=0.7, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.7), (0.24, 0.45), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.35)])
-        model.layer("Flecks", make_drops(22, 14.0, 66.0, 5.0, 5, low=-0.4), SPARKS, duration=end, strength=1.9, tint=RIME, cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.9), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (end, 1.2)], move=fall)
+        splinters = merged([make_splinter(tuple(c * reach for c in d), d, (d[1], -d[0], 0.2), size, size * 0.15, size * 0.09, 0.3, bright=ICE_LIGHT, dark=ICE_DARK)
+                            for n, d in enumerate(sphere_directions(18, -0.7, 0.95, 11)) for reach, size in ((36.0 + 18.0 * (n * 5 % 7) / 7.0, 18.0 + 15.0 * (n * 3 % 5) / 5.0),)])
+        model.body("Splinters", splinters, ICE_MATTER, duration=end, alpha=[(0.0, 1.0), (0.36, 1.0), (end, 0.0)], scale=[(0.0, 0.25), (0.06, 0.85), (0.16, 1.15), (end, 1.55)], move=fall)
+        model.layer("Ring", tipped_over(torn_ring(make_ring(46.0, 64.0, 0.0, 0.5, segments=40), 3)), GLOW, duration=0.26, strength=2.0, tint=RIME, soft=4.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.12, 0.6), (0.26, 0.0)], scale=[(0.0, 0.25), (0.06, 0.9), (0.26, 1.45)])
+        model.layer("Snow", make_puffs(9, 26.0, 60.0, 8), SMOKE, duration=end, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.7, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.7), (0.24, 0.45), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.35)])
+        model.layer("Flecks", make_drops(30, 18.0, 88.0, 6.0, 5, low=-0.4), SPARKS, duration=end, strength=2.4, tint=RIME, cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.9), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (end, 1.2)], move=fall)
     elif kind == "Lightning":
-        for part, (seed, first, last) in enumerate(((5, 0.0, 0.12), (13, 0.10, 0.26))):
+        for part, (seed, first, last) in enumerate(((5, 0.0, 0.12), (13, 0.08, 0.22), (21, 0.18, 0.32))):
             keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.012, 1.0), ((first + last) * 0.5, 0.6), (last, 0.0)]
-            model.layer(f"Trunks{part}", make_arc_ball(6, 58.0, 7.0, seed), GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys)
-            model.layer(f"Forks{part}", make_arc_ball(6, 58.0, 2.6, seed), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys)
+            model.layer(f"Trunks{part}", make_arc_ball(14 - part * 3, 116.0 - part * 14.0, 14.0, seed), GLOW, duration=last, strength=1.5, tint=(0.36, 0.32, 1.0), cover=True, lit=0.0, alpha=keys)
+            model.layer(f"Forks{part}", make_arc_ball(14 - part * 3, 116.0 - part * 14.0, 6.0, seed), GLOW, duration=last, strength=2.8, tint=(0.80, 0.80, 1.0), alpha=keys)
     elif kind == "Chaos":
-        model.layer("Smoke", make_puffs(7, 16.0, 44.0, 8), SMOKE, duration=end, strength=1.3, tint=(0.20, 0.10, 0.26), cover=True, lit=0.5, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.75), (0.24, 0.5), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.4)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 14.0))])
-        model.layer("Wisps", make_puffs(8, 20.0, 40.0, 5), SMOKE, duration=0.4, strength=1.2, tint=(0.60, 0.22, 0.95), soft=6.0, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.4, 0.0)], scale=[(0.0, 0.3), (0.08, 0.95), (0.4, 1.25)])
+        model.layer("Smoke", make_puffs(9, 24.0, 58.0, 8), SMOKE, duration=end, strength=1.5, tint=(0.20, 0.10, 0.26), cover=True, lit=0.5, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.75), (0.24, 0.5), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.4)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 14.0))])
+        model.layer("Wisps", make_puffs(13, 38.0, 60.0, 5), SMOKE, duration=0.4, strength=2.5, tint=(0.60, 0.22, 0.95), soft=6.0, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.4, 0.0)], scale=[(0.0, 0.3), (0.08, 0.95), (0.4, 1.25)])
         model.layer("Motes", make_drops(20, 14.0, 64.0, 5.0, 5, low=-0.4), SPARKS, duration=end, strength=2.4, tint=(0.74, 0.40, 1.0), alpha=[(0.0, 0.0), (0.03, 1.0), (0.36, 0.8), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (end, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 10.0))])
     return build_show(model, "kHitMarkSec")
 

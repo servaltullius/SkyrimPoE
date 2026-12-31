@@ -1611,6 +1611,12 @@ namespace SkyrimPoE::Runtime
         {
             static void Thunk(RE::Actor* target, RE::HitData* hit)
             {
+                if constexpr (SiteIdx == 0) {
+                    // 무기 스킬이 스스로 준 타격. 피해 계산은 끝나 있다(결정 581).
+                    const auto strike = originalAddr.load(std::memory_order_acquire);
+                    if (strike != 0 && SkillExecution::LandBlow(target, hit,
+                            [&] { reinterpret_cast<void (*)(RE::Actor*, RE::HitData*)>(strike)(target, hit); })) return;
+                }
                 BloodLossRuntime::Damage bloodLoss;
                 MinionHitObservation minion;
                 try {

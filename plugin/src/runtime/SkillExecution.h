@@ -88,7 +88,12 @@ namespace SkyrimPoE::Runtime
         static void LoseLinkedLife(RE::Actor* target, double lossSkyrim);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
-        enum class Origin { Other, SecondaryAttack, Totem };
+        // MainHandBlow와 OffHandBlow는 손에 든 근접 무기가 직접 닿은 타격이다. 회오리바람처럼 엔진의 근접 타격으로 주므로
+        // 피, 타격음, 경직, 적중 이벤트를 엔진이 평타와 똑같이 낸다(결정 581). 피해는 우리가 계산한 값 그대로다.
+        enum class Origin { Other, SecondaryAttack, Totem, MainHandBlow, OffHandBlow };
+        [[nodiscard]] static constexpr Origin Blow(bool offHand) noexcept { return offHand ? Origin::OffHandBlow : Origin::MainHandBlow; }
+        // 근접 타격 훅이 부른다. 지금 준 타격이면 HitData에 우리 피해를 싣고 strike(엔진의 적용 함수)를 부른 뒤 참을 돌려준다.
+        [[nodiscard]] static bool LandBlow(RE::Actor* target, RE::HitData* hit, const std::function<void()>& strike);
         static bool DealDirectSkillDamage(
             RE::Actor* target,
             double rawSkyrimDamage,

@@ -520,7 +520,7 @@ POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
     const auto parsed = ParseMarker(gems);
     POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
     POE_CHECK(parsed->UsesGemScenes());
-    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions } }) {
+    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions }, std::pair{ "impacts", ShowcaseScenes::Impacts } }) {
         std::istringstream part(std::format("only=showcase\nscenes={}\nout_save=showcase_probe\nquit=true\n", name));
         const auto only = ParseMarker(part);
         POE_CHECK(only && only->showcaseScenes == scenes && only->UsesGemScenes());

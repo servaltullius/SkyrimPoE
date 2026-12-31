@@ -24,6 +24,7 @@
 #include "runtime/ElementalFieldRuntime.h"
 #include "runtime/FieldScene.h"
 #include "runtime/FieldSpellRuntime.h"
+#include "runtime/HitImpact.h"
 #include "runtime/SoundEffects.h"
 
 #include <algorithm>
@@ -1334,6 +1335,7 @@ namespace SkyrimPoE::Runtime
             run.struck.push_back(target->GetFormID());
             SpawnArcBoltBetween(player, from, to, cast.gen1.infused.has_value());
             DrawArcHit(to, target->GetScale());
+            const HitImpact::Contact contact{ *target, to, true };  // 줄기의 끝이 이미 번쩍였다
 
             // 갈라진 줄기는 새로 시작하는 연쇄다. 갈라진 자리의 첫 적은 연쇄 적중이 아니지만 직접 조준한 적도 아니다.
             const unsigned step = run.split ? run.hop - 1 : run.hop;
@@ -1757,7 +1759,10 @@ namespace SkyrimPoE::Runtime
             const bool chilledBefore = plan.chilledHitChunks >= 0 && AilmentRuntime::IsChilledOrFrozen(hitActor->GetFormID());
             const auto actorPos = hitActor->GetPosition();
             const auto rolled = RollGen1Hit(cast, *primary, hitMult);
-            const auto dealt = DealGen1RolledHit(hitActor, rolled, shot.generation == 0 && shot.isAimedPrimary, cast.gemId);
+            const auto dealt = [&] {
+                const HitImpact::Contact contact{ *hitActor, location };
+                return DealGen1RolledHit(hitActor, rolled, shot.generation == 0 && shot.isAimedPrimary, cast.gemId);
+            }();
             RecordGen1PrimaryTargetHit(rolled, dealt);
             TraceGen1("direct {} shot={} target={:08X} dealt={} damage={:.3f} canFork={} chainLeft={}", cast.gemId, shot.shotId,
                 hitActor->GetFormID(), dealt.dealt, rolled.hit.skyrimDamage, shot.canFork, shot.remainingChain);
@@ -1994,6 +1999,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
+            const HitImpact::Contact contact{ *hitActor, location };
             const bool dealt = DealSpellHit(hitActor, hit, domType, shot.generation == 0 && shot.isAimedPrimary, targetHit);
             if (dealt && elementalCrit) {
                 anyElemCritHit = true;

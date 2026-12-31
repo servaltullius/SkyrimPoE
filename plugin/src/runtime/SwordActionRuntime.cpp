@@ -474,7 +474,8 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const bool unique = SkillExecution::IsBossOrDragon(target);
             double dealt{}, physical{};
             if (!SkillExecution::DealDirectSkillDamage(target, amount, type, false, false, false,
-                    fraction, &damage, pen, &stats, contact, &dealt, SkillExecution::Origin::SecondaryAttack,
+                    fraction, &damage, pen, &stats, contact, &dealt,
+                    contact && part == Part::Main ? SkillExecution::Blow(offHand) : SkillExecution::Origin::SecondaryAttack,
                     std::nullopt, &physical) || generation != CombatHooks::CombatGeneration()) return {};
             const bool dash = data.kind == Action::Dash;
             Core::SkillAilmentModifiers mods;
@@ -645,7 +646,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
                 if (!SkillExecution::DealDirectSkillDamage(target, amount,
                         static_cast<Kind>(strongest - damage.byType.begin()), false, false, false,
                         Core::PhysicalDamageFraction(damage), &damage, pen, &stats, true, &dealt,
-                        SkillExecution::Origin::SecondaryAttack, std::nullopt, &physical) ||
+                        SkillExecution::Blow(source.modifiers.hand == Core::AttackHand::Off), std::nullopt, &physical) ||
                     generation != CombatHooks::CombatGeneration()) continue;
                 PassiveRuntime::RecordHit({ target, event.critical, true, &stats, generation, basis.OpeningLife(life) });
                 PassiveRuntime::Record(Core::PassiveCondition::MeleeHit, generation);

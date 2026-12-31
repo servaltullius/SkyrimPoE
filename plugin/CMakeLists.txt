@@ -218,6 +218,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
         src/runtime/HitReaction.cpp
+        src/runtime/BodyBend.cpp
         src/runtime/HitImpact.cpp
         src/runtime/MapDeviceRuntime.cpp
         src/runtime/MapPackRuntime.cpp

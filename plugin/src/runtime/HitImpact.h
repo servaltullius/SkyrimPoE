@@ -3,10 +3,10 @@
 #include "core/Types.h"
 
 // 결정 581: 스킬에 맞은 순간의 이펙트, 타격음, 몸의 밀림.
-// 스킬은 DoDamage로 생명력만 깎으므로 평타가 맞을 때 엔진이 내는 것을 여기서 낸다. 맞은 자리의 섬광과 핏줄기는 우리
+// 무기가 직접 닿은 스킬은 엔진의 근접 타격이라 엔진이 피와 소리를 낸다. 주문과 폭발은 DoDamage로 생명력만 깎으므로 여기서 낸다. 맞은 자리의 섬광과 핏줄기는 우리
 // 모델이다(ModelEffects의 kHit*). 엔진의 충돌 자료에서 나오는 피는 그 자료를 비우고 평타와 화살에서만 제 피를 뿌리는
 // 모드(Core Impact Framework 계열)가 있으면 스킬에서 보이지 않는다. 바닥과 벽의 핏자국과 타격음은 엔진 것을 그대로 쓴다.
-// 몸의 밀림은 동작에 끼어들지 않아 매 타격에 준다. 설정의 "전투"에서 끌 수 있다.
+// 몸의 반응은 동작에 끼어들지 않아 매 타격에 준다. 사람과 같은 등뼈면 허리가 꺾이고(BodyBend) 나머지는 몸 전체가 밀린다. 설정의 "전투"에서 끌 수 있다.
 namespace SkyrimPoE::Runtime::HitImpact
 {
     struct Blow
@@ -16,7 +16,26 @@ namespace SkyrimPoE::Runtime::HitImpact
         bool physical{};         // 무기가 닿았거나 물리 피해가 섞였다
         bool blood{};            // 그 타격이 생명력을 깎았다. 보호막이 다 막으면 피가 없다
         bool weapon{};           // 손에 든 무기가 닿았다. 근접 무기면 부딪히는 소리를 낸다
+        bool landed{};           // 엔진의 근접 타격으로 줬다. 피와 소리는 엔진이 냈으므로 원소 섬광과 몸의 반응만 낸다
         RE::Actor* from{};       // 때린 토템. 없으면 플레이어다
+    };
+
+    // 이 값이 살아 있는 동안 target에게 준 타격은 at에 닿은 것으로 본다. 투사체와 줄기처럼 닿은 자리를 아는 공격이 피해를 주기
+    // 직전에 만든다. flashed는 그 공격이 제 원소 섬광을 이미 그 자리에 띄웠다는 뜻이다.
+    class Contact
+    {
+    public:
+        Contact(const RE::Actor& target, const RE::NiPoint3& at, bool flashed = false);
+        ~Contact();
+        Contact(const Contact&) = delete;
+        Contact& operator=(const Contact&) = delete;
+
+    private:
+        friend void Strike(RE::Actor& target, const Blow& blow);
+        RE::FormID target_;
+        RE::NiPoint3 at_;
+        bool flashed_;
+        const Contact* outer_;
     };
 
     // 스킬의 타격 한 번. 어느 스레드에서 불러도 된다. 보이고 들리는 것은 Update가 한다.
@@ -34,6 +53,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         std::uint32_t marks{};     // 맞은 자리에 띄운 이펙트
         std::uint32_t blood{}, sounds{}, jolts{};
         std::uint32_t byEngine{};  // 엔진이 이미 내서 넘긴 타격
+        std::uint32_t landed{};    // 스킬이 엔진의 근접 타격으로 준 것
         std::uint32_t held{};      // 얼거나 쓰러져 있어 밀지 않은 타격
     };
     [[nodiscard]] Stats GetStatsForTest();

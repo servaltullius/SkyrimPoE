@@ -420,7 +420,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const bool react = direct || (data.kind == Kind::ArmourBreaker && effect == Effect::Attack);
             if (!SkillExecution::DealDirectSkillDamage(target, amount, type, direct, false, false,
                     Core::PhysicalDamageFraction(damage), &damage, pen, &stats, react, &dealt,
-                    SkillExecution::Origin::SecondaryAttack, std::nullopt, &physical) ||
+                    react && !shield ? SkillExecution::Blow(hand == Hand::Off) : SkillExecution::Origin::SecondaryAttack,
+                    std::nullopt, &physical) ||
                 generation != CombatHooks::CombatGeneration() || g_session.load().get() != &s) return false;
             const bool sundered = data.kind == Kind::Sunder && breaks.TrySunder(id, generation, 100, 0, c.duration);
             if (payoff || sundered) SkillCues::Shatter(*target);

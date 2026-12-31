@@ -44,8 +44,11 @@ namespace SkyrimPoE::Core
     class HitJolt
     {
     public:
-        static constexpr float kPeakSec = 0.045f;  // 맞고 나서 가장 멀리 밀릴 때까지
-        static constexpr float kMost = 1.4f;       // 연달아 맞아도 넘지 않는 크기
+        static constexpr float kPeakSec = 0.06f;   // 맞고 나서 가장 멀리 밀릴 때까지
+        static constexpr float kMost = 1.25f;      // 연달아 맞아도 넘지 않는 크기
+
+        HitJolt() = default;
+        explicit constexpr HitJolt(float peakSec) noexcept : peak_(peakSec) {}
 
         // (x, y)는 밀리는 쪽의 단위 벡터, strength는 가장 멀리 밀렸을 때의 크기다.
         void Kick(float x, float y, float strength) noexcept;
@@ -56,6 +59,32 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool Moving() const noexcept;
 
     private:
-        float x_{}, y_{}, vx_{}, vy_{};
+        float x_{}, y_{}, vx_{}, vy_{}, peak_{ kPeakSec };
+    };
+
+    // 허리가 꺾이는 몸. 가슴이 먼저 밀리고 머리와 팔이 뒤따른다.
+    class HitBend
+    {
+    public:
+        static constexpr float kFollowSec = 0.13f;  // 머리와 팔이 가장 멀리 갈 때까지
+
+        void Kick(float x, float y, float strength) noexcept
+        {
+            chest_.Kick(x, y, strength);
+            follow_.Kick(x, y, strength);
+        }
+        void Step(float seconds) noexcept
+        {
+            chest_.Step(seconds);
+            follow_.Step(seconds);
+        }
+        [[nodiscard]] const HitJolt& Chest() const noexcept { return chest_; }
+        // 가슴에 견준 머리와 팔의 자리. 처음에는 뒤에 남고, 가슴이 돌아올 때 넘어간다.
+        [[nodiscard]] float LagX() const noexcept { return follow_.X() - chest_.X(); }
+        [[nodiscard]] float LagY() const noexcept { return follow_.Y() - chest_.Y(); }
+        [[nodiscard]] bool Moving() const noexcept { return chest_.Moving() || follow_.Moving(); }
+
+    private:
+        HitJolt chest_, follow_{ kFollowSec };
     };
 }

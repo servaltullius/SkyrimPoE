@@ -5,7 +5,9 @@
 #include "core/HitImpact.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
+#include "runtime/BodyBend.h"
 #include "runtime/BodyNode.h"
+#include "runtime/BodyTurn.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/UserSettingsStore.h"
 
@@ -27,6 +29,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         constexpr std::uint32_t kBloodAtOnce = 6;               // 한 갱신에 핏자국을 남기는 적. 무리를 벨 때의 부담을 막는다
         constexpr std::uint32_t kSoundsAtOnce = 3;
         constexpr std::uint32_t kMarksAtOnce = 10;              // 한 갱신에 이펙트를 띄우는 적
+        // 등뼈가 사람과 다른 몸. 허리를 꺾을 수 없어 통째로 민다.
         constexpr float kPush = 8.0f;                           // 가장 멀리 밀렸을 때의 거리
         constexpr float kLeanDeg = 8.0f;                        // 그때 기우는 각도
         constexpr float kTwistDeg = 9.0f;                       // 그때 몸이 돌아가는 각도
@@ -36,21 +39,25 @@ namespace SkyrimPoE::Runtime::HitImpact
             RE::ActorHandle target, from;
             double lost{};
             Core::DamageType type{};
-            bool physical{}, blood{}, weapon{}, byEngine{};
+            bool physical{}, blood{}, weapon{}, landed{}, byEngine{};
+            std::optional<Point> at;  // 닿은 자리. 모르면 비어 있다
+            bool flashed{};
         };
 
         std::mutex g_lock;
         std::unordered_map<RE::FormID, Pending> g_pending;            // 다음 갱신에서 낼 타격. 적마다 하나로 묶는다
         std::unordered_map<RE::FormID, Clock::time_point> g_engine;   // 엔진이 마지막으로 직접 때린 때
         std::atomic_bool g_reset{ false };
+        thread_local const Contact* t_contact = nullptr;
 
         // 아래는 주 갱신에서만 쓴다.
         struct Body
         {
             RE::ActorHandle who;
-            Core::HitJolt jolt;
+            Core::HitBend jolt;
             BodyNode node;
             float twist{};              // 맞은 쪽으로 몸이 돌아가는 방향
+            bool bends{};               // 허리가 꺾이는 몸
             Clock::time_point shown{};  // 마지막으로 이펙트나 소리를 낸 때
         };
         std::unordered_map<RE::FormID, Body> g_bodies;
@@ -98,13 +105,24 @@ namespace SkyrimPoE::Runtime::HitImpact
             }
         }
 
-        // 때린 쪽의 살갗. 맞을 때마다 조금씩 다른 자리다.
-        Point WoundOn(const RE::Actor& target, const Point& away)
+        // 닿은 자리를 알면 그 높이의 살갗, 모르면 때린 쪽의 살갗. 그때는 맞을 때마다 조금씩 다른 자리다.
+        Point WoundOn(const RE::Actor& target, const Point& away, const std::optional<Point>& at)
         {
             const float scale = target.GetScale();
             const auto build = BuildOf(target);
+            constexpr float kLowest = 26.0f;  // 이펙트를 띄우는 가장 낮은 자리. 몸 가운데에서 잰다
+            constexpr float kNear = 6.0f;     // 몸 가운데에서 살갗까지의 이 배수보다 멀면 몸에 닿은 자리가 아니다
+            const auto middle = ModelEffects::BodyCenter(target);
+            if (at && middle.GetDistance(*at) < kNear * build.skin * scale) {
+                // 몸속을 겨눈 자리는 살갗까지 끌어낸다. 안에서는 섬광이 몸에 가린다.
+                const float deep = build.skin * scale - (middle - *at).Dot(away);
+                auto wound = *at - away * std::max(0.0f, deep);
+                // 바닥을 기는 투사체는 발목에 닿는다. 거기서는 풀과 얼음에 묻혀 보이지 않으므로 허벅지까지 올린다.
+                wound.z = std::max(wound.z, middle.z - kLowest * build.mark * scale);
+                return wound;
+            }
             const Point side{ -away.y, away.x, 0.0f };
-            return ModelEffects::BodyCenter(target) - away * (build.skin * scale) + side * (9.0f * scale * build.mark * Spread()) +
+            return middle - away * (build.skin * scale) + side * (9.0f * scale * build.mark * Spread()) +
                 Point{ 0.0f, 0.0f, 18.0f * scale * build.mark * Spread() };
         }
 
@@ -138,7 +156,9 @@ namespace SkyrimPoE::Runtime::HitImpact
                 ModelEffects::kHitCrush, ModelEffects::kHitHard, ModelEffects::kHitFire, ModelEffects::kHitCold, ModelEffects::kHitLightning,
                 ModelEffects::kHitChaos };
             constexpr float kReach = 100.0f;
-            const auto marks = Core::MarksFor(blow.type, blow.physical, blow.blood && Bleeds(target), blunt);
+            auto marks = Core::MarksFor(blow.type, blow.physical, blow.blood && Bleeds(target), blunt);
+            if (blow.flashed) marks.element.reset();
+            if (blow.landed) marks.body.reset();
             const float size = Core::MarkScale(lifeRatio) * BuildOf(target).mark * target.GetScale();
             const auto show = [&](Core::HitMark mark, float share) {
                 // 베인 줄은 비스듬하고, 나머지는 아무 쪽으로나 돈다.
@@ -203,46 +223,22 @@ namespace SkyrimPoE::Runtime::HitImpact
                 !AilmentRuntime::IsFrozen(actor.GetFormID());
         }
 
-        // 발을 축으로 (x, y) 쪽으로 기울인다.
-        RE::NiMatrix3 Lean(float x, float y)
-        {
-            RE::NiMatrix3 turn;
-            const float size = std::hypot(x, y);
-            if (!(size > 0.0f)) return turn;
-            const float angle = RE::deg_to_rad(kLeanDeg * size);
-            const float c = std::cos(angle), s = std::sin(angle);
-            const float kx = -y / size, ky = x / size;
-            turn.entry[0][0] = c + kx * kx * (1.0f - c);
-            turn.entry[0][1] = turn.entry[1][0] = kx * ky * (1.0f - c);
-            turn.entry[1][1] = c + ky * ky * (1.0f - c);
-            turn.entry[0][2] = ky * s;
-            turn.entry[2][0] = -ky * s;
-            turn.entry[1][2] = -kx * s;
-            turn.entry[2][1] = kx * s;
-            turn.entry[2][2] = c;
-            return turn;
-        }
-
-        RE::NiMatrix3 Twist(float degrees)
-        {
-            RE::NiMatrix3 turn;
-            const float angle = RE::deg_to_rad(degrees);
-            turn.entry[0][0] = turn.entry[1][1] = std::cos(angle);
-            turn.entry[1][0] = std::sin(angle);
-            turn.entry[0][1] = -turn.entry[1][0];
-            return turn;
-        }
-
         void Sway(Body& body, float dt)
         {
             const auto who = body.who.get();
             if (who && body.jolt.Moving() && CanSway(*who)) {
                 body.jolt.Step(dt);
-                const float x = body.jolt.X(), y = body.jolt.Y();
+                const auto& chest = body.jolt.Chest();
+                const float x = chest.X(), y = chest.Y(), twist = body.twist * std::hypot(x, y);
+                if (body.jolt.Moving() && body.bends) {
+                    BodyBend::Set(body.who, { x, y, body.jolt.LagX(), body.jolt.LagY(), twist });
+                    return;
+                }
                 if (body.jolt.Moving() && body.node.Set(*who, { x * kPush, y * kPush, 0.0f },
-                        Lean(x, y) * Twist(body.twist * kTwistDeg * std::hypot(x, y)))) return;
+                        Tilt(x, y, kLeanDeg) * Turn(twist * kTwistDeg))) return;
             }
             body.jolt = {};
+            if (body.bends) BodyBend::Drop(body.who);
             if (body.node.Moved()) body.node.Restore(who.get());
         }
 
@@ -255,6 +251,7 @@ namespace SkyrimPoE::Runtime::HitImpact
             }
             for (auto& [id, body] : g_bodies) body.node.Restore(body.who.get().get());
             g_bodies.clear();
+            BodyBend::Clear();
         }
     }
 
@@ -263,6 +260,12 @@ namespace SkyrimPoE::Runtime::HitImpact
         const auto* setting = RE::GetINISetting("bDisableAllGore:General");
         return !setting || !setting->GetBool();
     }
+
+    Contact::Contact(const RE::Actor& target, const RE::NiPoint3& at, bool flashed) :
+        target_(target.GetFormID()), at_(at), flashed_(flashed), outer_(std::exchange(t_contact, this))
+    {}
+
+    Contact::~Contact() { t_contact = outer_; }
 
     void Strike(RE::Actor& target, const Blow& blow)
     {
@@ -277,9 +280,16 @@ namespace SkyrimPoE::Runtime::HitImpact
             pending.type = blow.type;
             pending.from = from;
         }
+        for (const auto* contact = t_contact; contact; contact = contact->outer_) {
+            if (contact->target_ != target.GetFormID()) continue;
+            pending.at = contact->at_;
+            pending.flashed |= contact->flashed_;
+            break;
+        }
         pending.physical |= blow.physical;
         pending.blood |= blow.blood;
         pending.weapon |= blow.weapon;
+        pending.landed |= blow.landed;
     }
 
     void OnEngineHit(RE::Actor& target)
@@ -300,6 +310,7 @@ namespace SkyrimPoE::Runtime::HitImpact
             for (auto& [id, blow] : blows) {
                 blow.byEngine = g_engine.contains(id);
                 g_stats.byEngine += blow.byEngine;
+                g_stats.landed += blow.landed;
             }
         }
 
@@ -319,7 +330,10 @@ namespace SkyrimPoE::Runtime::HitImpact
             const double lifeRatio = blow.lost / std::max(1.0f, who->GetActorValueMax(RE::ActorValue::kHealth));
             const bool sways = CanSway(*who);
             if (settings->hitJolt && sways) {
-                if (!body.jolt.Moving()) body.twist = std::copysign(1.0f, Spread());
+                if (!body.jolt.Moving()) {
+                    body.twist = std::copysign(1.0f, Spread());
+                    body.bends = BodyBend::Fits(*who);
+                }
                 body.jolt.Kick(away.x, away.y, BuildOf(*who).give * Core::JoltStrength(lifeRatio));
                 ++g_stats.jolts;
             }
@@ -327,10 +341,10 @@ namespace SkyrimPoE::Runtime::HitImpact
 
             if (!settings->hitImpact || blow.byEngine || now - body.shown < kApart) continue;
             body.shown = now;
-            const auto wound = WoundOn(*who, away);
+            const auto wound = WoundOn(*who, away, blow.at);
             if (marked < kMarksAtOnce) marked += ShowMark(blow, *who, wound, away, blunt, lifeRatio);
-            const bool bleeds = blow.physical && blow.blood && knownBlood && bled < kBloodAtOnce;
-            const bool sounds = blow.weapon && weapon && sounded < kSoundsAtOnce;
+            const bool bleeds = !blow.landed && blow.physical && blow.blood && knownBlood && bled < kBloodAtOnce;
+            const bool sounds = !blow.landed && blow.weapon && weapon && sounded < kSoundsAtOnce;
             if (!bleeds && !sounds) continue;
             auto hit = MakeHit(blow, *player, weapon, wound, away);
             if (sounds) Sound(hit);
@@ -343,7 +357,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         g_stats.blood += bled;
 
         for (auto& [id, body] : g_bodies) Sway(body, static_cast<float>(dt));
-        std::erase_if(g_bodies, [&](const auto& entry) { return !entry.second.node.Moved() && now - entry.second.shown > kApart; });
+        std::erase_if(g_bodies, [&](const auto& entry) { return !entry.second.jolt.Moving() && !entry.second.node.Moved() && now - entry.second.shown > kApart; });
     }
 
     void Reset() { g_reset.store(true); }

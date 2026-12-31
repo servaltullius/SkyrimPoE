@@ -9,6 +9,7 @@
 #include "runtime/BowShotRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/HitImpact.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/NativeSpellRuntime.h"
@@ -581,6 +582,8 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 Deal(player, actor.get(), target, *shot, *source, stats, generation);
             };
             if (shot->radiusMetres <= 0.0) {
+                std::optional<HitImpact::Contact> contact;
+                if (aim->target) contact.emplace(*aim->target, aim->impact);
                 damage(aim->target.get());
                 return;
             }

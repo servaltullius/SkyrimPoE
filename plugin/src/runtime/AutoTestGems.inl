@@ -18,7 +18,9 @@ constexpr std::uint8_t kPowerSlot = 1;        // 권능과 정신력 젬의 장�
 constexpr std::uint8_t kSecondPowerSlot = 2;
 constexpr std::uint16_t kPowerMask = 1u << kPowerSlot;
 constexpr std::uint8_t kSpinSlot = 7;
-constexpr float kCrowdLife = 40000.0f;
+// 이 구성의 타격 하나는 생명을 2에서 60쯤 깎는다. 진짜 적처럼 센 타격에는 움찔하고 약한 타격에는 몸만 꺾이는 값이다.
+constexpr float kCrowdLife = 200.0f;
+constexpr float kWallLife = 2000.0f;  // 한 번에 300을 넘게 깎는 장면
 constexpr RE::NiPoint2 kGemCameraTurn{ -0.5f, 0.0f };  // 왼쪽 뒤에서 본다. 몸은 화면 왼쪽에, 스킬은 가운데에 온다
 constexpr RE::FormID kShowcaseWarhammer = 0x00013981;  // IronWarhammer
 // EldenSkyrim RimSkills는 NPC마다 위상을 무작위로 준다. 하늘의 위상을 받은 적은 무기 공격의 30%를 피해 0으로 넘긴다.
@@ -164,10 +166,12 @@ void ClearShowcaseCrowd(ShowcaseScript& script)
         g_melee.targets.clear();
         g_showcase.crowdAt.clear();
         g_showcase.lifeSeen.clear();
+        g_showcase.lively = false;
     });
     script.Wait(0.8f);
 }
 
+// life가 0보다 크면 적의 생명을 그 값으로 두고 다시 채워 가며 세운다. 0이면 제 생명 그대로 두어 죽는다.
 // offset은 화면에서 플레이어의 등에 가리지 않게 옮기는 거리다. 둘러싼 적은 옮기지 않는다.
 void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float, float>> spots, float life, float offset)
 {
@@ -180,10 +184,12 @@ void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float,
         else g_showcase.cameraTurn = kGemCameraTurn;
         g_showcase.lookDown = around ? 0.32f : 0.06f;
         p->SetAngle({ g_showcase.lookDown, 0.0f, g_showcase.yaw });
+        g_showcase.lively = true;
+        g_showcase.refillLife = life > 0.0f ? 100.0f : 0.0f;
         for (const auto& [forward, side] : spots) {
-            if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, life, false); handle.get()) {
-                handle.get()->EnableAI(false);
-                // 생명을 크게 늘려 회복량도 크다. 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
+            if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, 0.0f, false); handle.get()) {
+                HoldShowcaseFoe(*handle.get(), true);
+                // 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
                 handle.get()->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
                 g_melee.targets.push_back(handle);
             }
@@ -200,6 +206,7 @@ void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float,
             if (auto* base = actor->GetActorBase(); dodge && base && base->HasKeyword(dodge)) base->RemoveKeyword(dodge);
             g_showcase.crowdAt.push_back(ShowcaseSpot(p, spots[i].first, spots[i].second + offset - kShowcaseRight, 8.0f));
             actor->SetPosition(g_showcase.crowdAt.back(), true);
+            if (life > 0.0f) SetMeleeTargetLife(actor.get(), life, life);
             if (!actor->IsHostileToActor(p)) actor->StartCombat(p);
         }
     });
@@ -311,23 +318,18 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // 장면 동안 적이 실제로 맞았는지 본다. 발사 수만 세면 투사체가 모두 하늘로 날아가도 통과한다.
     const auto struck = [&](const std::string& name) {
         custom([name](RE::PlayerCharacter*) {
-            int hit = 0;
+            const auto hit = g_showcase.wounds.size();
             float lost = 0.0f;
-            for (const auto& handle : g_melee.targets) {
-                const auto actor = handle.get();
-                if (!actor) continue;
-                auto* values = actor->AsActorValueOwner();
-                const float gap = values->GetPermanentActorValue(RE::ActorValue::kHealth) - values->GetActorValue(RE::ActorValue::kHealth);
-                if (gap < 0.5f) continue;
-                ++hit;
-                lost += gap;
-            }
+            for (const auto& [id, gone] : g_showcase.wounds) lost += gone;
             const auto reaction = HitReaction::GetStatsForTest();
             const auto& before = g_showcase.reactions;
             const auto asked = reaction.flinches + reaction.heavyStuns - before.flinches - before.heavyStuns;
             LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}. 움찔 {}(강한 기절 {}, 안 먹힘 {}).",
                 name, hit, g_melee.targets.size(), lost, asked, reaction.heavyStuns - before.heavyStuns, reaction.staggersRejected - before.staggersRejected));
-            if (hit == 0) ShowcaseFailed(std::format("{}: 아무도 맞지 않음", name));
+            // 보호막이 모두 막은 타격은 생명을 깎지 않는다. 맞은 반응이 있었으면 맞은 것이다.
+            const auto impact = HitImpact::GetStatsForTest();
+            const bool answered = impact.jolts + impact.held > g_showcase.impacts.jolts + g_showcase.impacts.held;
+            if (hit == 0 && !answered) ShowcaseFailed(std::format("{}: 아무도 맞지 않음", name));
         });
     };
 
@@ -625,7 +627,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     crowd(kCrowd, kCrowdLife, kShowcaseRight);
     readyHands();
-    // scenes=popular와 conditions는 준비만 남기고 새 스킬 장면으로 바로 간다.
+    // scenes=popular와 conditions는 준비만 남기고 새 스킬 장면으로 바로 간다. impacts는 맞은 반응이 다른 장면 몇 개만 돈다.
+    const bool onlyImpacts = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Impacts;
     const bool onlyPopular = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Popular || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Conditions;
     const auto readySize = static_cast<std::ptrdiff_t>(list.size());
     const auto readyScenes = g_showcase.scenes;
@@ -817,7 +820,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     // ---- 몸을 지키는 정신력 젬과 깃발, 공물 ----
     fill(kBowRootSlot, FullGemBuild()[8]);
-    crowd(kRing, kCrowdLife, 0.0f);
+    crowd(kRing, kWallLife, 0.0f);
     script.Arm(kIronSwordId, 0);
     light(kPowerSlot, { "gem.IronWard", {} }, kPowerMask);
     script.Title("철의 수호: 막은 피해 모으기");
@@ -1081,14 +1084,33 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });
     // ---- 토템. 젬이 아니라 택티션의 패시브가 주는 능력이다(결정 559). ----
-    if (onlyPopular) {
+    if (onlyPopular || onlyImpacts) {
         list.erase(list.begin() + readySize, list.end());
         g_showcase.scenes = readyScenes;
+    }
+    if (onlyImpacts) {
+        // 가까이 세워 맞는 몸과 이펙트가 크게 보이게 한다.
+        static constexpr std::array kNear{ std::pair{ 260.0f, 0.0f }, std::pair{ 380.0f, -150.0f }, std::pair{ 380.0f, 160.0f } };
+        crowd(kNear, kCrowdLife, kShowcaseRight);
+        cast("화염구", { "gem.Fireball", {} }, 2.4f, 2);
+        cast("전기불꽃", { "gem.Spark", {} }, 2.6f, 2);
+        cast("서리 화살침", { "gem.FrostDarts", {} }, 2.4f, 2);
+        cast("구형 번개", { "gem.BallLightning", {} }, 4.6f);
+        cast("연쇄 번개", { "gem.Arc", {} }, 1.8f, 2);
+        cast("얼음 폭발", { "gem.IceNova", {} }, 3.0f);
+        arm(kBowWeapon, kBowAmmo);
+        shoot("번개 화살", { "gem.LightningArrow", {} }, 1.8f, 2.4f);
+        shoot("독 폭발 화살", { "gem.PoisonBurstArrow", {} }, 1.8f, 3.2f);
+        crowd(kRing, kCrowdLife, 0.0f);
+        script.Arm(kIronSwordId, 0);
+        fill(kSpinSlot, { "gem.Cyclone", {} });
+        spin("회오리바람", 2.4f);
+        clear();
     }
     if (hasPopularGems) {
 #include "AutoTestPopularGems.inl"
     }
-    if (onlyPopular) return list;
+    if (onlyPopular || onlyImpacts) return list;
 
     const auto learnTotems = [&](std::vector<std::uint32_t> nodes) {
         custom([nodes](RE::PlayerCharacter*) {
@@ -1176,6 +1198,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             const auto turret = TotemWorld::Rebind(TotemRuntime::Save().refs[0]);
             if (!foe || !turret) return ShowcaseFailed("토템: 싸움을 붙일 적이나 포대가 없음");
             g_showcase.fighter = foe->GetHandle();
+            HoldShowcaseFoe(*foe, false);
             foe->StopCombat();
             foe->EnableAI(true);
             foe->StartCombat(turret.get());

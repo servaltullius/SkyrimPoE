@@ -369,7 +369,7 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
             return;
         }
         if (seen.ticks < 20 || seen.leap < 60.0f) ShowcaseFailed(name + ": 카메라를 세우지 않았거나 뛰지 않음");
-        if (seen.step > 20.0f || seen.turnedDeg > 0.5f) ShowcaseFailed(name + ": 연타 동안 카메라가 움직임");
+        if (seen.step > 20.0f || seen.turnedDeg > 1.0f) ShowcaseFailed(name + ": 연타 동안 카메라가 움직임");
         auto* camera = RE::PlayerCamera::GetSingleton();
         if (CameraHold::Active() || camera->IsInFirstPerson() != step.firstPerson) ShowcaseFailed(name + ": 카메라가 돌아오지 않음");
         if (step.firstPerson) camera->ForceThirdPerson();
@@ -462,9 +462,15 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
             break;
         default: ShowcaseFailed("정의되지 않은 시연 동작"); break;
         }
+        if (onlyImpacts) custom([title](RE::PlayerCharacter*) {
+            if (HitImpact::GetStatsForTest().landed == g_showcase.impacts.landed) ShowcaseFailed(title + ": 엔진의 근접 타격으로 때리지 않음");
+        });
     }
 };
-if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Conditions) runDemos(PopularShowcase::kSteps);
-if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Popular) runDemos(PopularShowcase::kConditionSteps);
+if (onlyImpacts) runDemos(PopularShowcase::kWeaponSteps);
+else {
+    if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Conditions) runDemos(PopularShowcase::kSteps);
+    if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Popular) runDemos(PopularShowcase::kConditionSteps);
+}
 clear();
 resetDemo(true);

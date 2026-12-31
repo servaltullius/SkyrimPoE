@@ -34,12 +34,12 @@ namespace SkyrimPoE::Core
 
     float MarkScale(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.85, 1.2); }
 
-    float JoltStrength(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.6, 1.0); }
+    float JoltStrength(double lifeRatio) noexcept { return ByLoss(lifeRatio, 0.75, 1.0); }
 
     void HitJolt::Kick(float x, float y, float strength) noexcept
     {
         if (!std::isfinite(x) || !std::isfinite(y) || !(strength > 0.0f) || !std::isfinite(strength)) return;
-        const float speed = strength * std::numbers::e_v<float> / kPeakSec;
+        const float speed = strength * std::numbers::e_v<float> / peak_;
         vx_ += x * speed;
         vy_ += y * speed;
     }
@@ -47,12 +47,12 @@ namespace SkyrimPoE::Core
     void HitJolt::Step(float seconds) noexcept
     {
         if (!(seconds > 0.0f) || !std::isfinite(seconds)) return;
-        constexpr float kRate = 1.0f / kPeakSec;
-        const float fade = std::exp(-kRate * seconds);
+        const float rate = 1.0f / peak_;
+        const float fade = std::exp(-rate * seconds);
         const auto settle = [&](float& at, float& speed) {
-            const float pull = speed + kRate * at;
+            const float pull = speed + rate * at;
             at = (at + pull * seconds) * fade;
-            speed = (speed - kRate * pull * seconds) * fade;
+            speed = (speed - rate * pull * seconds) * fade;
         };
         settle(x_, vx_);
         settle(y_, vy_);
@@ -65,6 +65,6 @@ namespace SkyrimPoE::Core
     bool HitJolt::Moving() const noexcept
     {
         constexpr float kStill = 0.01f;
-        return std::hypot(x_, y_) > kStill || std::hypot(vx_, vy_) * kPeakSec > kStill;
+        return std::hypot(x_, y_) > kStill || std::hypot(vx_, vy_) * peak_ > kStill;
     }
 }

@@ -14,6 +14,7 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/BodyBend.h"
 #include "core/BladePillar.h"
 #include "core/BuffShow.h"
 #include "runtime/BuffRuntime.h"
