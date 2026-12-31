@@ -470,6 +470,17 @@ namespace SkyrimPoE::Runtime
         return it->second;
     }
 
+    void MonsterRuntime::ReturnHit(RE::Actor* target, const Core::MonsterIncomingResult& hit, std::uint64_t generation)
+    {
+        if (!target) return;
+        {
+            std::scoped_lock lk(g_mutex);
+            if (const auto it = g_profiles.find(target->GetFormID()); it != g_profiles.end())
+                it->second.currentEsSkyrim = std::min(it->second.maxEsSkyrim, it->second.currentEsSkyrim + hit.spentEs);
+        }
+        FieldSpellRuntime::ReturnedHit(target, hit.remainingHealthDamage + hit.absorbedByEs, generation);
+    }
+
     Core::MonsterIncomingResult MonsterRuntime::ApplyPlayerHitToMonster(
         RE::FormID actorId,
         double rawSkyrimDamage,

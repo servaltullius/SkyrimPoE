@@ -657,9 +657,9 @@
                     if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine + impact.landed + impact.blocked > was.jolts + was.marks + was.held + was.byEngine + was.landed + was.blocked) {
                         const auto reaction = HitReaction::GetStatsForTest();
                         const auto bent = BodyBend::DrawnForTest() - show.bent;
-                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 막힘 {}, 움찔 {}.", show.scene,
+                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 막힘 {}, 움찔 {}, 비명 {}.", show.scene,
                             impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, bent, impact.held - was.held,
-                            impact.byEngine - was.byEngine, impact.landed - was.landed, impact.blocked - was.blocked, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns));
+                            impact.byEngine - was.byEngine, impact.landed - was.landed, impact.blocked - was.blocked, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns, reaction.cries - show.reactions.cries));
                         // 밀었다고 세기만 하고 화면의 몸은 굳어 있던 적이 있다(2026-12-31).
                         if (show.lively && impact.jolts > was.jolts && bent < 3) ShowcaseFailed(std::format("{}: 맞은 몸이 꺾이지 않음", show.scene));
                     }

@@ -965,7 +965,7 @@ namespace SkyrimPoE::Runtime
             RE::NiPoint3 from{ pos.x, pos.y, pos.z + 48.0f };
             const RE::NiPoint3 to{ pos.x, pos.y, pos.z - 220.0f };
             const float scale = RE::bhkWorld::GetWorldScale();
-            for (int attempt = 0; attempt < 8 && from.z - to.z > 2.0f; ++attempt) {
+            for (int attempt = 0; attempt < 64 && from.z - to.z > 2.0f; ++attempt) {
                 RE::bhkPickData pick;
                 pick.rayInput.from = RE::hkVector4(from * scale);
                 pick.rayInput.to = RE::hkVector4(to * scale);
@@ -993,7 +993,7 @@ namespace SkyrimPoE::Runtime
                 if (!isActor && !IsAimRayIgnorableLayer(layer) && !IsLooseObject(layer, ref)) {
                     return hitZ + hoverHeight;
                 }
-                from.z = hitZ - 6.0f;
+                from.z = hitZ - 0.25f;  // 적의 발이나 바닥에 놓인 물건을 크게 건너뛰면 그 밑의 땅까지 지나친다
             }
             return fallbackZ;
         }

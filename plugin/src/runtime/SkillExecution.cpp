@@ -516,7 +516,14 @@ namespace SkyrimPoE::Runtime
             t_blow = outer;
             landed = weapon.landed;
             // 엔진은 막은 타격에도 적힌 피해를 그대로 준다. 막기를 바꾸는 모드가 0으로 만들면 평타처럼 막힌 것으로 둔다.
-            if (landed && weapon.blocked && hpAfter >= hpBefore) HitImpact::NoteBlocked();
+            if (landed && weapon.blocked && hpAfter >= hpBefore) {
+                HitImpact::NoteBlocked();
+                // 보호막이 다 받아 낸 타격은 엔진에 줄 피해가 없었을 뿐이므로 맞은 것으로 둔다.
+                if (engineDamage > 0.0f) {
+                    MonsterRuntime::ReturnHit(target, hitRes, generation);
+                    return false;
+                }
+            }
         }
 
         double actualHpLoss = 0.0;
@@ -554,7 +561,7 @@ namespace SkyrimPoE::Runtime
         }
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
         if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
-            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor, landed);
+            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor, landed, secondary);
         }
         if (confirmedLoss > 0.0 && !isDamageOverTime) {
             const bool contact = sendHitReaction && secondary;

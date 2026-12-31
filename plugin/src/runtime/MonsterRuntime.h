@@ -69,6 +69,8 @@ namespace SkyrimPoE::Runtime
 
         // 스레드 안전 조회·적용(CombatHooks 워커 스레드 포함)
         [[nodiscard]] static std::optional<Core::MonsterProfile> GetProfileCopy(RE::FormID actorId);
+        // 엔진이 받아들였지만 통째로 막힌 타격. ApplyPlayerHitToMonster가 미리 뺀 보호막과 폭탄의 누적을 돌려준다.
+        static void ReturnHit(RE::Actor* target, const Core::MonsterIncomingResult& hit, std::uint64_t generation);
         [[nodiscard]] static Core::MonsterIncomingResult ApplyPlayerHitToMonster(
             RE::FormID actorId,
             double rawSkyrimDamage,

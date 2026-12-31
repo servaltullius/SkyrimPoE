@@ -712,7 +712,7 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             const auto direction = path / length;
             const auto center = from + path * 0.5f;
             const auto generation = plan.scene.generation;
-            ModelEffects::Play(ModelEffects::kRendDash, center + kChest, length / 200, Core::kRendDashSec, direction);
+            if (length > 40.0f) ModelEffects::Play(ModelEffects::kRendDash, center + kChest, length / 200, Core::kRendDashSec, direction);
             SoundEffects::Play(Core::SoundCue::RendDash, to);
             for (const auto& target : plan.scene.Collect(center, length * 0.5f + radius)) {
                 if (!Valid(plan)) return;
@@ -1365,7 +1365,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
             s.windup.reset();
             if (Valid(swing.plan) && !player->IsDead()) {
                 if (swing.plan.data.kind == Action::Conduit) Conduit(swing.plan, swing.at);
-                else if (swing.plan.data.kind == Action::Dash) Dash(swing.plan, swing.path.front(), swing.path.back());
+                else if (swing.plan.data.kind == Action::Dash) {
+                    // 경직이나 벽 때문에 다 나아가지 못했으면 지나온 데까지만 벤다.
+                    SkillMotion::Arrive();
+                    const auto from = swing.path.front(), whole = swing.path.back() - from;
+                    const float length = whole.Length();
+                    if (length > 0) Dash(swing.plan, from, from + whole / length *
+                        std::clamp((player->GetPosition() - from).Dot(whole / length), 1.0f, length));
+                }
                 else if (swing.plan.data.kind == Action::Earthrend) Earthrend(swing.plan, swing.at, swing.direction, swing.path, swing.readied);
                 else if (Strikes(swing, player->GetPosition()) && !s.windup) {
                     swing.wait += std::exchange(swing.again, 0.0);

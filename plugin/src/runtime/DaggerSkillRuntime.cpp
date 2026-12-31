@@ -19,6 +19,7 @@
 #include "runtime/MetaRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/ModelEffects.h"
+#include "runtime/HitReaction.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/ProjectileGeometry.h"
@@ -329,7 +330,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
             float last = from.z;
             const auto samples = static_cast<unsigned>(std::ceil(length / 32.0f));
             for (unsigned i = 1; i <= samples; ++i) {
-                const auto at = from + dir * (length * static_cast<float>(i) / static_cast<float>(samples));
+                auto at = from + dir * (length * static_cast<float>(i) / static_cast<float>(samples));
+                at.z = last;
                 const auto z = ProjectileRuntime::GroundZ(player, at);
                 if (!D::Walkable(z, last)) return {};
                 last = z;
@@ -633,6 +635,8 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                         part == Part::Strike ? SkillExecution::Blow(hand == Hand::Off) : SkillExecution::Origin::SecondaryAttack,
                         std::nullopt, &physical)) return false;
             }
+            // 던진 칼은 엔진의 투사체가 아니므로 적중 이벤트와 움찔을 우리가 낸다.
+            if (part == Part::Knife) HitReaction::OnSkillHit(target, dealt * SkillExecution::GetDifficultyMultiplier(false), nullptr, false, true);
             if (!Current(scene, player)) return false;
             if (projectile) (void)Impale(scene, cast, target, amount * fraction);
             if (part == Part::Extract && extraction.success && scene.cloud)
@@ -1094,7 +1098,7 @@ namespace SkyrimPoE::Runtime::DaggerSkillRuntime
                             if (advance <= 0) action.completed = segment;
                             else if (advance >= kMinimumDash) {
                                 const auto landing = Route(player, here, line / length, advance);
-                                if (!landing || std::abs(landing->z - action.from.z) > 42) action.segments = 0;
+                                if (!landing) action.segments = 0;
                                 else {
                                     SkillMotion::Glide(*landing, cast.period / action.segments);
                                     action.completed = segment;

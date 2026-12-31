@@ -2,6 +2,7 @@
 #include "runtime/MainUpdateHook.h"
 #include "runtime/Addresses.h"
 #include "runtime/AutoTest.h"
+#include "runtime/CameraHold.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
@@ -10,6 +11,7 @@
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/UiBridge.h"
 #include "runtime/SkillMotion.h"
+#include "runtime/SlowMoment.h"
 
 #include <REL/Offset2ID.h>
 
@@ -61,6 +63,11 @@ namespace SkyrimPoE::Runtime
             g_hasLastTick = false;
             if (!g_hudSuspended) {
                 try {
+                    // 연타의 마무리 도중에 불러오기가 실패하면 늦춘 시간과 감춘 화면 표시를 돌려줄 갱신도 더는 돌지 않는다.
+                    SlowMoment::Reset();
+                    (void)SlowMoment::Update(0.0, true);
+                    CameraHold::Reset();
+                    CameraHold::Update(0.0, true);
                     // 회전 도중에 보존 모드로 들어오면 회전 정리를 맡을 갱신이 더는 돌지 않는다.
                     CycloneRuntime::StopNowOnMainThread(RE::PlayerCharacter::GetSingleton());
                     SkillMotion::Cancel(RE::PlayerCharacter::GetSingleton());

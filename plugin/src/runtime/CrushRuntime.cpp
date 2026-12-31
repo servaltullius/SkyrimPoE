@@ -325,7 +325,8 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const auto steps = static_cast<unsigned>(std::ceil(travel / 32));
             float prev = from.z;
             for (unsigned i = 1; i <= steps; ++i) {
-                const auto sample = from + delta * (static_cast<float>(i) / static_cast<float>(steps));
+                auto sample = from + delta * (static_cast<float>(i) / static_cast<float>(steps));
+                sample.z = prev;  // 바닥은 바로 앞 자리의 높이에서 찾는다. 처음 높이에서 찾으면 긴 비탈을 놓친다
                 const float z = ProjectileRuntime::GroundZ(player, sample);
                 if (!Crush::LeapSample(prev, z)) return {};
                 prev = z;
@@ -460,9 +461,13 @@ namespace SkyrimPoE::Runtime::CrushRuntime
             const bool direct = effect == Effect::DirectStrike ||
                 (!spray && effect == Effect::Attack && data.kind != Kind::ArmourBreaker);
             const bool react = direct || (data.kind == Kind::ArmourBreaker && effect == Effect::Attack);
+            // 던진 망치의 폭발과 멀리 나아간 물결은 손에 든 무기가 닿은 것이 아니다. 무기의 마법 부여나 쳐내기가 따라붙지 않게 한다.
+            constexpr double kHeldReach = 2.0;  // 200유닛
+            const bool held = react && !shield && data.kind != Kind::ForgeHammer &&
+                (data.kind == Kind::ArmourBreaker || metres <= kHeldReach);
             if (!SkillExecution::DealDirectSkillDamage(target, amount, type, direct, false, false,
                     Core::PhysicalDamageFraction(damage), &damage, pen, &stats, react, &dealt,
-                    react && !shield ? SkillExecution::Blow(hand == Hand::Off) : SkillExecution::Origin::SecondaryAttack,
+                    held ? SkillExecution::Blow(hand == Hand::Off) : SkillExecution::Origin::SecondaryAttack,
                     std::nullopt, &physical) ||
                 generation != CombatHooks::CombatGeneration() || g_session.load().get() != &s) return false;
             const bool sundered = data.kind == Kind::Sunder && breaks.TrySunder(id, generation, 100, 0, c.duration);
@@ -657,8 +662,11 @@ namespace SkyrimPoE::Runtime::CrushRuntime
         // 이번 장의 손에 다시 맞춘다. 감춘 무기도 그때 다시 감춘다. 주 갱신에서만 감추면 그대로 그려졌다(2027-01-01 녹화).
         void FollowHand()
         {
-            if (g_inHand.held && g_session.load()) PoseHammer();  // 불러오는 동안에는 회차가 비어 있다
-            if (g_bared) g_bared->SetAppCulled(true);
+            const bool live = g_session.load() != nullptr;  // 불러오는 동안과 안전 제거 뒤에는 회차가 비어 있다
+            if (g_inHand.held && live) PoseHammer();
+            if (!g_bared) return;
+            g_bared->SetAppCulled(live);
+            if (!live) g_bared.reset();
         }
 
         constexpr float kHammerLift = 10.0f;  // 돌아오기 전에 뽑혀 올라오는 높이
@@ -996,6 +1004,7 @@ namespace SkyrimPoE::Runtime::CrushRuntime
                 if (!job.repeat && kind == Kind::ForgeHammer) {
                     if (!job.returning) Cooldown(s, c);
                     s.flying = 0;
+                    s.bareUntil = 0;  // 다음 갱신에 손의 무기를 다시 보인다
                 }
                 if (job.visual) ModelEffects::Drop(Owner::Crush, job.visual);
                 return true;

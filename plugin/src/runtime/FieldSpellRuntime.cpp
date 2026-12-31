@@ -102,7 +102,9 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             std::unordered_map<Id, double> blocked;
             std::unordered_map<Id, Vine> vines;
             std::vector<Crystal> crystals;
+            std::vector<std::pair<Handle, Point>> pressed;  // 방벽의 결정에 걸려 밀려나는 적과 그 결정
             std::vector<Point> floor;  // 덩굴이 지나간 바닥. 100유닛마다 하나. 연출에만 쓴다
+            double quietUntil{};  // 불덩이 소리를 다시 내는 때
             bool fire{}, cold{}, lightning{};
             bool overgrown{};  // 비에 젖어 더 자란 덩굴
             double fed{};      // 살아있는 폭탄이 삼킨 피해의 비율
@@ -122,9 +124,11 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
         };
         struct AuraClock { std::uint64_t instance{}; double next{}; };
         struct Contact { Point at; double radius{}, damage{}; bool shatter{}; Point from{}; std::uint64_t shot{}; };
+        struct Shover { std::uint64_t wall{}; std::chrono::steady_clock::time_point until; };
         struct State
         {
             FieldScene scene;
+            std::unordered_map<Id, Shover> shovers;  // 적을 미는 방벽. 주 갱신만 쓴다
             std::unordered_map<Id, Status> status;
             std::vector<Spread> spreads;
             std::vector<Carrier> carriers;
@@ -921,7 +925,12 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 else ModelEffects::Play(index == 2 ? ModelEffects::kFrostStreak : ModelEffects::kFireStreak, at,
                     index == 1 && z.fire ? 1.45f : 1.0f, Core::kFireStreakSec, z.direction);
                 // 번개는 벼락을 그릴 때 천둥이 난다.
-                if (index != 3) SoundEffects::Play(index == 2 ? Core::SoundCue::HailHit : Core::SoundCue::FirestormHit, at);
+                if (index == 2) SoundEffects::Play(Core::SoundCue::HailHit, at);
+                // 불덩이마다 고르게 소리를 내면 총을 연사하는 것처럼 들린다. 쉬는 시간을 매번 다르게 둔다.
+                if (index == 1 && z.clock.elapsed >= z.quietUntil) {
+                    z.quietUntil = z.clock.elapsed + 0.12 + 0.24 * Roll();
+                    SoundEffects::Play(Core::SoundCue::FirestormHit, at);
+                }
                 if (index == 1) ProjectileRuntime::DrawLinger(Core::LingerKind::Fire, at, static_cast<float>(src->radiusSkyrim));
                 Blast(z, at, scene, src, src->radiusSkyrim, z.fire ? 1 + s.fireDamagePct / 100.0 : 1.0);
             };
@@ -932,7 +941,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
 
 
         // 결정이 솟은 선에 선 적을 가까운 쪽으로 밀어낸다. 그대로 두면 몸이 얼음 속에 박힌다.
-        void Shove(RE::Actor& actor, const Point& ice, const Point& way, double dt)
+        // 나란한 두 방벽 사이에 낀 적은 먼저 민 쪽만 민다. 둘이 번갈아 밀면 제자리에서 떤다.
+        void Shove(RE::Actor& actor, const Point& ice, const Point& way, double dt, std::uint64_t wall)
         {
             constexpr float kHalfCrystal = 50.0f;
             const auto at = actor.GetPosition();
@@ -940,6 +950,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             if (std::abs(delta.x * way.y - delta.y * way.x) > kHalfCrystal || actor.IsInKillMove()) return;
             const auto step = static_cast<float>(Core::WallShove(delta.x * way.x + delta.y * way.y, dt));
             if (step == 0.0f) return;
+            const auto now = std::chrono::steady_clock::now();
+            auto& shover = g_state.shovers[actor.GetFormID()];
+            if (shover.wall != wall && now < shover.until) return;
+            shover = { wall, now + std::chrono::milliseconds(400) };
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto to = at + way * step;
             to.z = ProjectileRuntime::GroundZ(player, to);
@@ -949,7 +963,7 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 ProjectileRuntime::WallDistance(player, at + Point{ 0, 0, 50 }, way * (step < 0 ? -1.0f : 1.0f), reach) >= reach) actor.SetPosition(to, true);
         }
 
-        void Wall(Zone& z, const FieldScene& scene, const std::vector<Contact>& hits, double dt)
+        void Wall(Zone& z, const FieldScene& scene, const std::vector<Contact>& hits)
         {
             const auto& s = z.rules;
             if (z.crystals.empty()) {
@@ -969,6 +983,8 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                 }
             }
             const auto nearby = scene.Collect(z.at, s.wallLength * 0.5 + 100);
+            z.pressed.clear();
+            std::erase_if(g_state.shovers, [now = std::chrono::steady_clock::now()](const auto& entry) { return now >= entry.second.until; });
             for (auto& ice : z.crystals) {
                 if (ice.life <= 0) continue;
                 if (!Current(scene, z.token)) return;
@@ -987,7 +1003,10 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
                     if (SkillExecution::IsBossOrDragon(actor.get()) || actor->GetHeight() >= 170 || actor->IsInRagdollState())
                         ice.life = 0;
                     else if (ice.life > 0) {
-                        Shove(*actor, ice.at, z.direction, dt);
+                        const auto handle = actor->GetHandle();
+                        const auto known = std::ranges::find(z.pressed, handle, &std::pair<Handle, Point>::first);
+                        if (known == z.pressed.end()) z.pressed.emplace_back(handle, ice.at);
+                        else if (actor->GetPosition().GetDistance(ice.at) < actor->GetPosition().GetDistance(known->second)) known->second = ice.at;
                         Slow(scene, actor.get(), 1.0, 0.2);
                     }
                 }
@@ -1099,8 +1118,12 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             case Kind::Wall:
                 if (s.CrystalActive(z.clock.elapsed) && (!hits.empty() || z.clock.elapsed >= z.clock.next)) {
                     z.clock.next = z.clock.elapsed + kUpdate;
-                    Wall(z, scene, hits, dt);
+                    Wall(z, scene, hits);
                 }
+                if (!Current(scene, z.token)) return;
+                if (!s.CrystalActive(z.clock.elapsed)) z.pressed.clear();
+                for (const auto& [handle, ice] : z.pressed)
+                    if (const auto actor = handle.get(); actor && actor->Is3DLoaded() && !actor->IsDead()) Shove(*actor, ice, z.direction, dt, z.visual);
                 break;
             default: break;
             }
@@ -1477,6 +1500,17 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             seed.remaining -= skyrimDamage;
             seed.at = at;
         }
+    }
+
+    void ReturnedHit(RE::Actor* actor, double skyrimDamage, std::uint64_t generation)
+    {
+        if (!actor || !(skyrimDamage > 0) || !std::isfinite(skyrimDamage)) return;
+        const auto id = actor->GetFormID();
+        const auto handle = actor->GetHandle();
+        std::scoped_lock lock(g_lock);
+        if (generation != g_state.scene.generation) return;
+        for (auto& [visual, seed] : g_state.seeds)
+            if (seed.target == id && seed.actor == handle) seed.remaining += skyrimDamage;
     }
 
     void Died(RE::Actor* actor, std::uint64_t generation, const std::optional<Core::ElementalField>& curse)

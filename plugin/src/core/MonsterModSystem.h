@@ -29,6 +29,7 @@ namespace SkyrimPoE::Core
     {
         double absorbedByEs = 0.0;  // Absorbed damage in Skyrim units. Chaos can spend more ES.
         double remainingHealthDamage = 0.0;
+        double spentEs{};  // ES taken from the target, for returning a hit that was parried.
         bool hadAnyImpact = false;  // ES가 100% 흡수해도 true -> KillTracker 기여 보장
         double physicalHealthDamage = 0.0;  // Physical part left after type modifiers and ES.
         double physicalAbsorbedByEs = 0.0;

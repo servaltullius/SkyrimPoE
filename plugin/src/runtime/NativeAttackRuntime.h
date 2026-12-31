@@ -117,6 +117,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] std::optional<ElementContact> TakeWeaponHitForElement(std::uint32_t targetId, Core::DamageType element, std::uint32_t weaponId);
         // 무기 적중이 아닌 플레이어 피해(DLL 직접·원본 주문·지속 피해). 전령 효과가 낸 피해는 전령 효과로 기록된다.
         void NoteSecondaryAttack(RE::FormID targetId, double lifeBefore, double healthDamage);
+        // 마지막으로 준 피해가 그때 남은 생명력을 다 깎는 값이었는지. 엔진이 처치를 알리기 전에 누가 쓰러뜨렸는지 가른다.
+        [[nodiscard]] bool LastDamageWasLethal(RE::FormID targetId);
         void NoteOtherDamage(RE::FormID targetId, bool damageOverTime);
         // 사망 시작(TESDeathEvent dead=false, 결정타 시점). 죽는 동작이 끝나는 사망 확정(dead=true)은 몇 초 늦을 수 있어, 결정타 출처·
         // 초과 피해·동결·감전·위치를 이때 묶는다. 전령이 발동할 수 있는 처치면 주 갱신에서 부를 함수를 돌려준다(아니면 빈 함수).
