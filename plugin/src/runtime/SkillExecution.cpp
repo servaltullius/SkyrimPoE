@@ -68,7 +68,8 @@ namespace SkyrimPoE::Runtime
         // 우리 폭발은 연출뿐이라 폼에서 소리를 떼어 두고 같은 소리를 직접 튼다. 화면은 CameraShake만 흔든다(결정 522).
         // 주 갱신 스레드 전용.
         // 작은 폭발은 작게 낸다. 여러 발이 한꺼번에 맞으면 같은 소리는 한 번만 낸다(겹치면 대포처럼 들렸다, 결정 581).
-        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at, float scale)
+        // gapSec가 0보다 크면 같은 폭발의 소리를 그 시간에 한 번만 낸다.
+        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at, float scale, float gapSec)
         {
             using Sounds = std::array<RE::BGSSoundDescriptorForm*, 2>;
             static std::unordered_map<RE::FormID, Sounds> taken;
@@ -79,7 +80,7 @@ namespace SkyrimPoE::Runtime
             constexpr std::uint32_t kExplosionSoundFlags = 0x10;  // 엔진이 폭발 소리에 쓰는 값
             // 맞을 때마다 겹치는 작은 폭발은 더 드물게 낸다. 전기불꽃은 1초에 열 번까지 맞아 총을 쏘는 것처럼 들렸다.
             constexpr float kOnHitScale = 0.3f;
-            const auto apart = std::chrono::milliseconds(scale < kOnHitScale ? 250 : 80);
+            const std::chrono::duration<float> apart(gapSec > 0.0f ? gapSec : scale < kOnHitScale ? 0.25f : 0.08f);
             static std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> last;
             const auto now = std::chrono::steady_clock::now();
             auto& before = last[explosion.GetFormID()];
@@ -104,14 +105,14 @@ namespace SkyrimPoE::Runtime
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
             float lifetimeSec = 0.0f,
-            bool quiet = false)
+            float soundGapSec = 0.0f)
         {
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
             auto* expl = vfxLocalId != 0 ? FormIds::Lookup<RE::BGSExplosion>(vfxLocalId) : nullptr;
             if (!player || !expl || !dataHandler) {
                 return;
             }
-            if (!quiet) PlayExplosionSounds(*expl, origin, scale);
+            PlayExplosionSounds(*expl, origin, scale, soundGapSec);
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
             const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,
@@ -369,16 +370,16 @@ namespace SkyrimPoE::Runtime
         const RE::NiPoint3& rotation,
         float scale,
         float lifetimeSec,
-        bool quiet)
+        float soundGapSec)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->Is3DLoaded() || player->IsDead()) {
             return;
         }
-        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec, quiet);
+        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec, soundGapSec);
     }
 
-    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, bool quiet)
+    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, float soundGapSec)
     {
         if (!vfxExplosionLocalId) return;
         // 모델이 배율 1에서 덮는 반경. 예: 서리 화살침 얼음 덩이 80 → 약 0.27배.
@@ -386,7 +387,7 @@ namespace SkyrimPoE::Runtime
             vfxExplosionLocalId == FormIds::kVfxIceNova ? 300.0f :
             vfxExplosionLocalId == FormIds::kVfxShockNova ? 220.0f : 240.0f;
         const float scale = std::isfinite(radius) && radius > 0.0f ? std::clamp(radius / modelRadius, 0.25f, 1.80f) : 1.0f;
-        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f, quiet);
+        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f, soundGapSec);
     }
 
     void SkillExecution::LoseLinkedLife(RE::Actor* target, double lossSkyrim)
