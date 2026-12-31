@@ -69,11 +69,18 @@ namespace SkyrimPoE::Core
                 }
                 const auto& root = slots[target.slotIndex].gem;
                 const auto* rootDef = pack.FindGem(root.gemId, 1);
-                if (!rootDef || rootDef->kind != GemKind::Trigger ||
-                    target.socketIndex >= root.socketedGems.size()) {
+                if (!rootDef || target.socketIndex >= root.socketedGems.size()) {
                     return { false, "레벨을 올릴 대상 젬을 찾지 못했습니다.", {}, 0 };
                 }
                 const auto& child = root.socketedGems[target.socketIndex];
+                // A held mark belongs to a Power. Use the socket rule here too, while
+                // keeping the ordinary trigger path (including old saves) intact.
+                const bool supported = GemForms::HoldsSkillGem(root.gemId)
+                    ? pack.CanTriggerSocketSpell(root.gemId, child.gemId, 1)
+                    : rootDef->kind == GemKind::Trigger;
+                if (!supported) {
+                    return { false, "이 소켓에서 레벨을 올릴 수 없는 젬입니다.", {}, 0 };
+                }
                 if (IsNativeBindingId(child.gemId)) {
                     return { false, "스카이림 원본 주문은 레벨이 없습니다.", {}, 0 };
                 }
@@ -303,7 +310,9 @@ namespace SkyrimPoE::Core
         if (const auto* lv1 = def.GetLevel(1); lv1 && lv1->spiritCost.has_value()) {
             spiritCostLv1 = *lv1->spiritCost;
         }
-        if (hasReservationType && spiritCostLv1 > 0) {
+        const auto* level = def.GetLevel(1);
+        const bool perCurse = level && level->GetStat("blasphemy_base_spirit_reservation_per_socketed_curse") > 0;
+        if (hasReservationType && (spiritCostLv1 > 0 || perCurse)) {
             return UncutGemKind::Spirit;
         }
         return UncutGemKind::Skill;
@@ -630,7 +639,8 @@ namespace SkyrimPoE::Core
             gem.xp = 0;
             result.ok = true;
             result.resultingLevel = gem.level;
-            result.message = "메타 젬에 담긴 주문 젬 레벨을 올렸습니다.";
+            result.message = GemForms::HoldsSkillGem(slots[target.slotIndex].gem.gemId)
+                ? "소켓에 담긴 스킬 젬 레벨을 올렸습니다." : "메타 젬에 담긴 주문 젬 레벨을 올렸습니다.";
             return result;
         }
         case GemUpgradeTargetKind::TrackedBagGem: {

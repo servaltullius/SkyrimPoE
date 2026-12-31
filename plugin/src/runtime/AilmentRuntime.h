@@ -20,6 +20,7 @@ namespace SkyrimPoE::Core
 
 namespace SkyrimPoE::Runtime
 {
+    struct FieldScene;
     // 5단계(결정 163): 핵심 상태이상 5종 런타임 실행기
     // - 0.25s 주 갱신 DoT 틱(점화·출혈·중독)
     // - kTemporary SpeedMult + CarryWeight 0.01 미세 펄스로 안전한 냉각/빙결 적용 및 100% 원복
@@ -48,6 +49,10 @@ namespace SkyrimPoE::Runtime
             const Core::DamagePacket& asThough, bool generatesMetaEnergy, std::uint64_t generation);
         // 얼음 지대: 안에 선 적을 냉각한다.
         static void CreateChilledGround(const RE::NiPoint3& center, float radius, double seconds, std::uint64_t generation);
+        // 추가 감속도 같은 임시 SpeedMult 장부로 복원한다. 주 갱신에서만 호출한다.
+        static void RefreshFieldSpeed(RE::Actor* actor);
+        struct Surface { Core::DamagePacket fire; bool cold{}; };
+        [[nodiscard]] static Surface OverlappingGround(const RE::NiPoint3& center, float radius, std::uint64_t generation);
 
         // 전역 확률에 더하는 공격·주문 한정 확률을 고른다.
         enum class HitKind : std::uint8_t
@@ -149,6 +154,7 @@ namespace SkyrimPoE::Runtime
         // AutoTest 전용(P4b-4 전령 시험): 대상에 동결·감전을 바로 건다.
         static void ForceFreezeForTest(RE::FormID targetId, double durationSec);
         static void ForceShockForTest(RE::FormID targetId, double durationSec);
+        static void ForceIgniteForTest(RE::FormID targetId, double damagePerSecPoe, double durationSec);
 
         // 스레드 안전 감전 증폭 배율 조회
         [[nodiscard]] static double ShockDamageMultiplier(RE::FormID actorId) noexcept;
@@ -167,6 +173,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static std::optional<Core::AilmentKind> ConsumableAilment(RE::FormID actorId) noexcept;
         // 소모했으면 참. 희귀·고유 적과 보스의 동결은 소모해도 풀리지 않아 여러 번 소모할 수 있다.
         [[nodiscard]] static bool ConsumeAilment(RE::Actor* target, Core::AilmentKind kind);
+        // 활 적중 훅에서는 상태만 소모하고 엔진 속도 갱신은 주 스레드로 미룬다.
+        [[nodiscard]] static bool ConsumeSnipeFreeze(RE::Actor* target, std::uint64_t generation);
         [[nodiscard]] static bool IsApplyingBleed(RE::FormID actor) noexcept;
         [[nodiscard]] static std::optional<Core::ActorAilmentState> GetStateCopy(RE::FormID actorId);
 
@@ -175,13 +183,16 @@ namespace SkyrimPoE::Runtime
         // 재의 전령(결정 397): origin 반경 안 적대 대상에게 점화(PoE 초당 피해, 지속 초)를 건다. 건 대상 수.
         static std::size_t ApplyIgniteAround(const RE::NiPoint3& origin, float radius, double poeIgniteDps, double durationSec,
             RE::FormID excludeId);
+        static bool ApplySwarmPoison(RE::Actor* target, double physicalPoe, std::uint64_t generation);
         static bool ApplyBowPoison(RE::Actor* target, double physicalAndChaosPoe, double durationSec,
-            const Core::StatSnapshot& snapshot);
+            const Core::StatSnapshot& snapshot, bool gasCloud = false);
         static bool ApplySpreadShock(RE::Actor* target, const Core::AilmentInstance& shock);
         static std::vector<Core::AilmentInstance> CapturePoisonsForSpread(RE::Actor* target);
+        static void SpreadChaosIgnite(RE::Actor* target, double dps, double seconds, std::uint64_t generation);
         // 역병의 전령: 시체의 중독을 origin 반경 안의 다른 적에게 가까운 순서로 옮긴다. 새로 옮은 적을 돌려준다.
         static std::vector<RE::NiPointer<RE::Actor>> SpreadPoisonsAround(const RE::NiPoint3& origin, float radius, RE::FormID victimId,
-            std::span<const Core::AilmentInstance> poisons, unsigned enemiesPerPoison, double hinderChancePct, double hinderDurationIncPct);
+            std::span<const Core::AilmentInstance> poisons, unsigned enemiesPerPoison, double hinderChancePct,
+            double hinderDurationIncPct, const FieldScene* scene = nullptr);
         static void OnActorReset(RE::FormID actorId);
         // 6단계: 지도 사망 탈출/안전 제거 시 플레이어 상태이상 해제 및 전 액터 SpeedMult 즉시 원복
         static void ClearPlayerAilments() noexcept;
@@ -213,7 +224,8 @@ namespace SkyrimPoE::Runtime
     };
     [[nodiscard]] NativeHitDamage ResolveNativeHit(RE::Actor* target, const Core::DamagePacket& base, const Core::StatSnapshot& stats,
         const Core::NativeHitKind& kind, bool isFireSpell = false, bool mace = false, bool noElemental = false, bool noChaos = false,
-        const Core::TargetCriticalBonus& critical = {}, const Core::PassiveFlags* preHitLife = nullptr);
+        const Core::TargetCriticalBonus& critical = {}, const Core::PassiveFlags* preHitLife = nullptr,
+        Core::TargetAilmentHitDamage* capture = nullptr);
     // Delivery with the cast's conditional damage basis, shared by the projectile,
     // nova and combat-test paths.
     AilmentRuntime::SpellHit RollSpellHit(const Core::TriggeredSpellCast& cast,

@@ -21,6 +21,7 @@ POE_TEST("SoundCues_MatchTheSoundTableInOrder")
     POE_CHECK(table.at("cues").size() == kSoundCueCount);
     for (std::size_t i = 0; i < kSoundCueCount; ++i) {
         POE_CHECK(table["cues"][i].at("id").get<std::string>() == std::string(kSoundCueRules[i].id));
+        POE_CHECK(table["cues"][i].value("loop", false) == IsLoop(static_cast<SoundCue>(i)));
     }
 }
 
@@ -37,6 +38,18 @@ POE_TEST("SoundScheduler_PlaysOnceAndWaitsForTheDelay")
     POE_CHECK(later.started.size() == std::size_t{ 1 });
     POE_CHECK(later.started[0].cue == SoundCue::Thunder);
     POE_CHECK(sounds.Advance(10.0, {}).started.empty());
+}
+
+POE_TEST("SoundScheduler_RapidLightningDoesNotSoundLikeGunfire")
+{
+    // 전기 줄기가 0.1초마다 튀어도 1초에 다섯 번보다 자주 울리지 않는다.
+    SoundScheduler sounds;
+    std::size_t heard = 0;
+    for (int i = 0; i < 10; ++i) {
+        sounds.Play(SoundCue::Beam, {});
+        heard += sounds.Advance(0.1, {}).started.size();
+    }
+    POE_CHECK(heard >= 3 && heard <= 5);
 }
 
 POE_TEST("SoundScheduler_CrowdedCueKeepsTheNearestAndOthersStillPlay")
@@ -67,6 +80,17 @@ POE_TEST("SoundScheduler_LoopFollowsTheNearestAndStopsWhenNotHeld")
     POE_CHECK(frame.held[At(SoundCue::GroundCold)] && frame.held[At(SoundCue::GroundCold)]->x == 50.0f);
     POE_CHECK(frame.held[At(SoundCue::IdleFire)] && !frame.held[At(SoundCue::GroundFire)]);
     POE_CHECK(!sounds.Advance(0.016, {}).held[At(SoundCue::GroundCold)].has_value());
+}
+
+// 한 번 재생으로 시작한 반복음은 아무도 멈추지 않아 끝없이 이어진다.
+POE_TEST("SoundScheduler_LoopsAreOnlyHeldAndOthersOnlyPlayed")
+{
+    SoundScheduler sounds;
+    sounds.Play(SoundCue::GroundFire, {});
+    sounds.Hold(SoundCue::CastFire, {});
+    const auto frame = sounds.Advance(0.016, {});
+    POE_CHECK(frame.started.empty());
+    POE_CHECK(!frame.held[At(SoundCue::CastFire)]);
 }
 
 POE_TEST("SoundScheduler_BoundsAndForgetsWaitingSounds")

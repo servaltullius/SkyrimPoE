@@ -53,6 +53,7 @@ namespace SkyrimPoE::Core
         ReachPoint at;
         // 관통이 아니라 갈래나 연쇄로 이어지면 다음 파편의 상태. 이 파편은 여기서 끝난다.
         std::optional<BowArrowFlight> branch;
+        bool pierced{};
     };
 
     // 파편을 seconds만큼 움직이고 지나간 순서대로 맞은 적을 contacts에 더한다. 계속 날아가면 참이다.
@@ -81,7 +82,7 @@ namespace SkyrimPoE::Core
             moveBy(first.distance);
             const auto next = NextBowFlight(fragment.flight, first.target->id, rollPct());
             const bool pierces = next && next->kind == BowFlightKind::Pierce;
-            contacts.push_back({ first.target->id, fragment.flight, fragment.at, pierces ? std::nullopt : next });
+            contacts.push_back({ first.target->id, fragment.flight, fragment.at, pierces ? std::nullopt : next, pierces });
             if (!pierces) return false;
             fragment.flight = *next;
             if (!(step > 0.0)) return fragment.reach > 0.0;
@@ -98,6 +99,12 @@ namespace SkyrimPoE::Core
         double piercedEnemies = 0.0;  // 파편들이 관통한 적의 수를 hitDamage로 가중한 평균
         unsigned count = 0;
         double since = 0.0;
+        // Only pellets ending at this target contribute to the cone behind it.
+        struct Cone
+        {
+            unsigned count{};
+            double damage{}, hitDamage{}, x{}, y{};
+        } cone;
     };
 
     // 같은 발사의 파편이 한 적에게 거의 함께 맞으면 한 번의 적중으로 합친다(용어 설명의 '합체').
@@ -116,7 +123,7 @@ namespace SkyrimPoE::Core
 
     // 파편의 방향. 표준 정규 난수를 받아 원본의 좌우 표준편차 8도로 흩뜨린다. 원본은 평면 게임이라 높낮이는
     // 겉모습일 뿐이므로, 서 있는 적을 넘기지 않을 만큼만 준다.
-    [[nodiscard]] ReachPoint ScatterFragment(const ReachPoint& direction, double normalYaw, double normalPitch) noexcept;
+    [[nodiscard]] ReachPoint ScatterFragment(const ReachPoint& direction, double normalYaw, double normalPitch, double yawDegrees = 8.0) noexcept;
 
     // 동결을 소모한 파편이 일으키는 얼음 폭발. 같은 발사의 능력치와 보조를 쓰고 피해 배율과 원소만 바꾼다.
     [[nodiscard]] BowArrowHit FreezeShatterHit(const BowArrowHit& fragment);

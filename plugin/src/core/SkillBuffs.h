@@ -7,13 +7,38 @@
 
 namespace SkyrimPoE::Core
 {
-    // 설치한 전쟁 깃발이 범위 안의 플레이어에게 거는 버프. 젬 레벨의 원래 값이며 오라 강도는 StatEngine이 곱한다.
+    // 서로 다른 깃발은 함께 받되 같은 깃발의 효과는 한 번만 받는다.
+    // 젬의 원래 수치다. 오라 강도는 StatEngine에서 한 번만 곱한다.
     struct BannerBuff
     {
         double attackDamageMorePct = 0.0;
         double accuracyIncPct = 0.0;
         double attackSpeedIncPct = 0.0;
+        double armourEvasionMorePct{}, movementIncPct{};
+        double ailmentThresholdMorePct{}, maximumElementalResistancePct{}, flaskChargesPerMinute{};
         bool operator==(const BannerBuff&) const = default;
+
+        [[nodiscard]] double Defences(double auraEffect) const noexcept
+        {
+            return 1.0 + armourEvasionMorePct * std::max(0.0, auraEffect) / 100.0;
+        }
+
+        [[nodiscard]] double Movement(double auraEffect) const noexcept
+        {
+            return 1.0 + movementIncPct * std::max(0.0, auraEffect) / 100.0;
+        }
+
+        void Include(const BannerBuff& other) noexcept
+        {
+            attackDamageMorePct = std::max(attackDamageMorePct, other.attackDamageMorePct);
+            accuracyIncPct = std::max(accuracyIncPct, other.accuracyIncPct);
+            attackSpeedIncPct = std::max(attackSpeedIncPct, other.attackSpeedIncPct);
+            armourEvasionMorePct = std::max(armourEvasionMorePct, other.armourEvasionMorePct);
+            movementIncPct = std::max(movementIncPct, other.movementIncPct);
+            ailmentThresholdMorePct = std::max(ailmentThresholdMorePct, other.ailmentThresholdMorePct);
+            maximumElementalResistancePct = std::max(maximumElementalResistancePct, other.maximumElementalResistancePct);
+            flaskChargesPerMinute = std::max(flaskChargesPerMinute, other.flaskChargesPerMinute);
+        }
     };
 
     // 순풍, 깃발, 공물, 징표가 능력치 계산에 넘기는 값. 하나라도 바뀔 때만 다시 계산한다.
@@ -23,6 +48,10 @@ namespace SkyrimPoE::Core
         BannerBuff banner;
         double offeringSpellDamageIncPct = 0.0;
         bool marks = false;  // 징표가 하나라도 걸려 있다. 값은 적마다 달라 맞는 순간에 그 적의 것을 읽는다
+        double freezingMarkColdGainPct = 0.0;
+        double swordPhysMin{}, swordPhysMax{}, swordLightningMin{}, swordLightningMax{};
+        std::uint64_t platingGem{};
+        unsigned platingStacks{};
         bool operator==(const SkillBuffs&) const = default;
     };
 

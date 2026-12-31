@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/BuffShow.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -11,7 +13,7 @@
 // 폭발이 끝난 자리에 잠깐 남는 눈, 불씨, 연기, 바닥 자국과 시체에서 번지는 독 줄기. 피해와 무관한 연출이다.
 namespace SkyrimPoE::Core
 {
-    enum class LingerKind : std::uint8_t { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague };
+    enum class LingerKind : std::uint8_t { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague, FrostCrust, IceRubble };
 
     // 모델이 다 사라질 때까지의 시간. 모델과 같아야 한다(tools/vfx/build_vfx_nifs.py --check).
     inline constexpr float kIceAfterSec = 4.0f;
@@ -42,6 +44,8 @@ namespace SkyrimPoE::Core
         case LingerKind::HeraldIce: return { kHeraldIceSec, 1.2 };
         case LingerKind::HeraldAsh: return { kHeraldAshSec, 1.2 };
         case LingerKind::Plague: return { kPlagueSplashSec, 0.5 };
+        case LingerKind::FrostCrust: return { kFrostCrustSec, 0.4 };  // 한 적에게 몰아 맞는 화살침은 바닥을 한 번만 얼린다
+        case LingerKind::IceRubble: return { kIceRubbleSec, 0.4 };
         }
         return {};
     }
@@ -151,5 +155,21 @@ namespace SkyrimPoE::Core
         if (!std::isfinite(length) || flat < 1.0) return std::nullopt;
         const double x = dx / flat, y = dy / flat, rise = dz / length;
         return Reach{ x, y, { -x * rise, -y * rise, flat / length }, length };
+    }
+
+    // 모델의 +Y를 (dx, dy, dz)로 눕히고 그 축으로 roll만큼 돌린 회전. ModelFacing과 달리 똑바로 위아래로도 뻗는다. 길이가 없으면 값을 주지 않는다.
+    [[nodiscard]] inline std::optional<std::array<std::array<float, 3>, 3>> ModelAlong(double dx, double dy, double dz, double roll) noexcept
+    {
+        const double flat = std::hypot(dx, dy), length = std::hypot(flat, dz);
+        if (!(length > 1e-3) || !std::isfinite(length + roll)) return std::nullopt;
+        const std::array along{ dx / length, dy / length, dz / length };
+        // 뻗는 축에 수직인 두 방향. 앞의 것은 늘 수평이다.
+        const std::array side = flat > 1e-6 * length ? std::array{ dy / flat, -dx / flat, 0.0 } : std::array{ 1.0, 0.0, 0.0 };
+        const std::array over{ side[1] * along[2] - side[2] * along[1], side[2] * along[0] - side[0] * along[2], side[0] * along[1] - side[1] * along[0] };
+        const double c = std::cos(roll), s = std::sin(roll);
+        std::array<std::array<float, 3>, 3> out{};
+        for (std::size_t row = 0; row < 3; ++row)
+            out[row] = { static_cast<float>(side[row] * c - over[row] * s), static_cast<float>(along[row]), static_cast<float>(over[row] * c + side[row] * s) };
+        return out;
     }
 }

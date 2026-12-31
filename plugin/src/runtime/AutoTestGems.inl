@@ -1,7 +1,7 @@
 // 젬 장면(-Only showcase -Scenes gems). 쓸 수 있는 스킬 젬을 하나도 빼지 않고 실제 시전, 발사, 권능으로 보이고,
 // 같은 스킬이 보조에 따라 어떻게 달라지는지 견준 뒤 스킬 화면으로 젬을 바꿔 끼운다(결정 557).
 // 끝에서 토템의 저장과 불러오기를 보려고 -OutSave 슬롯에 한 번 저장한다. 비어 있는 슬롯이 아니면 시작하지 않는다.
-constexpr std::uint8_t kBuildGemLevel = 14;
+constexpr std::uint8_t kBuildGemLevel = PopularShowcase::kLevel;
 constexpr std::uint8_t kBuildSockets = 5;  // 쥬얼러 오브로 늘릴 수 있는 가장 많은 수(결정 270)
 
 struct GemBuild
@@ -10,6 +10,7 @@ struct GemBuild
     std::vector<std::string_view> supports;
     std::uint8_t level = kBuildGemLevel;
     std::uint8_t sockets = kBuildSockets;
+    std::string_view held{};  // 부모 젬에 담는 스킬 젬
 };
 
 constexpr std::uint8_t kSpellSlot = 0;
@@ -17,7 +18,9 @@ constexpr std::uint8_t kPowerSlot = 1;        // 권능과 정신력 젬의 장�
 constexpr std::uint8_t kSecondPowerSlot = 2;
 constexpr std::uint16_t kPowerMask = 1u << kPowerSlot;
 constexpr std::uint8_t kSpinSlot = 7;
-constexpr float kCrowdLife = 40000.0f;
+// 이 구성의 타격 하나는 생명을 2에서 60쯤 깎는다. 진짜 적처럼 센 타격에는 움찔하고 약한 타격에는 몸만 꺾이는 값이다.
+constexpr float kCrowdLife = 200.0f;
+constexpr float kWallLife = 2000.0f;  // 한 번에 300을 넘게 깎는 장면
 constexpr RE::NiPoint2 kGemCameraTurn{ -0.5f, 0.0f };  // 왼쪽 뒤에서 본다. 몸은 화면 왼쪽에, 스킬은 가운데에 온다
 constexpr RE::FormID kShowcaseWarhammer = 0x00013981;  // IronWarhammer
 // EldenSkyrim RimSkills는 NPC마다 위상을 무작위로 준다. 하늘의 위상을 받은 적은 무기 공격의 30%를 피해 0으로 넘긴다.
@@ -52,6 +55,15 @@ void FillGemSlot(std::uint8_t slot, const GemBuild& build)
     SaveLoad::UpdateState([&](PersistentState& st) {
         Core::SkillSlot filled{ .slotIndex = slot, .occupied = true, .gem = Core::GemInstance{ .instanceId = st.nextGemInstanceId++,
             .gemId = std::string(build.gem), .level = build.level, .socketCount = build.sockets } };
+        if (!build.held.empty()) {
+            if (!g_dataPack || !g_dataPack->CanTriggerSocketSpell(filled.gem.gemId, std::string(build.held), 1)) {
+                ShowcaseFailed(std::format("{}에 {}를 담을 수 없음", build.gem, build.held));
+                return;
+            }
+            filled.gem.socketedGems.push_back({ .instanceId = st.nextGemInstanceId++, .gemId = std::string(build.held),
+                .level = build.level, .socketCount = 2 });
+            g_shownGems.emplace(build.held);
+        }
         for (const auto support : build.supports) {
             const auto check = g_dataPack ? Core::GemTransaction::EvaluateSupportForSlot(filled, support, *g_dataPack, 1, true) : Core::SupportSlotCheck{};
             if (!check.ok) {
@@ -68,6 +80,54 @@ void FillGemSlot(std::uint8_t slot, const GemBuild& build)
 }
 
 // 새 게임 직후 몇 분은 다른 모드의 설치 알림이 오른쪽 위에 밀려 나온다. 남에게 보일 녹화이므로 가린다. 장면 제목은 기록에 남는다.
+// 새 게임에서 MCM Recorder가 다른 모드의 설정을 재생하는 동안인지 Papyrus에 1초마다 묻는다.
+class McmReplay
+{
+public:
+    // 재생이 시작됐다가 끝났고 마지막 안내 창도 닫혔으면 참이다.
+    [[nodiscard]] bool Finished()
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next_) {
+            next_ = now + std::chrono::seconds(1);
+            Ask();
+        }
+        auto* ui = RE::UI::GetSingleton();
+        return answer_->load() == Answer::Ended && ui && !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
+    }
+
+private:
+    enum class Answer { Unknown, Playing, Ended };
+
+    class Reply final : public RE::BSScript::IStackCallbackFunctor
+    {
+    public:
+        explicit Reply(std::shared_ptr<std::atomic<Answer>> answer) : answer_(std::move(answer)) {}
+        void operator()(RE::BSScript::Variable result) override
+        {
+            if (!result.IsBool()) return;
+            if (result.GetBool()) answer_->store(Answer::Playing);
+            else if (auto playing = Answer::Playing; answer_->compare_exchange_strong(playing, Answer::Ended))
+                LogInfo("showcase: 다른 모드의 설정 재생이 끝남.");
+        }
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        std::shared_ptr<std::atomic<Answer>> answer_;
+    };
+
+    void Ask()
+    {
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm) return;
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> reply{ new Reply(answer_) };
+        vm->DispatchStaticCall("McmRecorder_Player", "IsPlayingRecording", RE::MakeFunctionArguments(), reply);
+    }
+
+    std::shared_ptr<std::atomic<Answer>> answer_{ std::make_shared<std::atomic<Answer>>(Answer::Unknown) };
+    std::chrono::steady_clock::time_point next_{};
+};
+
 void HideShowcaseMessages()
 {
     auto* ui = RE::UI::GetSingleton();
@@ -154,10 +214,12 @@ void ClearShowcaseCrowd(ShowcaseScript& script)
         g_melee.targets.clear();
         g_showcase.crowdAt.clear();
         g_showcase.lifeSeen.clear();
+        g_showcase.lively = false;
     });
     script.Wait(0.8f);
 }
 
+// life가 0보다 크면 적의 생명을 그 값으로 두고 다시 채워 가며 세운다. 0이면 제 생명 그대로 두어 죽는다.
 // offset은 화면에서 플레이어의 등에 가리지 않게 옮기는 거리다. 둘러싼 적은 옮기지 않는다.
 void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float, float>> spots, float life, float offset)
 {
@@ -170,10 +232,12 @@ void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float,
         else g_showcase.cameraTurn = kGemCameraTurn;
         g_showcase.lookDown = around ? 0.32f : 0.06f;
         p->SetAngle({ g_showcase.lookDown, 0.0f, g_showcase.yaw });
+        g_showcase.lively = true;
+        g_showcase.refillLife = life > 0.0f ? 100.0f : 0.0f;
         for (const auto& [forward, side] : spots) {
-            if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, life, false); handle.get()) {
-                handle.get()->EnableAI(false);
-                // 생명을 크게 늘려 회복량도 크다. 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
+            if (const auto handle = SpawnNpcInFrontOfPlayer(p, kGemsTargetNpcId, forward, side + offset, 0.0f, false); handle.get()) {
+                HoldShowcaseFoe(*handle.get(), true);
+                // 멈추지 않으면 줄어든 생명이 실제 피해보다 작게 잡힌다.
                 handle.get()->AsActorValueOwner()->SetActorValue(RE::ActorValue::kHealRate, 0.0f);
                 g_melee.targets.push_back(handle);
             }
@@ -190,6 +254,7 @@ void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float,
             if (auto* base = actor->GetActorBase(); dodge && base && base->HasKeyword(dodge)) base->RemoveKeyword(dodge);
             g_showcase.crowdAt.push_back(ShowcaseSpot(p, spots[i].first, spots[i].second + offset - kShowcaseRight, 8.0f));
             actor->SetPosition(g_showcase.crowdAt.back(), true);
+            if (life > 0.0f) SetMeleeTargetLife(actor.get(), life, life);
             if (!actor->IsHostileToActor(p)) actor->StartCombat(p);
         }
     });
@@ -221,9 +286,16 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     const auto custom = [&](Act fn) { script.Custom(std::move(fn)); };
     const auto wait = [&](float sec, Act each = {}) { script.Wait(sec, std::move(each)); };
 
+    // 0.5의 젬 목록을 그대로 사용한 비교판에는 새 장면을 추가하지 않는다.
+    const bool hasDevGemBatch = g_dataPack && g_dataPack->FindGem("gem.Snipe", 1);
+    const bool hasPopularGems = g_dataPack && g_dataPack->FindGem("gem.Shroud", 1);
+
     // 앞에 여럿을 벌려 세운다. 갈래와 연쇄가 옮겨 갈 적이 있어야 보인다.
     static constexpr std::array kCrowd{ std::pair{ 430.0f, 0.0f }, std::pair{ 560.0f, -190.0f }, std::pair{ 560.0f, 190.0f },
         std::pair{ 720.0f, -60.0f }, std::pair{ 760.0f, 300.0f } };
+    // 자리에 떨어지거나 깔리는 주문을 볼 때 쓴다. 둘러싼 적은 스킬을 가리고 kCrowd는 너무 멀다.
+    static constexpr std::array kField{ std::pair{ 320.0f, 0.0f }, std::pair{ 430.0f, -150.0f }, std::pair{ 430.0f, 150.0f },
+        std::pair{ 560.0f, -40.0f }, std::pair{ 600.0f, 220.0f } };
     static constexpr std::array kRing{ std::pair{ 110.0f, 0.0f }, std::pair{ 50.0f, -120.0f }, std::pair{ 50.0f, 120.0f }, std::pair{ 230.0f, 60.0f } };
     // 앞의 셋은 곧 죽고, 회전이 닿는 뒤의 둘은 살아남아 터진 전령을 맞는다.
     static constexpr std::array kFallen{ std::pair{ 110.0f, 0.0f }, std::pair{ 50.0f, -120.0f }, std::pair{ 50.0f, 120.0f }, std::pair{ 140.0f, -95.0f }, std::pair{ 140.0f, 95.0f } };
@@ -294,64 +366,114 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // 장면 동안 적이 실제로 맞았는지 본다. 발사 수만 세면 투사체가 모두 하늘로 날아가도 통과한다.
     const auto struck = [&](const std::string& name) {
         custom([name](RE::PlayerCharacter*) {
-            int hit = 0;
+            const auto hit = g_showcase.wounds.size();
             float lost = 0.0f;
-            for (const auto& handle : g_melee.targets) {
-                const auto actor = handle.get();
-                if (!actor) continue;
-                auto* values = actor->AsActorValueOwner();
-                const float gap = values->GetPermanentActorValue(RE::ActorValue::kHealth) - values->GetActorValue(RE::ActorValue::kHealth);
-                if (gap < 0.5f) continue;
-                ++hit;
-                lost += gap;
-            }
-            LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}.", name, hit, g_melee.targets.size(), lost));
-            if (hit == 0) ShowcaseFailed(std::format("{}: 아무도 맞지 않음", name));
+            for (const auto& [id, gone] : g_showcase.wounds) lost += gone;
+            const auto reaction = HitReaction::GetStatsForTest();
+            const auto& before = g_showcase.reactions;
+            const auto asked = reaction.flinches + reaction.heavyStuns - before.flinches - before.heavyStuns;
+            LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}. 움찔 {}(강한 기절 {}, 안 먹힘 {}).",
+                name, hit, g_melee.targets.size(), lost, asked, reaction.heavyStuns - before.heavyStuns, reaction.staggersRejected - before.staggersRejected));
+            // 보호막이 모두 막은 타격은 생명을 깎지 않는다. 맞은 반응이 있었으면 맞은 것이다.
+            const auto impact = HitImpact::GetStatsForTest();
+            const bool answered = impact.jolts + impact.held > g_showcase.impacts.jolts + g_showcase.impacts.held;
+            if (hit == 0 && !answered) ShowcaseFailed(std::format("{}: 아무도 맞지 않음", name));
         });
     };
 
     // 마우스를 눌러 주문을 모았다가 놓는다. 나가지 않으면 바로 시전한다.
-    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1) {
+    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1, std::uint8_t slot = kSpellSlot) {
         heal();
-        fill(kSpellSlot, build);
-        custom([](RE::PlayerCharacter*) {
+        fill(slot, build);
+        struct CastTrial { std::uint64_t instance{}, before{}; bool failed{}; };
+        const auto trial = std::make_shared<CastTrial>();
+        custom([slot, trial](RE::PlayerCharacter*) {
+            trial->instance = SaveLoad::GetStateCopy().slots[slot].gem.instanceId;
             auto& show = g_showcase;
             show.clearHands = show.equipHand = show.drawHand = GemsRetry(5);
             show.sceneStart = Clock::now();
             show.cast = false;
         });
-        list.push_back({ .kind = K::Wait, .value = 8.0f, .run = [](RE::PlayerCharacter* p) {
+        list.push_back({ .kind = K::Wait, .value = 8.0f, .run = [slot, name, trial](RE::PlayerCharacter* p) {
             auto& show = g_showcase;
             std::string failure;
-            if (!show.cast && PumpHandProxy(*p, kSpellSlot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) show.cast = true;
-            if (!failure.empty()) show.cast = true;
-        }, .until = [] { return g_showcase.cast; } });
+            if (!show.cast && PumpHandProxy(*p, slot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) show.cast = true;
+            if (!failure.empty() && !trial->failed) {
+                trial->failed = true;
+                ShowcaseFailed(std::format("{} 준비 실패 · {}", name, failure));
+            }
+        }, .until = [trial] { return g_showcase.cast || trial->failed; } });
+        custom([name, trial](RE::PlayerCharacter*) {
+            if (!g_showcase.cast && !trial->failed) {
+                trial->failed = true;
+                ShowcaseFailed(std::format("{} 손 장착 시간 초과", name));
+            }
+        });
         script.Title(name);
         wait(0.5f);
         for (int i = 0; i < times; ++i) {
-            custom([aim](RE::PlayerCharacter* p) {
+            custom([aim, slot, trial](RE::PlayerCharacter* p) {
                 aim(p);
                 g_showcase.casts = ProxySpellRuntime::HandCastCount();
+                trial->before = ProxySpellRuntime::HandCastsForTest(slot, trial->instance);
                 g_showcase.hardestHit = 0.0f;
             });
             list.push_back({ .kind = K::Hold, .value = 1.6f, .right = true });
             wait(0.4f);
-            custom([name, gem = build.gem](RE::PlayerCharacter* p) {
+            custom([aim, trial, name, slot, gem = build.gem](RE::PlayerCharacter* p) {
                 g_showcase.offeringAtCast = SkillBuffRuntime::GetView().offeringSeconds;
                 if (const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr)
-                    g_showcase.damageAtCast = stats->slotStats[kSpellSlot].baseHitDamage.TotalAverage();
-                if (ProxySpellRuntime::HandCastCount() != g_showcase.casts) return;
+                    g_showcase.damageAtCast = stats->slotStats[slot].baseHitDamage.TotalAverage();
+                if (trial->failed || ProxySpellRuntime::HandCastsForTest(slot, trial->instance) > trial->before) return;
                 LogInfo(std::format("showcase {}: 눌러서는 나가지 않아 바로 시전함.", name));
                 g_showcase.cast = false;
-                PumpShowcaseCast(p, gem);
+                aim(p);
+                PumpShowcaseCast(p, gem, slot, true);
             });
             wait(after);
-            custom([name](RE::PlayerCharacter*) {
-                if (ProxySpellRuntime::HandCastCount() == g_showcase.casts) ShowcaseFailed(std::format("{} 시전 안 됨", name));
+            custom([name, slot, trial](RE::PlayerCharacter*) {
+                if (!trial->failed && ProxySpellRuntime::HandCastsForTest(slot, trial->instance) <= trial->before)
+                    ShowcaseFailed(std::format("{} · 지정한 칸의 젬이 시전되지 않음", name));
             });
         }
         custom([](RE::PlayerCharacter*) { g_showcase.facing.reset(); });
-        struck(name);
+        if (build.gem == "gem.FrostWall" || build.gem == "gem.ManaTempest" || build.gem == "gem.LivingBomb") {
+            custom([name, trial](RE::PlayerCharacter*) {
+                if (!FieldSpellRuntime::PlacedForTest(trial->instance))
+                    ShowcaseFailed(std::format("{} 효과가 생기지 않음", name));
+            });
+        } else if (build.gem == "gem.Tornado" || build.gem == "gem.Entangle" || build.gem == "gem.Comet" ||
+            build.gem == "gem.Contagion" || build.gem == "gem.OrbOfStorms" || build.gem == "gem.Thunderstorm" ||
+            build.gem == "gem.Firestorm") {
+            // Random impacts can miss the opening volley. Observe this instance
+            // only, including damage absorbed by a target's energy shield.
+            if (build.gem == "gem.Firestorm" || build.gem == "gem.OrbOfStorms")
+                list.push_back({ .kind = K::Wait, .value = build.gem == "gem.Firestorm" ? 3.0f : 4.0f,
+                    .until = [trial] { return FieldSpellRuntime::DamagedForTest(trial->instance); } });
+            custom([name, trial](RE::PlayerCharacter*) {
+                if (!FieldSpellRuntime::DamagedForTest(trial->instance))
+                    ShowcaseFailed(std::format("{} · 이 젬에서 나온 피해가 없음", name));
+            });
+        } else if (build.gem == "gem.ElementalWeakness" || build.gem == "gem.Despair") {
+            // 직접 피해가 없다. 다른 장판을 깔기 전 새 적의 저항을 검사한다.
+            custom([name, chaos = build.gem == "gem.Despair"](RE::PlayerCharacter*) {
+                const auto weakened = std::ranges::count_if(g_melee.targets, [chaos](const auto& handle) {
+                    const auto target = handle.get();
+                    if (!target) return false;
+                    Core::MonsterHitResistance resistance;
+                    resistance.poe2 = true;
+                    ElementalFieldRuntime::ApplyResistance(target->GetFormID(), resistance, CombatHooks::CombatGeneration(), target.get());
+                    if (chaos) return resistance.resistanceReductionPct[static_cast<std::size_t>(Core::DamageType::Chaos)] > 0.0;
+                    for (auto type : { Core::DamageType::Cold, Core::DamageType::Fire, Core::DamageType::Lightning })
+                        if (!(resistance.resistanceReductionPct[static_cast<std::size_t>(type)] > 0.0)) return false;
+                    return true;
+                });
+                LogInfo(std::format("showcase {}: 저항이 내려간 적 {}명.", name, weakened));
+                if (weakened == 0) ShowcaseFailed(std::format("{}: 저항 감소가 없음", name));
+            });
+        } else {
+            struck(name);
+        }
     };
 
     const auto arm = [&](RE::FormID weapon, RE::FormID ammoId) {
@@ -375,7 +497,16 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             Bow::Begin(p);
             g_showcase.shotCursor = Bow::Cursor();
         });
-        list.push_back({ .kind = K::Hold, .value = draw, .right = true });
+        if (build.gem == "gem.Snipe") {
+            custom([](RE::PlayerCharacter*) { g_showcase.triggers = ColdBowRuntime::ExplosionsForTest(); });
+            list.push_back({ .kind = K::Hold, .value = draw, .right = true, .until = [seen = false]() mutable {
+                // 테스트와 활 갱신 중 어느 쪽이 먼저여도 완전히 당긴 상태를 한 프레임 관측한다.
+                const bool full = ColdBowRuntime::ReadDraw(RE::PlayerCharacter::GetSingleton()).phase == Core::SnipeDraw::Phase::Full;
+                return std::exchange(seen, full) && full;
+            } });
+        } else {
+            list.push_back({ .kind = K::Hold, .value = draw, .right = true });
+        }
         wait(after);
         custom([name](RE::PlayerCharacter* p) {
             const auto shots = Bow::EventsSince(g_showcase.shotCursor);
@@ -392,7 +523,16 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
                 break;
             }
         });
-        struck(name);
+        if (build.gem == "gem.OilGrenade") {
+            custom([](RE::PlayerCharacter*) {
+                if (std::ranges::none_of(g_melee.targets, [](const auto& h) {
+                    const auto a = h.get();
+                    return a && BowExpansionRuntime::CoveredInOil(a->GetFormID());
+                })) ShowcaseFailed("기름 유탄이 적에게 기름을 묻히지 못함");
+            });
+        } else {
+            struck(name);
+        }
     };
     const auto spin = [&](std::string name, float sec) {
         script.Title(name);
@@ -497,6 +637,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         return stats ? stats->charges[Core::Index(kind)] : std::uint8_t{};
     };
 
+    script.noon = true;
     script.View(false);
     script.Arm(kIronSwordId, 0);
     custom([](RE::PlayerCharacter* p) {
@@ -504,6 +645,9 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto value : { RE::ActorValue::kHealth, RE::ActorValue::kMagicka, RE::ActorValue::kStamina })
             values->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, value, 3000.0f);
         WearShowcaseAttributes(p);
+        DressShowcase(p);
+        // 설치된 타격 연출 모드가 치명타마다 화면에 제 붉은 섬광을 얹는다. 우리 연출이 보이게 치명타가 필요한 장면에서만 켠다.
+        CombatHooks::SetTestCritOverride(0);
         for (std::uint8_t slot = 0; slot < FullGemBuild().size(); ++slot) FillGemSlot(slot, FullGemBuild()[slot]);
         g_shownGems.clear();
         SaveLoad::UpdateState([](PersistentState& st) { st.activeAuraMask = kHeraldMask; });
@@ -521,16 +665,28 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
     wait(1.5f);
 
-    // 새 게임이면 설정을 재생하는 모드가 3분 남짓 안내 창과 알림을 띄운다. 창이 뜨면 시전이 끊기고 스킬 화면이 닫히므로(결정 311) 다 끝난 뒤에 시작한다.
-    list.push_back({ .kind = K::Wait, .value = 200.0f, .until = [] {
+    // 새 게임이면 설정을 재생하는 모드가 1분 남짓 안내 창과 알림을 띄운다. 창이 뜨면 시전이 끊기고 스킬 화면이 닫히므로(결정 311) 다 끝난 뒤에 시작한다.
+    list.push_back({ .kind = K::Wait, .value = 200.0f, .until = [replay = McmReplay{}]() mutable {
         auto* data = RE::TESDataHandler::GetSingleton();
-        return !data || !data->LookupModByName("McmRecorder.esp");
+        return !data || !data->LookupModByName("McmRecorder.esp") || replay.Finished();
     } });
     // 기다리는 동안 집어넣은 무기를 다시 꺼낸다.
     script.Arm(kIronSwordId, 0);
 
     crowd(kCrowd, kCrowdLife, kShowcaseRight);
     readyHands();
+    // scenes=popular와 conditions는 준비만 남기고 새 스킬 장면으로 바로 간다. impacts는 맞은 반응이 다른 장면 몇 개만 돈다.
+    const bool onlyImpacts = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Impacts;
+    const bool onlyPopular = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Popular || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Conditions ||
+        g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Eviscerate;
+    const auto readySize = static_cast<std::ptrdiff_t>(list.size());
+    const auto readyScenes = g_showcase.scenes;
+    if (hasDevGemBatch) {
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        cast("원소 약화 + 지속시간 연장 II", { "gem.ElementalWeakness", { "sup.ProlongedDuration2" } }, 2.3f);
+        cast("서리 폭탄 + 범위 확대 II", { "gem.FrostBomb", { "sup.MagnifiedArea2" } }, 5.0f);
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+    }
     cast("화염구: 보조 없음", { "gem.Fireball", {} }, 2.4f);
     cast("화염구: 다중 사격 II", { "gem.Fireball", { "sup.Multishot2" } }, 2.4f);
     cast("화염구: 다중 사격 II + 갈래", { "gem.Fireball", { "sup.Multishot2", "sup.Fork" } }, 2.8f);
@@ -579,7 +735,17 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     cast("대마법사 + 연쇄 번개", FullGemBuild()[2], 1.8f, 2);
     light(kPowerSlot, { "gem.SiphonElements", {} }, kPowerMask);
     script.Title("원소 착취: 상태 이상에서 잔류물 얻기");
-    wait(1.4f);
+    // 발밑에 남긴 것은 곧바로 주워져 보이지 않는다. 줍는 거리 밖에 세 가지를 먼저 놓는다.
+    custom([](RE::PlayerCharacter* p) {
+        const float yaw = p->GetAngleZ();
+        const RE::NiPoint3 ahead{ std::sin(yaw), std::cos(yaw), 0.0f }, right{ std::cos(yaw), -std::sin(yaw), 0.0f };
+        float side = 0.0f;
+        for (const auto kind : { Core::InfusionKind::Fire, Core::InfusionKind::Cold, Core::InfusionKind::Lightning }) {
+            InfusionRuntime::LeaveRemnants(kind, 1, p->GetPosition() + ahead * 150.0f + right * side, CombatHooks::CombatGeneration());
+            side += 75.0f;
+        }
+    });
+    wait(2.6f);
     // 원소 상태 이상이 걸릴 때마다 확률로 잔류물이 남는다. 플레이어가 있는 자리에서도 남겨 걸어가 줍는 것까지 보인다.
     expect("원소 착취의 화염 주입", 14.0f, [] { return InfusionRuntime::Counts()[Core::Index(Core::InfusionKind::Fire)] > 0; }, [](RE::PlayerCharacter* p) {
         const auto now = Clock::now();
@@ -654,6 +820,22 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     // ---- 활과 석궁 ----
     light(kPowerSlot, { "gem.SnipersMark", {} }, 0);
     arm(kBowWeapon, kBowAmmo);
+    if (hasDevGemBatch) {
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        light(kPowerSlot, { "gem.FreezingMark", { "sup.CooldownRecovery2" } }, 0);
+        script.Title("동결의 징표 + 재사용 대기시간 회복 II");
+        custom(aim);
+        wait(0.3f);
+        shout(kPowerSlot);
+        expect("동결의 징표", 2.0f, [] {
+            const auto first = g_melee.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_melee.targets.front().get();
+            return first && SkillBuffRuntime::BeforeFreeze(first->GetFormID()).serial;
+        });
+        shoot("정시 저격 + 원소 병기 II", { "gem.Snipe", { "sup.ElementalArmament2" } }, 4.0f, 2.6f);
+        expect("저격 정시 폭발", 1.0f, [] { return ColdBowRuntime::ExplosionsForTest() > g_showcase.triggers; });
+        light(kPowerSlot, { "gem.SnipersMark", {} }, 0);
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+    }
     shoot("번개 화살: 보조 없음", { "gem.LightningArrow", {} }, 1.8f, 2.4f);
     shoot("번개 화살: 갈래 + 관통 I", { "gem.LightningArrow", { "sup.Fork", "sup.Pierce1", "sup.LightningPenetration" } }, 1.8f, 2.6f);
     shoot("번개 화살: 다중 사격 II + 연쇄 I", FullGemBuild()[8], 1.8f, 2.8f);
@@ -661,7 +843,10 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     shoot("얼음 화살: 다중 사격 II + 관통 II", { "gem.IceShot", { "sup.Multishot2", "sup.Pierce2", "sup.ColdPenetration" } }, 1.8f, 2.8f);
     shoot("얼음 화살: 갈래 + 연쇄 I", { "gem.IceShot", { "sup.Fork", "sup.Chain1", "sup.PinpointCritical" } }, 1.8f, 2.8f);
     shoot("독 폭발 화살: 보조 없음", { "gem.PoisonBurstArrow", {} }, 1.8f, 3.2f);
-    shoot("독 폭발 화살: 중독 I + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Poison1", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
+    if (hasPopularGems)
+        shoot("독 폭발 화살: 효율 II + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Efficiency2", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
+    else
+        shoot("독 폭발 화살: 중독 I + 범위 확대 I", { "gem.PoisonBurstArrow", { "sup.Poison1", "sup.MagnifiedArea1", "sup.Multishot1" } }, 1.8f, 3.4f);
     shoot("폭풍 소환사 화살: 보조 없음", { "gem.StormcallerArrow", {} }, 1.8f, 4.2f);
     shoot("폭풍 소환사 화살: 다중 사격 II + 범위 확대 I", { "gem.StormcallerArrow", { "sup.Multishot2", "sup.MagnifiedArea1", "sup.LightningPenetration" } }, 1.8f, 4.4f);
     shoot("폭풍 소환사 화살: 연쇄 I + 범위 집중", { "gem.StormcallerArrow", { "sup.Chain1", "sup.ConcentratedArea", "sup.EnduringImpact2" } }, 1.8f, 4.4f);
@@ -676,7 +861,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     wait(1.2f);
     custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(1); });
     shoot("저격수의 징표 + 번개 화살 치명타", { "gem.LightningArrow", { "sup.LightningPenetration", "sup.PinpointCritical" } }, 1.8f, 2.6f);
-    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(-1); });
+    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(0); });
     if (auto* data = RE::TESDataHandler::GetSingleton()) {
         const auto* crossbow = data->LookupForm<RE::TESObjectWEAP>(0x801, "Dawnguard.esm");
         const auto* bolt = data->LookupForm<RE::TESAmmo>(0xBB3, "Dawnguard.esm");
@@ -694,7 +879,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
 
     // ---- 몸을 지키는 정신력 젬과 깃발, 공물 ----
     fill(kBowRootSlot, FullGemBuild()[8]);
-    crowd(kRing, kCrowdLife, 0.0f);
+    crowd(kRing, kWallLife, 0.0f);
     script.Arm(kIronSwordId, 0);
     light(kPowerSlot, { "gem.IronWard", {} }, kPowerMask);
     script.Title("철의 수호: 막은 피해 모으기");
@@ -742,6 +927,88 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         g_showcase.keepWound = false;
         RestorePlayerVitals(p, true, true);
     });
+
+    if (hasDevGemBatch) {
+        // 두 정신력 젬이 같은 피격에 각각 한 번씩 반응하는지 본다.
+        crowd(kRing, kCrowdLife, 0.0f);
+        light(kPowerSlot, { "gem.WindDancer", {} }, kPowerMask);
+        light(kSecondPowerSlot, { "gem.GhostDance", {} }, kBothPowers);
+        script.Title("바람의 무희 + 혼의 춤");
+        expect("바람의 무희와 혼의 춤 단계", 12.0f, [] {
+            const auto views = BuffRuntime::GetBuffViews();
+            return views[kPowerSlot].kind == BuffRuntime::BuffKind::WindDancer && views[kPowerSlot].stages &&
+                views[kSecondPowerSlot].kind == BuffRuntime::BuffKind::GhostDance && views[kSecondPowerSlot].stages;
+        });
+        heal();
+        custom([](RE::PlayerCharacter*) {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (stats) EvasiveBuffRuntime::OnHit(*stats, CombatHooks::CombatGeneration());
+        });
+        expect("강풍 반격과 유령 연막 소모", 2.0f, [] {
+            const auto views = BuffRuntime::GetBuffViews();
+            return views[kPowerSlot].bursts == 1 && views[kSecondPowerSlot].recoveries == 1;
+        });
+        wait(1.0f);
+        struck("바람의 무희 반격");
+        light(kSecondPowerSlot, FullGemBuild()[kSecondPowerSlot], 0);
+
+        // 같은 버튼으로 회전하지 않도록 회오리바람 자리에 검 젬을 한 개씩 둔다.
+        const auto warcryStrike = [&](std::string name, GemBuild cry, GemBuild sword, bool power) {
+            crowd(kRing, kCrowdLife, 0.0f);
+            light(kPowerSlot, cry, 0);
+            fill(kSpinSlot, sword);
+            script.Title(name);
+            if (power) {
+                custom([](RE::PlayerCharacter*) {
+                    const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                    if (stats) PassiveRuntime::GainCharge(*stats, Core::ChargeKind::Frenzy, 2, CombatHooks::CombatGeneration());
+                });
+                expect("내장 적출의 격분 준비", 2.0f, [charges] { return charges(Core::ChargeKind::Frenzy) > 0; });
+            }
+            shout(kPowerSlot);
+            expect(name + " 강화와 표식", 2.0f, [power] {
+                const auto cryView = WarcryRuntime::GetView(!power);
+                return cryView.remaining && cryView.enemies >= (power ? 2u : 1u);
+            });
+            custom([power, aim](RE::PlayerCharacter* p) {
+                aim(p);
+                g_showcase.triggers = WarcryRuntime::GetView(!power).remaining;
+            });
+            list.push_back({ .kind = power ? K::Hold : K::Tap, .value = 0.6f, .right = true });
+            wait(2.4f);
+            custom([power, name](RE::PlayerCharacter*) {
+                g_showcase.facing.reset();
+                const auto id = SaveLoad::GetStateCopy().slots[kSpinSlot].gem.instanceId;
+                const auto after = WarcryRuntime::GetView(!power).remaining;
+                if (!id || SwordSkillRuntime::LastStrikeForTest() != id) ShowcaseFailed(name + " 검 젬이 발동하지 않음");
+                if (g_showcase.triggers != after + 1u) ShowcaseFailed(name + " 함성 강화가 한 번 소모되지 않음");
+            });
+            struck(name);
+        };
+        warcryStrike("지옥불 함성 + 교전 + 빠른 공격 II", { "gem.InfernalCry", {} },
+            { "gem.Engage", { "sup.RapidAttacks2" } }, false);
+        warcryStrike("저주받은 자의 속삭임 + 내장 적출 + 근접 전투 II", { "gem.WhispersOfTheDamned", {} },
+            { "gem.Eviscerate", { "sup.CloseCombat2" } }, true);
+        expect("내장 적출의 격분 소모", 1.0f, [charges] { return charges(Core::ChargeKind::Frenzy) == 0; });
+
+        crowd(kRing, kCrowdLife, 0.0f);
+        light(kPowerSlot, { "gem.Sandblast", {} }, 0);
+        script.Title("모래돌풍: 따라오는 원반");
+        custom([](RE::PlayerCharacter*) {
+            const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (stats) PassiveRuntime::GainGlory(*stats, 100.0, CombatHooks::CombatGeneration(),
+                stats->slotStats[kPowerSlot].gemInstanceId);
+        });
+        wait(0.4f);
+        shout(kPowerSlot);
+        expect("모래돌풍 시작", 2.0f, [] {
+            return SwordSkillRuntime::StormSeconds(SaveLoad::GetStateCopy().slots[kPowerSlot].gem.instanceId) > 0;
+        });
+        wait(2.0f);
+        struck("모래돌풍 원반");
+        fill(kSpinSlot, FullGemBuild()[kSpinSlot]);
+        crowd(kRing, kCrowdLife, 0.0f);
+    }
 
     light(kPowerSlot, { std::string_view(Core::kWarBannerGemId), {} }, kPowerMask);
     const auto glory = [&] {
@@ -871,11 +1138,39 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
     cast("영혼 공물 + 화염구", { "gem.Fireball", {} }, 2.4f);
     measure(true);
-    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(-1); });
+    custom([](RE::PlayerCharacter*) { CombatHooks::SetTestCritOverride(0); });
     custom([](RE::PlayerCharacter* p) {
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });
     // ---- 토템. 젬이 아니라 택티션의 패시브가 주는 능력이다(결정 559). ----
+    if (onlyPopular || onlyImpacts) {
+        list.erase(list.begin() + readySize, list.end());
+        g_showcase.scenes = readyScenes;
+    }
+    if (onlyImpacts) {
+        // 가까이 세워 맞는 몸과 이펙트가 크게 보이게 한다.
+        static constexpr std::array kNear{ std::pair{ 260.0f, 0.0f }, std::pair{ 380.0f, -150.0f }, std::pair{ 380.0f, 160.0f } };
+        crowd(kNear, kCrowdLife, kShowcaseRight);
+        cast("화염구", { "gem.Fireball", {} }, 2.4f, 2);
+        cast("전기불꽃", { "gem.Spark", {} }, 2.6f, 2);
+        cast("서리 화살침", { "gem.FrostDarts", {} }, 2.4f, 2);
+        cast("구형 번개", { "gem.BallLightning", {} }, 4.6f);
+        cast("연쇄 번개", { "gem.Arc", {} }, 1.8f, 2);
+        cast("얼음 폭발", { "gem.IceNova", {} }, 3.0f);
+        arm(kBowWeapon, kBowAmmo);
+        shoot("번개 화살", { "gem.LightningArrow", {} }, 1.8f, 2.4f);
+        shoot("독 폭발 화살", { "gem.PoisonBurstArrow", {} }, 1.8f, 3.2f);
+        crowd(kRing, kCrowdLife, 0.0f);
+        script.Arm(kIronSwordId, 0);
+        fill(kSpinSlot, { "gem.Cyclone", {} });
+        spin("회오리바람", 2.4f);
+        clear();
+    }
+    if (hasPopularGems) {
+#include "AutoTestPopularGems.inl"
+    }
+    if (onlyPopular || onlyImpacts) return list;
+
     const auto learnTotems = [&](std::vector<std::uint32_t> nodes) {
         custom([nodes](RE::PlayerCharacter*) {
             bool chosen = false;
@@ -927,7 +1222,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     list.push_back({ .kind = K::Wait, .value = 9.0f, .until = [] { return TotemRuntime::Save().state.count == 0; } });
     // 싸우고 난 바닥에는 무기와 화살이 흩어져 있다. 그 위에도 설치되는지 본다. 가운데 투구는 높이가 있어 바닥 검사에 걸린다.
     custom([](RE::PlayerCharacter* p) {
-        constexpr std::array<std::pair<float, float>, 6> kSpots{ { { 0, 0 }, { 30, 10 }, { -25, 20 }, { 10, -35 }, { -30, -20 }, { 35, -25 } } };
+        constexpr std::array<std::pair<float, float>, 6> kSpots{ { { 0.0f, 0.0f }, { 30.0f, 10.0f }, { -25.0f, 20.0f }, { 10.0f, -35.0f }, { -30.0f, -20.0f }, { 35.0f, -25.0f } } };
         for (std::size_t i = 0; i < kSpots.size(); ++i) {
             auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(i == 0 ? kIronHelmetId : i % 2 ? kBowAmmo : kIronSwordId);
             const auto item = base ? p->PlaceObjectAtMe(base, false) : nullptr;
@@ -962,6 +1257,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             const auto turret = TotemWorld::Rebind(TotemRuntime::Save().refs[0]);
             if (!foe || !turret) return ShowcaseFailed("토템: 싸움을 붙일 적이나 포대가 없음");
             g_showcase.fighter = foe->GetHandle();
+            HoldShowcaseFoe(*foe, false);
             foe->StopCombat();
             foe->EnableAI(true);
             foe->StartCombat(turret.get());
@@ -1029,8 +1325,22 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
 
     // ---- 저장과 불러오기. 불러온 뒤에도 같은 토템 하나가 남은 시간만큼 이어져야 한다. ----
+    // 해골 마법사의 몸도 저장에 섞여 들어간다. 불러온 뒤에는 옛 몸이 치워지고 하나만 서 있어야 한다.
+    const auto mageBodies = [] {
+        int count = 0;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (auto* tes = RE::TES::GetSingleton(); tes && player)
+            tes->ForEachReferenceInRange(player, 6000.0f, [&](RE::TESObjectREFR* ref) {
+                const auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (TotemWorld::IsCompanion(actor) && !actor->IsDisabled() && !actor->IsDeleted()) ++count;
+                return RE::BSContainer::ForEachResult::kContinue;
+            });
+        return count;
+    };
     learnTotems({ 12054 });
-    script.Title("토템: 저장하고 불러온 뒤");
+    script.Title("토템과 해골 마법사: 저장하고 불러온 뒤");
+    light(kPowerSlot, { "gem.SkeletalStormMage", {} }, static_cast<std::uint16_t>(1u << kPowerSlot));
+    expect("저장할 해골 마법사", 4.0f, [mageBodies] { return RetinueRuntime::ViewForTest().mages == 1 && mageBodies() == 1; });
     placeTotem(230.0f, 40.0f, 1);
     custom([](RE::PlayerCharacter* p) {
         g_showcase.totemLeft = TotemRuntime::Save().state.entries[0].remaining;
@@ -1056,11 +1366,19 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         int standing = 0;
         if (const auto* lists = RE::ProcessLists::GetSingleton())
             for (const auto& handle : lists->highActorHandles)
-                if (const auto actor = handle.get(); actor && TotemRuntime::IsTotem(actor.get()) && !actor->IsDisabled() && !actor->IsDeleted()) ++standing;
+                if (const auto actor = handle.get(); actor && TotemRuntime::IsTotem(actor.get()) && !TotemWorld::IsCompanion(actor.get()) && !actor->IsDisabled() && !actor->IsDeleted()) ++standing;
         const double left = totems.count ? totems.entries[0].remaining : 0.0;
         LogInfo(std::format("showcase 토템 저장과 불러오기: 기록 {}기, 서 있는 포대 {}기, 남은 시간 {:.1f} → {:.1f}초.", totems.count, standing, g_showcase.totemLeft, left));
         if (totems.count != 1 || standing != 1 || !(left > 0.0) || left > g_showcase.totemLeft) ShowcaseFailed("토템이 저장과 불러오기 뒤에 이어지지 않음");
     });
     expect("불러온 토템이 제시간에 사라짐", 10.0f, [] { return TotemRuntime::Save().state.count == 0; });
+    // 옛 몸을 끄고 지우는 데 몇 초가 걸린다. 토템이 사라질 때까지 기다린 뒤에 센다.
+    custom([mageBodies](RE::PlayerCharacter*) {
+        if (!g_showcase.totemSaved) return;
+        const auto mages = RetinueRuntime::ViewForTest().mages;
+        const auto bodies = mageBodies();
+        LogInfo(std::format("showcase 해골 마법사 저장과 불러오기: 기록 {}기, 서 있는 몸 {}기.", mages, bodies));
+        if (mages != 1 || bodies != 1) ShowcaseFailed("해골 마법사의 몸이 저장과 불러오기 뒤에 하나가 아님");
+    });
     return list;
 }

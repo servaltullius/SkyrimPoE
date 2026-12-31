@@ -3,7 +3,7 @@
 #include "runtime/TotemRuntime.h"
 #include "core/TotemSave.h"
 #include "core/TreeVersion.h"
-#include "core/InputAssignment.h"
+#include "core/ColdBow.h"
 #include "runtime/GridProvider.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/AilmentRuntime.h"
@@ -2291,17 +2291,13 @@ namespace SkyrimPoE::Runtime
         });
     }
 
-    std::optional<Core::SkillSlot> SaveLoad::SelectedRain(bool bolt)
+    std::optional<Core::SkillSlot> SaveLoad::SelectedRain(bool bolt, bool sneaking, const Core::InputReadinessCheck& readiness)
     {
         std::scoped_lock lock(g_stateMutex);
         if (!g_dataPack) return {};
-        const auto input = Core::ResolveInput(g_state.inputAssignments, g_state.slots, Core::SkillInputSlot::BowRelease,
-            {bolt ? Core::SkyrimWeaponKind::Crossbow : Core::SkyrimWeaponKind::Bow},
-            [](const auto&) { return Core::InputReadiness::Ready; }, *g_dataPack);
-        if (!input.slotIndex || input.disabledReason != Core::InputDisabledReason::None) return {};
-        const auto& slot = g_state.slots[*input.slotIndex];
-        if (slot.gem.gemId != (bolt ? "gem.HailstormRounds" : "gem.RainOfArrows")) return {};
-        return slot;
+        const auto index = Core::RainMotionSlot(g_state.inputAssignments, g_state.slots, bolt, sneaking, readiness, *g_dataPack);
+        if (!index) return {};
+        return g_state.slots[*index];
     }
 
     SaveLoad::HailGem SaveLoad::EquippedHail()
@@ -2321,6 +2317,12 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_stateMutex);
         return g_state;
+    }
+
+    double SaveLoad::AppliedMagickaDelta() noexcept
+    {
+        std::scoped_lock lock(g_stateMutex);
+        return g_state.appliedMagickaDelta;
     }
 
     std::optional<Core::SaveGeneration> SaveLoad::GetContentGeneration()

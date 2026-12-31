@@ -13,14 +13,31 @@
 #include "core/SandDisk.h"
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/SandDiskRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/CycloneClip.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/BodyBend.h"
 #include "core/BladePillar.h"
 #include "core/BuffShow.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CameraShake.h"
+#include "runtime/CameraHold.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/ColdBowRuntime.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/FieldSpellRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
+#include "runtime/RetinueRuntime.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
+#include "runtime/BowMirageRuntime.h"
+#include "runtime/AutoTestPopularGems.h"
+#include "core/EnergyShield.h"
+#include "runtime/EvasiveBuffRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/WarcryRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "core/HeraldCore.h"
 #include "runtime/CombatHooks.h"
@@ -41,6 +58,7 @@
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/UiHost.h"
 #include "runtime/HeadTracking.h"
+#include "runtime/HitImpact.h"
 #include "runtime/HitReaction.h"
 #include "runtime/InfusionRuntime.h"
 #include "runtime/ItemTracker.h"
@@ -54,6 +72,7 @@
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/SkillCues.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/TotemWorld.h"
@@ -489,8 +508,8 @@ namespace SkyrimPoE::Runtime
 
         // 결정 236~238 단축 시험(-Only react). 로드 판정 확인(R0) 뒤 적대 스키버 S(AI 끔, 체력 +2500)와 화이트런 경비병 G를 세우고
         // 플레이어 직접 피해와 강한 기절 누적을 넣어 HitReaction의 반응을 본다. 저장하지 않는다.
-        constexpr std::array<const char*, 6> kReactCheckNames{ "R0_LoadNormal", "R1_HitEventSent", "R2_HostileCombatStarted",
-            "R3_FlinchRule", "R4_HeavyStunStagger", "R5_NeutralAssaultAlarm" };
+        constexpr std::array<const char*, 7> kReactCheckNames{ "R0_LoadNormal", "R1_HitEventSent", "R2_HostileCombatStarted",
+            "R3_FlinchRule", "R4_HeavyStunStagger", "R5_NeutralAssaultAlarm", "R6_HitMark" };
         constexpr RE::FormID kWhiterunGuardId = 0x00099CE5;  // GuardWhiterunCityGeneric (Skyrim.esm, CrimeFactionWhiterun, 레벨 템플릿)
         struct ReactTestState
         {
@@ -501,6 +520,7 @@ namespace SkyrimPoE::Runtime
             std::optional<bool> godModeBefore;
             HitReaction::Stats base{};
             std::uint64_t sinkHitsAtStart = 0;
+            HitImpact::Stats impactBase{};
             std::uint64_t flinchAfterSmall = 0;
             std::uint64_t flinchAfterBig = 0;
             int heavyTries = 0;
@@ -10808,7 +10828,7 @@ namespace SkyrimPoE::Runtime
                     }
                     LogInfo(std::format("dev10: 1.0-dev buildId={}, slot={}.", pack->buildId, g_newGame.outSlot));
                 }
-                if (g_cfg.showcase && g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) {
+                if (g_cfg.showcase && g_cfg.UsesGemScenes()) {
                     const auto files = ObserveSaveFiles(fs::path{ g_newGame.outSlot });
                     if (!files || files->essBefore || files->cosaveBefore) {
                         fail("젬 장면은 저장과 불러오기를 확인하므로 비어 있는 시험 슬롯(.ess와 .skse 모두 없음)이 필요합니다.");
@@ -25066,6 +25086,7 @@ namespace SkyrimPoE::Runtime
                 const bool inCombatBefore = s->IsInCombat();
                 t.base = stats;
                 t.sinkHitsAtStart = ReactHitSink::Get().HitsOn(s->GetFormID());
+                t.impactBase = HitImpact::GetStatsForTest();
                 const double hp = maxHealth(s.get());
                 const bool hit = hitS(0.01 * hp);
                 LogInfo(std::format("React: S max health {:.1f}, in combat before the small hit={}, small hit ok={}.",
@@ -25091,6 +25112,10 @@ namespace SkyrimPoE::Runtime
                 report("R2_HostileCombatStarted", started,
                     std::format("StartCombat count {} -> {}, S in combat={}, after {:.2f}s.", t.base.combatStarts,
                         stats.combatStarts, s->IsInCombat(), waited));
+                const auto impact = HitImpact::GetStatsForTest();
+                report("R6_HitMark", impact.marks == t.impactBase.marks + 1 && impact.jolts == t.impactBase.jolts + 1,
+                    std::format("one skill hit on S: hit marks {} -> {}, body jolts {} -> {} (expected +1 each).",
+                        t.impactBase.marks, impact.marks, t.impactBase.jolts, impact.jolts));
                 // 경직 애니메이션이 돌게 S의 AI를 켠다(꺼 두면 그래프가 경직을 처리하지 않을 수 있음). 플레이어는 무적.
                 s->EnableAI(true);
                 t.flinchAfterSmall = stats.flinches;

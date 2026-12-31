@@ -62,6 +62,7 @@ namespace SkyrimPoE::Core
         bool secondLayer{};
         double slowFactor = 1.0;
         std::uint64_t shockEpoch{};
+        bool minionPoison{};
     };
 
     class Flammability
@@ -208,6 +209,9 @@ namespace SkyrimPoE::Core
         double shockChanceMorePct = 0.0;    // active_skill_shock_chance_+%_final
         double shockEffectIncPct = 0.0;     // shock_effect_+%
         double shockDamageMorePct = 0.0;    // active_skill_shock_as_though_damage_+%_final
+        double igniteFasterMult = 1.0;
+        double igniteDurationMult = 1.0;
+        double igniteDurationIncPct = 0.0;
         double igniteChanceMorePct = 0.0;   // active_skill_ignite_chance_+%_final(인화성 강도 증폭)
         double shockDurationIncPct = 0.0;   // shock_duration_+%
         double poisonEffectMorePct = 0.0;   // active_skill_poison_effect_+%_final
@@ -237,14 +241,21 @@ namespace SkyrimPoE::Core
         HeavyStunCharges heavyStunCharges;
         bool twoHandMelee = false;
         bool rageMeleeHit = false;
+        double rageSupport{};
         bool rageAxeHit = false;
         std::optional<double> damageDealtPoe;
         // Snapshot the hand at impact, before a queued hit can observe different equipment.
         double weaponArmourBreak = 0.0;
         double weaponSunderChancePct = 0.0;
+        double skillArmourBreakIncPct{};
+        bool cannotBreakArmour = false;  // Payoff attacks must not replenish their own consumed break.
+        bool cannotBleed{};
+        double bleedMorePct{};
+        double crushAtRatio{};  // Heavy Stun buildup required before a Crushing Blow.
 
         [[nodiscard]] double HitArmourBreak(const PassiveStatTotals& p, bool attack, double damage) const noexcept
         {
+            if (cannotBreakArmour) return 0.0;
             const double local = p.choiceRules && attack && !skipHeavyStun && !nonWeaponNonMelee && !projectile
                 ? weaponArmourBreak : 0.0;
             return local + damageDealtPoe.value_or(damage) * p.armourBreakHitPct / 100.0;
@@ -263,10 +274,12 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] bool IsNeutral() const noexcept
         {
-            return chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
+            return igniteFasterMult == 1.0 && igniteDurationMult == 1.0 && igniteDurationIncPct == 0.0 &&
+                igniteChanceMorePct == 0.0 && chillEffectMorePct == 0.0 && freezeBuildupMorePct == 0.0 && shockChanceMorePct == 0.0 &&
                 shockEffectIncPct == 0.0 && shockDamageMorePct == 0.0 && shockDurationIncPct == 0.0 &&
                 poisonEffectMorePct == 0.0 && stunBuildupMorePct == 0.0 && !neverFreezeOrChill && !neverFreeze && !neverShock && !neverIgnite && !skipHeavyStun && !cannotStun && !projectile &&
-                poisonChancePct == 0.0 && !cannotPoison && !blackfireBolt && !holyflameStrike && !alwaysIgnite && !nonWeaponNonMelee;
+                poisonChancePct == 0.0 && !cannotPoison && !blackfireBolt && !holyflameStrike && !alwaysIgnite && !nonWeaponNonMelee &&
+                !cannotBleed && bleedMorePct == 0.0 && crushAtRatio == 0.0;
         }
     };
 
@@ -350,6 +363,8 @@ namespace SkyrimPoE::Core
 
         double targetAilmentThresholdPoe = 100.0;
         double targetPoiseThresholdPoe = 100.0;
+        double elementalPoiseFactor = 1.0;
+        double stunThresholdFactor = 1.0;
         // The damage already reflects the hit. A critical strike does not guarantee any ailment.
         bool isCrit = false;
         bool isBossOrDragon = false;
@@ -447,10 +462,12 @@ namespace SkyrimPoE::Core
 
         // Pre-mitigation damage accumulated while a Holyflame Ignite was present.
         double holyFire{}, holyBleed{}, holyPoison{}, holyChaosIgnite{};
+        // Shares the target's poison stack limit, but does not grant a player killing blow.
+        double minionPoisonPoe{}, holyMinionPoison{};
 
         [[nodiscard]] double TotalPoe() const noexcept
         {
-            return firePoeDamage + physPoeDamage + chaosPoeDamage + chaosIgnitePoeDamage;
+            return firePoeDamage + physPoeDamage + chaosPoeDamage + chaosIgnitePoeDamage + minionPoisonPoe;
         }
     };
 
@@ -463,10 +480,11 @@ namespace SkyrimPoE::Core
         AilmentApplyResult ApplyHitAilmentsAt(std::uint32_t targetActorId, const HitAilmentInput& in,
             double now, bool isMoving);
         // 독 폭발은 적중 피해·기절·적중 시 발동 없이 같은 중독 인스턴스만 더한다.
+        bool ApplyMinionPoisonAt(std::uint32_t actorId, double physicalPoe, double baseDuration, double now, bool isMoving);
         bool ApplyPoisonWithoutHitAt(std::uint32_t actorId, double physicalAndChaosPoe, double baseDuration,
             const PassiveAilmentStats& modifiers, double magnitudeIncPct, double now, bool isMoving,
             std::optional<std::uint32_t> additionalPoisonStacks = std::nullopt,
-            const StormPassives* storm = nullptr, bool jaggedGround = false);
+            const StormPassives* storm = nullptr, bool jaggedGround = false, bool gasCloud = false);
         bool ApplySpreadShockAt(std::uint32_t actorId, const AilmentInstance& shock, double now, bool moving);
         // 걸려 있는 중독을 강한 것부터 돌려준다.
         [[nodiscard]] std::vector<AilmentInstance> CapturePoisonsForSpread(std::uint32_t actorId, double now, bool moving);
@@ -532,6 +550,9 @@ namespace SkyrimPoE::Core
         struct TrackedActor : ActorAilmentState
         {
             std::array<std::vector<AilmentInstance>, static_cast<std::size_t>(AilmentKind::Count)> instances;
+            // NecroticPoison: gas clouds share one slot outside the ordinary poison cap.
+            // CapturePoisonsForSpread deliberately reads only the ordinary vector.
+            std::vector<AilmentInstance> gasPoisons;
             AilmentTickDamage pendingDamage;
             double lastTickSec = 0.0;
             double advancedThroughSec = 0.0;
@@ -545,7 +566,7 @@ namespace SkyrimPoE::Core
         };
 
         bool InflictPoison(TrackedActor& state, double base, double duration, PassiveAilmentStats mods,
-            double magnitude, double now, const StormPassives* storm, bool slowed);
+            double magnitude, double now, const StormPassives* storm, bool slowed, bool gasCloud = false);
         void NotePoison(double now);
         bool chillLayers_{}, shockLayers_{};
         std::uint64_t shockEpoch_{};

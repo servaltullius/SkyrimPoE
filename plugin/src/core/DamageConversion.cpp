@@ -163,11 +163,14 @@ namespace SkyrimPoE::Core
         return true;
     }
 
-    bool ArmourBreakState::Sunder(double nowSeconds) noexcept
+    bool ArmourBreakState::Sunder(double nowSeconds, double durationMult) noexcept
     {
-        if (targetIsPlayer_ || !IsFullyBroken(nowSeconds)) return false;
+        // Only Sunder's skill-effect duration modifies this refresh. A later
+        // equipment proc uses the original break duration, never the last refresh.
+        const double until = nowSeconds + brokenDuration_ * durationMult;
+        if (targetIsPlayer_ || !IsFullyBroken(nowSeconds) || !(until > nowSeconds) || !std::isfinite(until)) return false;
         sundered_ = true;
-        expiresAt_ = nowSeconds + brokenDuration_;
+        expiresAt_ = until;
         return true;
     }
 
@@ -222,12 +225,13 @@ namespace SkyrimPoE::Core
         return SetGenerationLocked(generation) && targets_[actor].Accumulate(nowSeconds_, armour, amount, stats);
     }
 
-    bool EnemyArmourBreaks::TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct)
+    bool EnemyArmourBreaks::TrySunder(std::uint32_t actor, std::uint64_t generation, double chancePct, double rollPct,
+        double durationMult)
     {
         if (!std::isfinite(chancePct) || !(rollPct >= 0 && rollPct < std::min(chancePct, 100.0))) return false;
         std::scoped_lock lock(mutex_);
         const auto target = targets_.find(actor);
-        return generation == generation_ && target != targets_.end() && target->second.Sunder(nowSeconds_);
+        return generation == generation_ && target != targets_.end() && target->second.Sunder(nowSeconds_, durationMult);
     }
 
     bool EnemyArmourBreaks::IsFullyBroken(std::uint32_t actor, std::uint64_t generation) const
@@ -235,6 +239,15 @@ namespace SkyrimPoE::Core
         std::scoped_lock lock(mutex_);
         const auto target = targets_.find(actor);
         return generation == generation_ && target != targets_.end() && target->second.IsFullyBroken(nowSeconds_);
+    }
+
+    bool EnemyArmourBreaks::ConsumeFullyBroken(std::uint32_t actor, std::uint64_t generation)
+    {
+        std::scoped_lock lock(mutex_);
+        const auto target = targets_.find(actor);
+        if (generation != generation_ || target == targets_.end() || !target->second.IsFullyBroken(nowSeconds_)) return false;
+        targets_.erase(target);
+        return true;
     }
 
     DamageTypeValues EnemyArmourBreaks::HitDamageTakenPercent(std::uint32_t actor, std::uint64_t generation) const
@@ -323,7 +336,7 @@ namespace SkyrimPoE::Core
             ? (mana * p.esAsAilmentThresholdPct + skyrimMaximumEnergyShield * freezeAddition) / 100.0
             : skyrimMaximumEnergyShield * (p.esAsAilmentThresholdPct + freezeAddition) / 100.0;
         const double threshold = (effectiveLife + extra) * std::max(0.0, 1.0 + moreThreshold / 100.0);
-        return damage >= threshold * 0.05;
+        return damage >= threshold * 0.05 * (nonElemental ? 1.0 : snapshot.spirit.bannerAilmentThreshold);
     }
 
     double IncomingMonsterCritMultiplier(const StatSnapshot& snapshot, bool isHit) noexcept
@@ -449,7 +462,8 @@ namespace SkyrimPoE::Core
 
     void ConvertPassiveHitDamage(DamagePacket& damage, const PassiveStatTotals& passives, bool isFireSpell,
         const ExtraDamageStats& extraDamage, const DamageTypeValues& increasedPct, const DamageTypeValues& moreMultipliers,
-        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile, SupportDamage support) noexcept
+        bool isAttack, TargetAilmentHitDamage* targetHit, bool isProjectile, SupportDamage support,
+        WarcryGainBasis* warcryGain) noexcept
     {
         ConvertGlobalHitDamage(damage, passives, isFireSpell);
         // Gain uses the converted base ranges simultaneously. An extra result cannot itself feed another gain.
@@ -520,6 +534,12 @@ namespace SkyrimPoE::Core
             increaseMultipliers[type] = std::max(0.0, 1.0 + increasedPct[type] / 100.0);
         }
         ScaleDamagePacket(damage, increaseMultipliers);
+        if (warcryGain) {
+            constexpr auto fire = static_cast<std::size_t>(DamageType::Fire);
+            constexpr auto chaos = static_cast<std::size_t>(DamageType::Chaos);
+            *warcryGain = isAttack ? WarcryGainBasis{ total, more[fire], passives.dealOnlyFire ? 0.0 : more[chaos],
+                increaseMultipliers[fire], increaseMultipliers[chaos] } : WarcryGainBasis{};
+        }
     }
 
     void FilterDamagePacket(DamagePacket& damage, bool noElemental, bool noChaos) noexcept
@@ -564,8 +584,14 @@ namespace SkyrimPoE::Core
     {
         DamageTypeValues more;
         more.fill(1.0);
+        more[static_cast<std::size_t>(DamageType::Physical)] = kind.physicalMore;
+        WarcryGainBasis gain;
+        const bool empowered = kind.attack && (kind.warcry.firePct > 0.0 || kind.warcry.chaosPct > 0.0);
         ConvertPassiveHitDamage(damage, stats.passiveAilments, isFireSpell, stats.passiveAilments.extraDamage,
-            stats.NativeHits(kind.offHand).IncreasedPct(kind), more, kind.attack, &targetHit, kind.projectile, kind.supportDamage);
+            (kind.shieldAttack ? stats.shieldHits : stats.NativeHits(kind.offHand)).IncreasedPct(kind),
+            more, kind.attack, &targetHit, kind.projectile,
+            kind.supportDamage, empowered ? &gain : nullptr);
+        if (empowered) gain.Apply(kind.warcry, damage, targetHit);
         targetHit.piercedEnemies = kind.piercedEnemies;
         targetHit.isMelee = kind.attack && kind.melee;
         targetHit.isMace = kind.attack && mace;

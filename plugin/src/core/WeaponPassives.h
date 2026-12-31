@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/NativeHitOrder.h"
 #include "core/Types.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -48,6 +50,12 @@ namespace SkyrimPoE::Core
     {
     public:
         explicit StrikeSplash(std::uint64_t generation) noexcept : generation_(generation) {}
+        StrikeSplash(std::uint64_t generation, bool mayEcho) :
+            generation_(generation), order_(mayEcho ? NativeHitOrder::Track() : NativeHitOrder{}) {}
+
+        // A native strike does not need a sword skill. Its direct hits can be
+        // delivered by either hand, even if the swing originates off-thread.
+        [[nodiscard]] const NativeHitOrder& Order() const noexcept { return order_; }
 
         bool Observe(std::uint32_t actor, std::uint64_t generation)
         {
@@ -79,6 +87,7 @@ namespace SkyrimPoE::Core
         std::uint64_t generation_{};
         std::uint32_t primary_{};
         bool queued_{}, finished_{};
+        NativeHitOrder order_;
     };
 
     // 0.5 records the attempt. For a 1.0 non-instant spell only the delivery
@@ -142,14 +151,23 @@ namespace SkyrimPoE::Core
         std::uint64_t generation{};
         unsigned boost{}, wave{};
 
-        Result Use(const WeaponPassives& p, std::uint64_t current, bool eligible) noexcept
+        // Native and gem slams share one Fist of War interval across weapon swaps.
+        // Reset on world reset. Clearing passive counters must not refresh it.
+        static bool TryBoost(std::optional<double>& last, double now, double interval) noexcept
+        {
+            if (!(interval > 0.0) || (last && now - *last < interval)) return false;
+            last = now;
+            return true;
+        }
+
+        Result Use(const WeaponPassives& p, std::uint64_t current, bool eligible, bool fissure = false) noexcept
         {
             if (generation != current) *this = {current};
             if (!p.ancestralEverySecond) boost = 0;
             if (!p.directionalAftershocks) wave = 0;
             if (!eligible) return {};
             return { p.ancestralEverySecond && (boost = (boost + 1) % 2) == 0,
-                p.directionalAftershocks && (wave = (wave + 1) % 3) == 0 };
+                p.directionalAftershocks && !fissure && (wave = (wave + 1) % 3) == 0 };
         }
     };
 

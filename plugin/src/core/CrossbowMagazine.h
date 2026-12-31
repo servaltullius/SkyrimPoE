@@ -69,6 +69,20 @@ namespace SkyrimPoE::Core
             return entry ? entry->status : Status{};
         }
 
+        // A panel read must not select ammunition or interrupt another weapon's passive reload.
+        [[nodiscard]] Status Inspect(std::uint64_t weapon, std::uint64_t skill, std::uint32_t capacity) const noexcept
+        {
+            if (!weapon || !skill || !capacity) return {};
+            const Key key{weapon, skill};
+            const auto it = entries_.find(key);
+            if (it == entries_.end()) return {capacity, capacity, 0};
+            auto status = it->second.status;
+            status.capacity = capacity;
+            status.loaded = std::min(status.loaded, capacity);
+            if (status.loaded == capacity || (status.loaded && active_ != key)) status.reloadRemaining = 0;
+            return status;
+        }
+
         [[nodiscard]] bool Fire() noexcept
         {
             auto* entry = Active();

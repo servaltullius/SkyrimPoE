@@ -27,6 +27,9 @@ namespace SkyrimPoE::Core
         void ResetFull(double newMax);
         void Clear();
         void Recover(double amount);
+        [[nodiscard]] bool BeginConvalescence(double seconds);
+        [[nodiscard]] bool Convalescing() const;
+        void EndConvalescence();
 
         void ReduceRechargeDelay(double seconds) noexcept
         {
@@ -55,6 +58,7 @@ namespace SkyrimPoE::Core
         EnergyShieldState state_;
         bool initialized_ = false;
         bool recharging_ = false;
+        double protectedSeconds_{};
     };
 
     [[nodiscard]] EnergyShieldPool& GetPlayerEnergyShield() noexcept;

@@ -8,6 +8,8 @@
 #include "core/NativeBinding.h"
 #include "core/TreeVersion.h"
 #include "core/UncutGems.h"
+#include "core/InputAssignment.h"
+#include "core/SaveRecordFormat.h"
 #include "runtime/UncutFormTables.generated.h"
 
 #include <nlohmann/json.hpp>
@@ -16,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -1483,4 +1486,322 @@ POE_TEST("1.0 infusion passives: longer duration, kept, duplicated and different
     rules.equilibrium = true;
     POE_CHECK(rules.RemnantFor(Kind::Fire) == Kind::Lightning && rules.RemnantFor(Kind::Lightning) == Kind::Cold);
     POE_CHECK(rules.RemnantFor(Kind::Cold) == Kind::Fire && rules.RemnantFor(Kind::Verisium) == Kind::Verisium);
+}
+
+// Run against the generated client bundle and the final packaged pack, never the 0.5 fixture.
+void CheckDevGemFlow(const DataPack& pack, const SaveGeneration& dev)
+{
+    using namespace SkyrimPoE::Core::SaveRecord;
+    struct Row { const char* id; UncutGemKind kind; std::uint8_t tier; std::uint32_t form; };
+    constexpr Row rows[] = {
+        { "gem.FreezingMark", UncutGemKind::Skill, 7, 0x953 },
+        { "gem.Snipe", UncutGemKind::Skill, 3, 0x954 },
+        { "gem.Engage", UncutGemKind::Skill, 1, 0x955 },
+        { "gem.Eviscerate", UncutGemKind::Skill, 11, 0x956 },
+        { "gem.Sandblast", UncutGemKind::Skill, 13, 0x957 },
+        { "gem.FrostBomb", UncutGemKind::Skill, 1, 0x958 },
+        { "gem.ElementalWeakness", UncutGemKind::Skill, 7, 0x959 },
+        { "gem.WindDancer", UncutGemKind::Spirit, 4, 0x95A },
+        { "gem.GhostDance", UncutGemKind::Spirit, 4, 0x95B },
+        { "gem.InfernalCry", UncutGemKind::Skill, 3, 0x95C },
+        { "gem.WhispersOfTheDamned", UncutGemKind::Skill, 5, 0x95D },
+        { "sup.MagnifiedArea2", UncutGemKind::Support, 3, 0x95E },
+        { "sup.ProlongedDuration2", UncutGemKind::Support, 3, 0x95F },
+        { "sup.CooldownRecovery2", UncutGemKind::Support, 4, 0x960 },
+        { "sup.RapidAttacks2", UncutGemKind::Support, 4, 0x961 },
+        { "sup.ElementalArmament2", UncutGemKind::Support, 2, 0x962 },
+        { "sup.CloseCombat2", UncutGemKind::Support, 5, 0x963 },
+        { "gem.Shroud", UncutGemKind::Skill, 1, 0x964 },
+        { "gem.Despair", UncutGemKind::Skill, 9, 0x965 },
+        { "gem.HeraldOfBlood", UncutGemKind::Spirit, 4, 0x966 },
+        { "gem.RendingDash", UncutGemKind::Skill, 5, 0x967 },
+        { "gem.Eclipse", UncutGemKind::Skill, 13, 0x968 },
+        { "gem.ShockAndAwe", UncutGemKind::Skill, 13, 0x969 },
+        { "gem.WhirlingBlades", UncutGemKind::Skill, 7, 0x96A },
+        { "gem.LeapSlam", UncutGemKind::Skill, 7, 0x96B },
+        { "gem.RavenousSwarm", UncutGemKind::Spirit, 4, 0x96C },
+        { "gem.GasArrow", UncutGemKind::Skill, 7, 0x96D },
+        { "gem.Intimidate", UncutGemKind::Skill, 3, 0x96E },
+        { "gem.Barrage", UncutGemKind::Skill, 5, 0x96F },
+        { "gem.Sunder", UncutGemKind::Skill, 9, 0x970 },
+        { "gem.AncestralCry", UncutGemKind::Skill, 13, 0x971 },
+        { "gem.SlicingWinds", UncutGemKind::Skill, 7, 0x972 },
+        { "gem.Tornado", UncutGemKind::Skill, 11, 0x973 },
+        { "gem.BladeOfNight", UncutGemKind::Skill, 3, 0x974 },
+        { "gem.Comet", UncutGemKind::Skill, 11, 0x975 },
+        { "gem.OilGrenade", UncutGemKind::Skill, 9, 0x976 },
+        { "gem.PainOffering", UncutGemKind::Skill, 5, 0x977 },
+        { "gem.Contagion", UncutGemKind::Skill, 1, 0x978 },
+        { "gem.Earthshatter", UncutGemKind::Skill, 7, 0x979 },
+        { "gem.ShadowAssault", UncutGemKind::Skill, 5, 0x97A },
+        { "gem.EtherealKnives", UncutGemKind::Skill, 1, 0x97B },
+        { "gem.IncendiaryShot", UncutGemKind::Skill, 3, 0x97C },
+        { "gem.ResonatingShield", UncutGemKind::Skill, 5, 0x97D },
+        { "gem.Entangle", UncutGemKind::Skill, 1, 0x97E },
+        { "gem.Pounce", UncutGemKind::Skill, 3, 0x97F },
+        { "gem.OrbOfStorms", UncutGemKind::Skill, 5, 0x980 },
+        { "gem.FrostWall", UncutGemKind::Skill, 9, 0x981 },
+        { "gem.GladiatorsProwess", UncutGemKind::Skill, 9, 0x982 },
+        { "gem.IceTippedArrows", UncutGemKind::Skill, 9, 0x983 },
+        { "gem.EchoingStrikes", UncutGemKind::Skill, 9, 0x984 },
+        { "gem.Thunderstorm", UncutGemKind::Skill, 5, 0x985 },
+        { "gem.BladeConduit", UncutGemKind::Skill, 9, 0x986 },
+        { "gem.SkeletalStormMage", UncutGemKind::Spirit, 11, 0x987 },
+        { "gem.LivingBomb", UncutGemKind::Skill, 3, 0x988 },
+        { "gem.BladeVortex", UncutGemKind::Skill, 11, 0x989 },
+        { "gem.Earthrend", UncutGemKind::Skill, 3, 0x98A },
+        { "gem.Firestorm", UncutGemKind::Skill, 11, 0x98B },
+        { "gem.ForgeHammer", UncutGemKind::Skill, 9, 0x98C },
+        { "gem.TornadoShot", UncutGemKind::Skill, 11, 0x98D },
+        { "gem.BloodiedBlade", UncutGemKind::Skill, 1, 0x98E },
+        { "gem.ArmourBreaker", UncutGemKind::Skill, 3, 0x98F },
+        { "gem.ManaTempest", UncutGemKind::Skill, 7, 0x990 },
+        { "gem.Berserk", UncutGemKind::Spirit, 14, 0x991 },
+        { "gem.Blasphemy", UncutGemKind::Spirit, 8, 0x992 },
+        { "gem.ManaRemnants", UncutGemKind::Spirit, 4, 0x993 },
+        { "gem.ScavengedPlating", UncutGemKind::Spirit, 4, 0x994 },
+        { "gem.WitheringPresence", UncutGemKind::Spirit, 4, 0x995 },
+        { "gem.OverwhelmingPresence", UncutGemKind::Spirit, 8, 0x996 },
+        { "gem.EternalRage", UncutGemKind::Spirit, 14, 0x997 },
+        { "gem.Convalescence", UncutGemKind::Spirit, 4, 0x998 },
+        { "gem.DefianceBanner", UncutGemKind::Spirit, 8, 0x999 },
+        { "gem.ProjectedMirage", UncutGemKind::Spirit, 8, 0x99A },
+        { "gem.DreadBanner", UncutGemKind::Spirit, 14, 0x99B },
+        { "gem.MagmaBarrier", UncutGemKind::Spirit, 4, 0x99C },
+        { "gem.ElementalConflux", UncutGemKind::Spirit, 14, 0x99D },
+        { "gem.GrimBargain", UncutGemKind::Spirit, 8, 0x99E },
+        { "sup.Efficiency2", UncutGemKind::Support, 4, 0x99F },
+        { "sup.Rage3", UncutGemKind::Support, 5, 0x9A0 },
+        { "sup.HarmonicRemnants2", UncutGemKind::Support, 3, 0x9A1 },
+        { "sup.AbundantRemnants2", UncutGemKind::Support, 4, 0x9A2 },
+        { "sup.AncestralCall2", UncutGemKind::Support, 5, 0x9A3 },
+    };
+    FaultInjectableUncutAdapter cut;
+    MockGen1GemInventory inventory;
+    std::unordered_map<std::string, InventoryItemKey> keys;
+    std::uint64_t next = 1;
+    for (const auto& [id, kind, tier, form] : rows) {
+        POE_CHECK(GemForms::ActiveForm(1, id) == form && !GemForms::ActiveForm(0, id));
+        POE_CHECK(GemForms::RecoveryForm(1, id) == form && !GemForms::RecoveryForm(0, id));
+        POE_CHECK(GemForms::FindPhysical(form) && GemForms::FindPhysical(form)->contentId == id);
+        const UncutGemSpec material{ kind, tier };
+        const UncutGemSpec lower{ kind, static_cast<std::uint8_t>(tier - 1) };
+        POE_CHECK(UncutGems::CanEngraveGem(material, id, pack).ok);
+        POE_CHECK(!UncutGems::CanEngraveGem(lower, id, pack).ok);
+        POE_CHECK(std::ranges::count(UncutGems::ListEngravableGems(material, pack), id) == 1);
+        POE_CHECK(std::ranges::count(UncutGems::ListEngravableGems(lower, pack), id) == 0);
+        const auto wrong = kind == UncutGemKind::Skill ? UncutGemKind::Spirit : UncutGemKind::Skill;
+        POE_CHECK(!UncutGems::CanEngraveGem({ wrong, 20 }, id, pack).ok);
+        cut.AddUncutGem(material);
+        const auto tx = UncutGems::Engrave(next, material, id, pack, cut);
+        POE_CHECK(tx.ok && cut.CountUncutGem(material) == 0 && cut.CountGemForm(id) == 1);
+        POE_CHECK(tx.resultingLevel == (kind == UncutGemKind::Support ? 1 : tier));
+        POE_CHECK(tx.createdTracked == (kind != UncutGemKind::Support && tier > 1));
+        if (tx.createdTracked) {
+            POE_CHECK(tx.trackedKey);
+            keys[id] = *tx.trackedKey;
+        }
+    }
+    inventory.trackedByUid = cut.trackedByUid;
+    inventory.plainCounts = cut.plainGemCounts;
+    for (const auto start : { 0u, 9u }) {
+        Snapshot save;
+        auto& state = save.state;
+        state.tree.generation = 1;
+        state.slots = MakeEmptySlots();
+        const auto equip = [&](std::uint8_t slot, const char* id) {
+            const auto peeks = inventory.peekCalls;
+            POE_CHECK(GemTransaction::EquipSkillGem(state.slots, next, slot, keys[id], id, 2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.peekCalls == peeks + (keys[id].IsValid() ? 1 : 0));
+            POE_CHECK(state.slots[slot].gem.gemId == id && state.slots[slot].gem.socketCount == 2);
+        };
+        const auto count = start ? 2u : 9u;
+        for (std::uint8_t i = 0; i < count; ++i) equip(i, rows[start + i].id);
+        if (!start) {
+            // A tracked cry cannot masquerade as another skill and displace the equipped mark.
+            const auto wrongKey = keys.at("gem.InfernalCry");
+            const auto peeks = inventory.peekCalls;
+            const auto takes = inventory.takeCalls;
+            const auto returns = inventory.returnCalls;
+            const auto instance = state.slots[0].gem.instanceId;
+            POE_CHECK(wrongKey.IsValid());
+            POE_CHECK(!GemTransaction::EquipSkillGem(state.slots, next, 0, wrongKey, "gem.Snipe", 2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.peekCalls == peeks + 1 && inventory.takeCalls == takes && inventory.returnCalls == returns);
+            POE_CHECK(state.slots[0].gem.instanceId == instance && inventory.trackedByUid.contains(wrongKey.uniqueId));
+            constexpr std::uint8_t parents[]{ 5, 6, 0, 2, 1, 3 };
+            for (unsigned n = 0; n < std::size(parents); ++n) {
+                const auto* support = rows[11 + n].id;
+                POE_CHECK(GemTransaction::SocketSubGem(state.slots, next, parents[n], -1, {}, support,
+                    2, pack, inventory, 1).ok);
+                POE_CHECK(!inventory.plainCounts.at(support));
+            }
+            // Rank I cannot bypass rank II's family by changing the order of socketing.
+            inventory.plainCounts["sup.MagnifiedArea1"] = 1;
+            POE_CHECK(!GemTransaction::SocketSubGem(state.slots, next, 5, -1, {}, "sup.MagnifiedArea1",
+                2, pack, inventory, 1).ok);
+            POE_CHECK(inventory.plainCounts.at("sup.MagnifiedArea1") == 1);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::NormalAttack, 2, {}, &pack).ok);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::PowerAttack, 3, {}, &pack).ok);
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::BowRelease, 1, {}, &pack).ok);
+            state.activeAuraMask = (1u << 7) | (1u << 8);
+        }
+        POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::ShoutKey, 0, {}, &pack).ok);
+        state.nextGemInstanceId = next;
+        SaveRecordBatch batch;
+        batch.complete = WriteSnapshot(save, dev, [&](RawSaveRecord&& r) {
+            batch.records.push_back(std::move(r));
+            return true;
+        });
+        POE_CHECK(batch.complete && DecideSave(batch, false, dev).disposition == SaveDisposition::Normal);
+        const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
+        POE_CHECK(core != batch.records.end());
+        SkyrimPoE::Runtime::PersistentState restored;
+        POE_CHECK(ReadCoreRecord(*core, restored));
+        POE_CHECK(restored.inputAssignments == state.inputAssignments);
+        POE_CHECK(SanitizeInputAssignments(restored, &pack).empty());
+        const auto spirit = std::ranges::find(batch.records, kRecordSpirit, &RawSaveRecord::type);
+        POE_CHECK(spirit != batch.records.end() && spirit->version == kSpiritVersion && spirit->bytes.size() == 3);
+        POE_CHECK((spirit->bytes[0] | static_cast<unsigned>(spirit->bytes[1]) << 8) == state.activeAuraMask);
+        POE_CHECK(restored.nextGemInstanceId == next);
+        for (std::uint8_t i = 0; i < count; ++i) {
+            const auto& was = state.slots[i].gem;
+            const auto& now = restored.slots[i].gem;
+            POE_CHECK(restored.slots[i].occupied && now.gemId == was.gemId && now.instanceId == was.instanceId);
+            POE_CHECK(now.level == was.level && now.socketedGems.size() == was.socketedGems.size());
+            for (std::size_t s = 0; s < was.socketedGems.size(); ++s) {
+                POE_CHECK(now.socketedGems[s].gemId == was.socketedGems[s].gemId);
+                POE_CHECK(now.socketedGems[s].instanceId == was.socketedGems[s].instanceId);
+            }
+            POE_CHECK(GemTransaction::UnequipSkillGem(restored.slots, i, inventory).ok);
+        }
+    }
+
+    // Independently validate the preview-only rows after engraving. All IDs must
+    // survive an actual slot save, including active gems with secondary effects.
+    static_assert(std::size(rows) == 17 + 64);
+    for (std::size_t i = 17; i < std::size(rows); ++i) {
+        const auto& [id, kind, tier, form] = rows[i];
+        const auto* meta = pack.FindGem(id, 1);
+        POE_CHECK(meta && meta->craftingTier == tier && meta->naturalMaxLevel == (kind == UncutGemKind::Support ? 1 : 20));
+        const auto* content = GemForms::FindContent(id);
+        POE_CHECK(content && content->ready && content->localFormId == form);
+        if (kind == UncutGemKind::Support) continue;
+        Snapshot save;
+        auto& state = save.state;
+        state.tree.generation = 1;
+        state.slots = MakeEmptySlots();
+        POE_CHECK(GemTransaction::EquipSkillGem(state.slots, next, 0, keys[id], id, 2, pack, inventory, 1).ok);
+        POE_CHECK(state.slots[0].gem.level == tier && state.slots[0].gem.socketCount == 2);
+        if (kind == UncutGemKind::Spirit) state.activeAuraMask = 1;
+        const bool power = meta->kind == GemKind::Power || meta->id == "gem.Convalescence" ||
+            meta->id == "gem.SkeletalStormMage" || meta->id == "gem.DefianceBanner" || meta->id == "gem.DreadBanner";
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::ShoutKey, id, &pack) == power);
+        if (power) POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::ShoutKey, 0, {}, &pack).ok);
+        if (content->execution == GemForms::GemExecution::S7)
+            POE_CHECK(AssignInput(state.inputAssignments, state.slots, SkillInputSlot::BowRelease, 0, {}, &pack).ok);
+
+        if (meta->id == "gem.Pounce" || meta->id == "gem.AncestralCry" || meta->id == "gem.Eclipse") {
+            const auto input = [&](SkyrimWeaponKind weapon) {
+                return ResolveInput(state.inputAssignments, state.slots, SkillInputSlot::ShoutKey, { weapon }, {}, pack);
+            };
+            const auto unarmed = input(SkyrimWeaponKind::HandToHand);
+            POE_CHECK(unarmed.slotIndex == 0 && unarmed.disabledReason == InputDisabledReason::None);
+            if (meta->id == "gem.Pounce") {
+                POE_CHECK(input(SkyrimWeaponKind::OneHandSword).disabledReason == InputDisabledReason::None);
+                POE_CHECK(input(SkyrimWeaponKind::TwoHandAxe).disabledReason == InputDisabledReason::None);
+                POE_CHECK(input(SkyrimWeaponKind::Bow).disabledReason == InputDisabledReason::WeaponMismatch);
+                POE_CHECK(input(SkyrimWeaponKind::NotAWeapon).disabledReason == InputDisabledReason::WeaponMismatch);
+            }
+        }
+        const auto link = [&](const char* key) {
+            POE_CHECK(GemTransaction::SocketSubGem(state.slots, next, 0, -1, {}, key, 2, pack, inventory, 1).ok);
+            POE_CHECK(!inventory.plainCounts[key]);
+        };
+        if (meta->id == "gem.Comet") link("sup.Efficiency2");
+        if (meta->id == "gem.ArmourBreaker") {
+            link("sup.Rage3");
+            link("sup.AncestralCall2");
+        }
+        if (meta->id == "gem.ManaRemnants") {
+            link("sup.HarmonicRemnants2");
+            link("sup.AbundantRemnants2");
+        }
+
+        const bool holds = GemForms::HoldsSkillGem(id);
+        const auto childId = meta->id == "gem.Pounce" ? "gem.SnipersMark" :
+            meta->id == "gem.Blasphemy" ? "gem.Despair" : "gem.GasArrow";
+        std::uint64_t childInstance{};
+        if (holds) {
+            GemInstance child{ .instanceId = next++, .gemId = childId, .level = 12, .quality = 17, .xp = 341, .socketCount = 4 };
+            childInstance = child.instanceId;
+            child.socketedGems.push_back({ .instanceId = next++, .gemId = "sup.Efficiency2", .socketCount = 0 });
+            const auto key = inventory.ReturnGem(child);
+            POE_CHECK(key);
+            const auto attempt = [&] { return GemTransaction::SocketSubGem(state.slots, next, 0, -1,
+                *key, childId, 2, pack, inventory, 1); };
+            const auto taken = inventory.takeCalls;
+            POE_CHECK(!attempt().ok && inventory.takeCalls == taken);
+            POE_CHECK(inventory.trackedByUid.at(key->uniqueId).socketedGems.size() == 1);
+            inventory.trackedByUid.at(key->uniqueId).socketedGems.clear();
+            POE_CHECK(attempt().ok && inventory.takeCalls == taken + 1);
+            const auto& inserted = state.slots[0].gem.socketedGems;
+            POE_CHECK(inserted.size() == 1 && inserted.front().instanceId == child.instanceId);
+            POE_CHECK(inserted.front().level == 12 && inserted.front().quality == 17 && inserted.front().xp == 341);
+            POE_CHECK(!GemTransaction::EvaluateSupportForSlot(state.slots[0], childId, pack, 1, true).ok);
+            POE_CHECK(!GemTransaction::EvaluateSupportForSlot(state.slots[0], "gem.Spark", pack, 1, true).ok);
+        }
+        state.nextGemInstanceId = next;
+        SaveRecordBatch batch;
+        batch.complete = WriteSnapshot(save, dev, [&](RawSaveRecord&& record) {
+            batch.records.push_back(std::move(record));
+            return true;
+        });
+        POE_CHECK(batch.complete && DecideSave(batch, false, dev).disposition == SaveDisposition::Normal);
+        const auto core = std::ranges::find(batch.records, kRecordCore, &RawSaveRecord::type);
+        POE_CHECK(core != batch.records.end());
+        SkyrimPoE::Runtime::PersistentState recovered;
+        POE_CHECK(ReadCoreRecord(*core, recovered));
+        POE_CHECK(recovered.slots[0].gem.gemId == id && recovered.slots[0].gem.level == tier);
+        const auto& before = state.slots[0].gem.socketedGems;
+        const auto& after = recovered.slots[0].gem.socketedGems;
+        POE_CHECK(after.size() == before.size());
+        for (std::size_t j = 0; j < before.size(); ++j) {
+            POE_CHECK(after[j].gemId == before[j].gemId && after[j].instanceId == before[j].instanceId);
+            POE_CHECK(after[j].level == before[j].level && after[j].socketCount == before[j].socketCount);
+        }
+        POE_CHECK(SanitizeInputAssignments(recovered, &pack).empty() && recovered.inputAssignments == state.inputAssignments);
+        if (holds) {
+            auto bad = std::make_unique<Snapshot>(save);
+            auto& root = bad->state.slots[0].gem;
+            root.socketedGems.push_back(root.socketedGems.front());
+            root.socketedGems.back().instanceId = bad->state.nextGemInstanceId++;
+            POE_CHECK(!WriteSnapshot(*bad, dev, [](RawSaveRecord&&) { return true; }));
+            // Preview and commit both address the child. The power/trigger, the
+            // child's identity and socket count must survive upgrading in place.
+            const UncutGemSpec upgrade{ UncutGemKind::Skill, 13 };
+            const GemUpgradeTarget target{ .kind = GemUpgradeTargetKind::MetaSocketedGem, .slotIndex = 0, .socketIndex = 0 };
+            cut.AddUncutGem(upgrade);
+            const auto stock = cut.CountUncutGem(upgrade);
+            root.socketedGems.pop_back();
+            for (const auto* invalid : { "gem.Spark", "sup.Efficiency2" }) {
+                root.socketedGems.front().gemId = invalid;
+                POE_CHECK(!UncutGems::CanLevelUpGem(bad->state.slots, upgrade, target, pack, cut).ok);
+                POE_CHECK(!UncutGems::LevelUp(bad->state.slots, next, upgrade, target, pack, cut).ok);
+                POE_CHECK(cut.CountUncutGem(upgrade) == stock);
+            }
+            POE_CHECK(after.front().quality == 17 && after.front().xp == 341);
+            POE_CHECK(UncutGems::CanLevelUpGem(recovered.slots, upgrade, target, pack, cut).ok);
+            POE_CHECK(UncutGems::LevelUp(recovered.slots, next, upgrade, target, pack, cut).ok);
+            POE_CHECK(cut.CountUncutGem(upgrade) + 1 == stock);
+            POE_CHECK(recovered.slots[0].gem.level == tier &&
+                recovered.slots[0].gem.instanceId == state.slots[0].gem.instanceId);
+            POE_CHECK(!UncutGems::CanLevelUpGem(recovered.slots, upgrade, target, pack, cut).ok);
+            const auto released = GemTransaction::UnsocketSubGem(recovered.slots, 0, -1, 0, inventory, 1, childInstance);
+            POE_CHECK(released.ok && released.returnedKey && recovered.slots[0].gem.socketedGems.empty());
+            auto returned = inventory.PeekTrackedGem(*released.returnedKey);
+            POE_CHECK(returned && returned->instanceId == childInstance && returned->gemId == childId && returned->level == 13 &&
+                returned->quality == 17 && returned->xp == 0 && returned->socketCount == 4 && returned->socketedGems.empty());
+        }
+        POE_CHECK(GemTransaction::UnequipSkillGem(recovered.slots, 0, inventory).ok);
+    }
 }

@@ -1,5 +1,9 @@
 #include "PCH.h"
+#include "core/HitImpact.h"
+#include "core/PopularSupports.h"
 #include "runtime/PassiveRuntime.h"
+#include "runtime/BodyLook.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/SkillExecution.h"
@@ -7,11 +11,13 @@
 #include "runtime/BloodLossRuntime.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
+#include "runtime/HitImpact.h"
 #include "runtime/HitReaction.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/TotemWorld.h"
+#include "runtime/WarcryRuntime.h"
 
 #include <array>
 #include <unordered_map>
@@ -38,10 +44,31 @@ namespace SkyrimPoE::Runtime
             DirectDamageScope& operator=(const DirectDamageScope&) = delete;
         };
 
+        // 엔진의 근접 타격에 실어 보내는 피해 하나
+        struct WeaponBlow
+        {
+            const RE::Actor* target;
+            float damage;  // 난이도 배율을 곱하기 전
+            const std::function<void(const std::function<void()>&)>& apply;
+            bool landed{};
+            bool blocked{};
+        };
+        thread_local WeaponBlow* t_blow = nullptr;
+
+        // 그 손의 근접 무기로 엔진의 근접 타격을 줄 수 있는지. 훅이 없으면 엔진의 무기 피해가 그대로 들어가므로 쓰지 않는다.
+        bool CanBlow(const RE::PlayerCharacter& player, bool offHand)
+        {
+            const auto* form = player.GetEquippedObject(offHand);
+            const auto* weapon = form ? form->As<RE::TESObjectWEAP>() : nullptr;
+            return weapon && weapon->IsMelee() && CombatHooks::ArePhysicalHitHooksInstalled() &&
+                !RE::TaskQueueInterface::ShouldUseTaskQueue();
+        }
+
         // 엔진은 소리가 붙은 폭발이 터질 때마다 카메라를 1.25초 흔든다(AE 43869가 ShakeCamera를 부름, 세기는 반경 × 0.001).
         // 우리 폭발은 연출뿐이라 폼에서 소리를 떼어 두고 같은 소리를 직접 튼다. 화면은 CameraShake만 흔든다(결정 522).
         // 주 갱신 스레드 전용.
-        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at)
+        // 작은 폭발은 작게 낸다. 여러 발이 한꺼번에 맞으면 같은 소리는 한 번만 낸다(겹치면 대포처럼 들렸다, 결정 581).
+        void PlayExplosionSounds(RE::BGSExplosion& explosion, const RE::NiPoint3& at, float scale)
         {
             using Sounds = std::array<RE::BGSSoundDescriptorForm*, 2>;
             static std::unordered_map<RE::FormID, Sounds> taken;
@@ -50,11 +77,21 @@ namespace SkyrimPoE::Runtime
                 entry->second = { std::exchange(explosion.data.sound1, nullptr), std::exchange(explosion.data.sound2, nullptr) };
             }
             constexpr std::uint32_t kExplosionSoundFlags = 0x10;  // 엔진이 폭발 소리에 쓰는 값
+            // 맞을 때마다 겹치는 작은 폭발은 더 드물게 낸다. 전기불꽃은 1초에 열 번까지 맞아 총을 쏘는 것처럼 들렸다.
+            constexpr float kOnHitScale = 0.3f;
+            const auto apart = std::chrono::milliseconds(scale < kOnHitScale ? 250 : 80);
+            static std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> last;
+            const auto now = std::chrono::steady_clock::now();
+            auto& before = last[explosion.GetFormID()];
+            if (now - before < apart) return;
+            before = now;
+            const float volume = std::isfinite(scale) ? std::clamp(0.4f + 0.6f * scale, 0.5f, 1.0f) : 1.0f;
             auto* audio = RE::BSAudioManager::GetSingleton();
             for (auto* sound : entry->second) {
                 RE::BSSoundHandle handle;
                 if (audio && sound && audio->GetSoundHandle(handle, sound, kExplosionSoundFlags) &&
                     handle.SetPosition(at.x, at.y, at.z)) {
+                    handle.SetVolume(volume);
                     handle.Play();
                 }
             }
@@ -66,14 +103,15 @@ namespace SkyrimPoE::Runtime
             RE::FormID vfxLocalId,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
-            float lifetimeSec = 0.0f)
+            float lifetimeSec = 0.0f,
+            bool quiet = false)
         {
             auto* dataHandler = RE::TESDataHandler::GetSingleton();
             auto* expl = vfxLocalId != 0 ? FormIds::Lookup<RE::BGSExplosion>(vfxLocalId) : nullptr;
             if (!player || !expl || !dataHandler) {
                 return;
             }
-            PlayExplosionSounds(*expl, origin);
+            if (!quiet) PlayExplosionSounds(*expl, origin, scale);
             // 고정된 좌표 origin에 직접 무해 폭발 참조를 생성해 대상 이동·소실 시에도 정확한 위치에서 연출이 터지게 한다.
             const auto handle = dataHandler->CreateReferenceAtLocation(
                 expl,
@@ -120,6 +158,22 @@ namespace SkyrimPoE::Runtime
         // DllMain 로더 락 안에서 Address Library를 열지 않도록 함수 내부 static으로 지연 해석한다.
         static const REL::Relocation<Fn> fn{ REL::RelocationID(37673, 38627) };
         (void)fn(attacker, target, nullptr, leftHand);
+    }
+
+    bool SkillExecution::LandBlow(RE::Actor* target, RE::HitData* hit, const std::function<void()>& strike)
+    {
+        auto* blow = t_blow;
+        if (!blow || !hit || target != blow->target || hit->flags.any(RE::HitData::Flag::kPredictDamage)) return false;
+        t_blow = nullptr;  // 타격 하나에 한 번만 싣는다
+        blow->landed = true;
+        // 치명타와 은신 배율은 우리 피해에 들어 있지 않으므로 엔진이 알림을 띄우지 않게 한다.
+        hit->totalDamage = blow->damage;
+        hit->hitPosition = HitImpact::OnSkin(*target, hit->hitPosition);
+        hit->flags.reset(RE::HitData::Flag::kCritical, RE::HitData::Flag::kSneakAttack);
+        hit->flags.set(RE::HitData::Flag::kIgnoreCritical);
+        blow->apply(strike);
+        blow->blocked = hit->flags.any(RE::HitData::Flag::kBlocked);
+        return true;
     }
 
     bool SkillExecution::IsAllyOfPlayer(const RE::PlayerCharacter* player, const RE::Actor* actor) noexcept
@@ -193,6 +247,15 @@ namespace SkyrimPoE::Runtime
         return false;
     }
 
+    bool SkillExecution::IsSlain(const RE::Actor& actor)
+    {
+        if (actor.IsDead()) return true;
+        const auto* values = actor.AsActorValueOwner();
+        const auto* state = actor.AsActorState();
+        return values && state && !(values->GetActorValue(RE::ActorValue::kHealth) > 0.0f) &&
+            !actor.IsEssential() && !state->IsBleedingOut();
+    }
+
     bool SkillExecution::IsBossOrDragon(const RE::Actor* actor) noexcept
     {
         return IsDragonActor(actor) ||
@@ -223,7 +286,7 @@ namespace SkyrimPoE::Runtime
         if (!player || !target) {
             return false;
         }
-        if (target->IsDead() || !target->Is3DLoaded() || target->IsDeleted() || target->IsDisabled()) {
+        if (IsSlain(*target) || !target->Is3DLoaded() || target->IsDeleted() || target->IsDisabled()) {
             return false;
         }
         if (target->IsGhost() || target->IsInKillMove()) {
@@ -305,16 +368,17 @@ namespace SkyrimPoE::Runtime
         RE::FormID vfxExplosionLocalId,
         const RE::NiPoint3& rotation,
         float scale,
-        float lifetimeSec)
+        float lifetimeSec,
+        bool quiet)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || !player->Is3DLoaded() || player->IsDead()) {
             return;
         }
-        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec);
+        SpawnHarmlessExplosionAt(player, origin, vfxExplosionLocalId, rotation, scale, lifetimeSec, quiet);
     }
 
-    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius)
+    void SkillExecution::SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, bool quiet)
     {
         if (!vfxExplosionLocalId) return;
         // 모델이 배율 1에서 덮는 반경. 예: 서리 화살침 얼음 덩이 80 → 약 0.27배.
@@ -322,7 +386,35 @@ namespace SkyrimPoE::Runtime
             vfxExplosionLocalId == FormIds::kVfxIceNova ? 300.0f :
             vfxExplosionLocalId == FormIds::kVfxShockNova ? 220.0f : 240.0f;
         const float scale = std::isfinite(radius) && radius > 0.0f ? std::clamp(radius / modelRadius, 0.25f, 1.80f) : 1.0f;
-        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f);
+        SpawnHarmlessVfx(origin, vfxExplosionLocalId, {}, scale, vfxExplosionLocalId == FormIds::kVfxShockNova ? 0.80f : 1.15f, quiet);
+    }
+
+    void SkillExecution::LoseLinkedLife(RE::Actor* target, double lossSkyrim)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || player->IsDead() || !std::isfinite(lossSkyrim) || lossSkyrim <= 0.0 ||
+            !CanDamageTarget(player, target, false) || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+        const auto id = target->GetFormID();
+        const auto* base = target->GetActorBase();
+        const auto* av = target->AsActorValueOwner();
+        const double before = av ? av->GetActorValue(RE::ActorValue::kHealth) : 0.0;
+        if (!base || base->IsInvulnerable() || !(before > 0.0)) return;
+        const auto generation = CombatHooks::CombatGeneration();
+        const double difficulty = GetDifficultyMultiplier(false);
+        double raw = lossSkyrim / difficulty;
+        if (MapDeviceRuntime::IsActiveArena4Boss(id))
+            raw = MapDeviceRuntime::FilterArena4BossIncomingDamage(target, raw, difficulty, generation);
+        if (!(raw > 0.0) || raw > std::numeric_limits<float>::max() || generation != CombatHooks::CombatGeneration()) return;
+        NativeAttackRuntime::NoteOtherDamage(id, true);
+        if (g_killTracker) g_killTracker->RecordFirstHitHostility(id, IsHostileForFirstHitReward(target, player), true);
+        {
+            const DirectDamageScope scope;
+            const Core::KillTracker::DirectHitScope contribution(g_killTracker, id);
+            (void)target->DoDamage(static_cast<float>(raw), player, false);
+        }
+        const double lost = before - av->GetActorValue(RE::ActorValue::kHealth);
+        if (g_killTracker && lost > 0 && generation == CombatHooks::CombatGeneration())
+            g_killTracker->ConfirmDamageContribution(id, lost);
     }
 
     bool SkillExecution::DealDirectSkillDamage(
@@ -386,7 +478,8 @@ namespace SkyrimPoE::Runtime
         // 결정 113, 134, 140 + C-15: 피격 직전 적대 선기록 → 실제 피해 실행 → 0 감소(무적 등)면 기여 확정 생략!
         const bool wasHostile = g_killTracker && IsHostileForFirstHitReward(target, player);
         auto* av = target->AsActorValueOwner();
-        const double hpBefore = av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
+        const auto health = [&] { return av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0; };
+        double hpBefore = health(), hpAfter = hpBefore;
         const bool targetAlive = !target->IsDead() && (!av || hpBefore > 0.0);
         if (!targetAlive) {
             return false;
@@ -395,24 +488,43 @@ namespace SkyrimPoE::Runtime
             g_killTracker->RecordFirstHitHostility(targetId, wasHostile, targetAlive);
         }
 
+        const bool blow = origin == Origin::MainHandBlow || origin == Origin::OffHandBlow;
+        const bool secondary = blow || origin == Origin::SecondaryAttack;
+        const std::function<void(const std::function<void()>&)> apply = [&](const std::function<void()>& strike) {
+            const DirectDamageScope scope;
+            const Core::KillTracker::DirectHitScope contribution(g_killTracker, targetId);
+            const BloodLossRuntime::Observation bloodLoss(target, origin != Origin::Totem && snap && snap->passiveAilments.choiceRules ?
+                BloodLossRuntime::Damage{ hitRes, isDamageOverTime, generation } : BloodLossRuntime::Damage{});
+            // The weapon's enchantment may already have hurt the target inside the engine's melee hit.
+            hpBefore = health();
+            // The death callback may run inside the engine call. Capture post-defence, pre-HP-cap
+            // damage with difficulty, but never replay weapon-hit procs for a secondary.
+            if (secondary && !isDamageOverTime && hpBefore > 0.0 && hitRes.remainingHealthDamage > 0.0 &&
+                snap && snap->passiveAilments.choiceRules) {
+                NativeAttackRuntime::NoteSecondaryAttack(targetId, hpBefore, hitRes.remainingHealthDamage * engineDiffMult);
+            }
+            strike();
+            hpAfter = health();
+        };
+        const float engineDamage = hitRes.remainingHealthDamage > 0.0 ? static_cast<float>(hitRes.EngineDamage()) : 0.0f;
+        bool landed = false;
+        if (blow && CanBlow(*player, origin == Origin::OffHandBlow)) {
+            WeaponBlow weapon{ target, engineDamage, apply };
+            auto* outer = std::exchange(t_blow, &weapon);
+            DealWeaponHit(player, target, origin == Origin::OffHandBlow);
+            t_blow = outer;
+            landed = weapon.landed;
+            // 엔진은 막은 타격에도 적힌 피해를 그대로 준다. 막기를 바꾸는 모드가 0으로 만들면 평타처럼 막힌 것으로 둔다.
+            if (landed && weapon.blocked && hpAfter >= hpBefore) HitImpact::NoteBlocked();
+        }
+
         double actualHpLoss = 0.0;
         if (hitRes.remainingHealthDamage > 0.0) {
-            {
-                const DirectDamageScope scope;
-                const Core::KillTracker::DirectHitScope contribution(g_killTracker, targetId);
-                const BloodLossRuntime::Observation bloodLoss(target, origin != Origin::Totem && snap && snap->passiveAilments.choiceRules ?
-                    BloodLossRuntime::Damage{ hitRes, isDamageOverTime, generation } : BloodLossRuntime::Damage{});
-                // The death callback may run inside DoDamage. Capture post-defence, pre-HP-cap
-                // damage with difficulty, but never replay weapon-hit procs for a secondary.
-                if (origin == Origin::SecondaryAttack && !isDamageOverTime && hpBefore > 0.0 &&
-                    snap && snap->passiveAilments.choiceRules) {
-                    NativeAttackRuntime::NoteSecondaryAttack(targetId, hpBefore, hitRes.remainingHealthDamage * engineDiffMult);
-                }
-                // A zero-life totem acts at its last position with no live actor. Do not turn
-                // those delayed kills into player kills by substituting the player.
-                (void)target->DoDamage(static_cast<float>(hitRes.EngineDamage()), origin == Origin::Totem ? totemActor : player, false);
-            }
-            const double hpAfter = av ? static_cast<double>(av->GetActorValue(RE::ActorValue::kHealth)) : 0.0;
+            // The engine refuses a melee hit on a target outside the player's combat group.
+            // A zero-life totem acts at its last position with no live actor. Do not turn
+            // those delayed kills into player kills by substituting the player.
+            if (!landed && !target->IsDead())
+                apply([&] { (void)target->DoDamage(engineDamage, origin == Origin::Totem ? totemActor : player, false); });
             actualHpLoss = std::max(0.0, hpBefore - hpAfter);
             if (target->IsDead() && actualHpLoss <= 0.0) {
                 actualHpLoss = hitRes.remainingHealthDamage;
@@ -420,7 +532,15 @@ namespace SkyrimPoE::Runtime
         }
 
         const double confirmedLoss = std::max(hitRes.absorbedByEs, actualHpLoss);
+        // Totems and detached companions share this route. Neither can award a player-hit proc.
+        if (origin == Origin::Totem && confirmedLoss > 0.0 && !isDamageOverTime)
+            DaggerSkillRuntime::OnIndirectHit(generation);
         const double hitLoss = hitRes.HitLoss(actualHpLoss, engineDiffMult);
+        // 사망 통지가 DoDamage 안에서 먼저 오더라도 그 공격이 실제로 줄인 생명력만 공유한다.
+        if (origin != Origin::Totem && hitRes.ChaosDealt() > 0 && WarcryRuntime::IsLinkActive(generation)) {
+            const double observed = std::clamp(hpBefore - hpAfter, 0.0, std::max(0.0, hpBefore));
+            WarcryRuntime::OnChaosDamage(target, hitRes.ChaosLoss(observed, engineDiffMult), generation);
+        }
         if (damageDealtBeforeDifficulty) {
             *damageDealtBeforeDifficulty = hitRes.absorbedByEs + hitLoss / engineDiffMult;
         }
@@ -433,7 +553,13 @@ namespace SkyrimPoE::Runtime
         }
         // 결정 236~238: 실제로 들어간 타격(지속 피해 틱 제외)의 적대 전환·적중 이벤트·움찔은 주 갱신에서
         if (confirmedLoss > 0.0 && !isDamageOverTime && sendHitReaction) {
-            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss);
+            HitReaction::OnSkillHit(target, hitRes.absorbedByEs + hitLoss, totemActor, landed);
+        }
+        if (confirmedLoss > 0.0 && !isDamageOverTime) {
+            const bool contact = sendHitReaction && secondary;
+            HitImpact::Strike(*target, { .lost = hitRes.absorbedByEs + hitLoss, .type = dominantType,
+                .physical = contact || physicalFraction >= Core::kFleshShare, .blood = actualHpLoss > 0.0, .weapon = contact, .landed = landed, .from = totemActor });
+            BodyLook::Hit(target, dominantType);
         }
         return confirmedLoss > 0.0;
     }
@@ -500,7 +626,7 @@ namespace SkyrimPoE::Runtime
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
             const SkillExecution::AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr,
-            const Core::MeleeDistanceDamage* distance = nullptr)
+            const Core::MeleeDistanceDamage* distance = nullptr, double closeCombatPct = 0.0)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
@@ -528,15 +654,17 @@ namespace SkyrimPoE::Runtime
                 const auto life = checkOpening ? PassiveRuntime::TargetLife(victim.get(), true) : Core::PassiveFlags{};
                 const bool opening = Core::IsOpening(life);
                 double beforeCrit = skyrimDamage + (opening ? openingExtra : 0.0);
+                const double metres = distance || closeCombatPct > 0.0 ?
+                    player->GetPosition().GetDistance(victim->GetPosition()) / (10.0 * Core::kPoe2ToSkyrimDistanceScale) : 0.0;
                 std::optional<Core::DamagePacket> split;
                 if (types) {
                     split = *types;
-                    if (distance && distance->Apply(*split, player->GetPosition().GetDistance(victim->GetPosition()) /
-                            (10.0 * Core::kPoe2ToSkyrimDistanceScale), opening))
+                    if (distance && distance->Apply(*split, metres, opening))
                         beforeCrit = split->TotalAverage();
                     if (!(split->TotalAverage() > 0.0)) split.reset();
                 }
-                const double damage = beforeCrit * TargetCriticalFactor(victim.get(), critical, checkOpening ? &life : nullptr);
+                const double damage = beforeCrit * Core::CloseCombatFactor(closeCombatPct, metres) *
+                    TargetCriticalFactor(victim.get(), critical, checkOpening ? &life : nullptr);
                 if (split) {
                     const double total = split->TotalAverage();
                     for (auto& range : split->byType) { range.min *= damage / total; range.max *= damage / total; }
@@ -559,10 +687,10 @@ namespace SkyrimPoE::Runtime
         RE::FormID vfxExplosionLocalId,
         Core::DamageType dominantType, const Core::TargetCriticalBonus& critical, double openingExtra, double openingLife,
         const Core::DamageTypeValues* penetration, const Core::StatSnapshot* attack, const AreaHitCallback& onHit,
-        const Core::DamagePacket* types, const Core::MeleeDistanceDamage* distance)
+        const Core::DamagePacket* types, const Core::MeleeDistanceDamage* distance, double closeCombatPct)
     {
         return ExecuteAreaDamage(origin, radius, skyrimDamage, vfxExplosionLocalId, dominantType, nullptr, {}, critical, openingExtra, openingLife,
-            penetration, attack, onHit, types, distance);
+            penetration, attack, onHit, types, distance, closeCombatPct);
     }
 
     std::size_t AilmentRuntime::ExecuteSpellNova(

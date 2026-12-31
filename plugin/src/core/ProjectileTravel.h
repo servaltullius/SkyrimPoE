@@ -37,7 +37,9 @@ namespace SkyrimPoE::Core
         double sampled = 0.0;
         double engine = 0.0;
 
-        [[nodiscard]] double Total() const noexcept { return prior + std::max(sampled, engine); }
+        // 마지막으로 쏘아진 뒤에 날아온 거리. 튕기거나 갈라진 화살은 그 자리부터 다시 잰다.
+        [[nodiscard]] double Leg() const noexcept { return std::max(sampled, engine); }
+        [[nodiscard]] double Total() const noexcept { return prior + Leg(); }
         void Advance(double step, double engineDistance) noexcept
         {
             if (std::isfinite(step) && step > 0.0) sampled += step;

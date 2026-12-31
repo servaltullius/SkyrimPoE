@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <nlohmann/json.hpp>
 #include <utility>
 
@@ -145,6 +146,9 @@ namespace SkyrimPoE::Core
         settings.autoScale = config.uiAutoScale;
         settings.scaleMultiplier = config.uiScaleMultiplier;
         settings.critEnergyNormalMult = config.critEnergyNormalMult;
+        settings.flurryCamera = config.flurryCamera;
+        settings.hitImpact = config.hitImpact;
+        settings.hitJolt = config.hitJolt;
         return settings;
     }
 
@@ -281,6 +285,19 @@ namespace SkyrimPoE::Core
                 !ReadNumber(*field, kMinCritEnergyMult, kMaxCritEnergyMult, settings.critEnergyNormalMult)) {
                 result.warnings.emplace_back("Ignored user combat 'critEnergyNormalMult'.");
             }
+            const auto flag = [&](const char* name, bool& value) {
+                const auto field = combat->find(name);
+                if (field == combat->end()) return;
+                if (field->is_boolean()) value = field->get<bool>();
+                else result.warnings.push_back(std::format("Ignored user combat '{}'.", name));
+            };
+            if (const auto field = combat->find("flurryCamera"); field != combat->end()) {
+                const auto style = field->is_string() ? CameraStyleOf(field->get_ref<const std::string&>()) : std::nullopt;
+                if (style) settings.flurryCamera = *style;
+                else result.warnings.emplace_back("Ignored user combat 'flurryCamera'.");
+            }
+            flag("hitImpact", settings.hitImpact);
+            flag("hitJolt", settings.hitJolt);
         }
         return result;
     }
@@ -306,6 +323,15 @@ namespace SkyrimPoE::Core
         }
         if (settings.critEnergyNormalMult != defaults.critEnergyNormalMult) {
             root["combat"]["critEnergyNormalMult"] = settings.critEnergyNormalMult;
+        }
+        if (settings.flurryCamera != defaults.flurryCamera) {
+            root["combat"]["flurryCamera"] = NameOf(settings.flurryCamera);
+        }
+        if (settings.hitImpact != defaults.hitImpact) {
+            root["combat"]["hitImpact"] = settings.hitImpact;
+        }
+        if (settings.hitJolt != defaults.hitJolt) {
+            root["combat"]["hitJolt"] = settings.hitJolt;
         }
         return root.dump(2) + "\n";
     }

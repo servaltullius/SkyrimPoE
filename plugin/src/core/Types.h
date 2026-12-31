@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/CameraStyle.h"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -302,13 +304,16 @@ namespace SkyrimPoE::Core
 
         // [Reactions] (결정 237·238: 우리 스킬에 맞았을 때의 반응. 기본값은 Claude 제안, 사용자 확인 전)
         bool sendSkillHitEvents = true;          // 직접 피해마다 엔진 적중 이벤트(TESHitEvent)를 보냄
-        double skillFlinchMinLifeRatio = 0.10;   // 이 비율(타격 ÷ 대상 최대 체력) 이상이면 작은 경직
-        double skillFlinchCooldownSec = 1.0;     // 같은 대상의 작은 경직 사이 최소 시간
+        double skillFlinchMinLifeRatio = 0.05;   // 이 비율(타격 ÷ 대상 최대 체력) 이상이면 작은 경직
+        double skillFlinchCooldownSec = 1.5;     // 같은 대상의 작은 경직 사이 최소 시간
         double skillFlinchMagnitude = 0.25;      // 작은 경직의 staggerMagnitude
         double heavyStunStaggerMagnitude = 1.0;  // PoE2 강한 기절이 찼을 때의 staggerMagnitude
+        bool hitImpact = true;                   // 스킬에 맞은 자리에서 피가 튀고 무기가 부딪히는 소리가 난다(결정 581)
+        bool hitJolt = true;                     // 스킬에 맞은 몸이 잠깐 밀렸다가 돌아온다
 
         // [Camera] (결정 522: 큰 타격의 화면 흔들림. 멀미가 나면 줄이거나 끈다)
         double cameraShakeScale = 1.0;           // 우리 스킬이 거는 흔들림의 세기에 곱하는 값(0~2, 0이면 끔)
+        CameraStyle flurryCamera = CameraStyle::Film;  // 내장 적출의 연타 동안 카메라를 두는 방식(결정 581)
 
         // [Meta] (결정 572)
         double critEnergyNormalMult = 10.0;      // 치명타 시 시전이 보스와 드래곤이 아닌 적에게서 얻는 에너지의 배율(1~20)

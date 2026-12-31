@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -172,18 +173,20 @@ def _preview_browser(tmp_path):
         )
         endpoint = profile / "DevToolsActivePort"
         for _ in range(150):
-            try:
-                port = endpoint.read_text().partition("\n")[0]
-            except (FileNotFoundError, PermissionError):  # Edge has not finished writing it
-                port = ""
-            if port:
-                with urllib.request.urlopen(
-                    f"http://127.0.0.1:{port}/json/list", timeout=2
-                ) as response:
-                    tabs = json.load(response)
-                pages = [tab for tab in tabs if tab["type"] == "page"]
-                if pages:
-                    break
+            if endpoint.is_file():
+                # Edge can keep the new file locked until both lines are written on Windows.
+                try:
+                    lines = endpoint.read_text().splitlines()
+                    if lines and lines[0].isdecimal():
+                        with urllib.request.urlopen(
+                            f"http://127.0.0.1:{lines[0]}/json/list", timeout=2
+                        ) as response:
+                            tabs = json.load(response)
+                        pages = [tab for tab in tabs if tab["type"] == "page"]
+                        if pages:
+                            break
+                except (PermissionError, FileNotFoundError, ConnectionError, urllib.error.URLError):
+                    pass
             time.sleep(0.1)
         else:
             pytest.fail("Headless Edge startup timed out")

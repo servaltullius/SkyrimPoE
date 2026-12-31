@@ -3,6 +3,7 @@
 
 #include "core/Gen1SpellDelivery.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/FieldSpellRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/PassiveRuntime.h"
@@ -36,6 +37,7 @@ namespace SkyrimPoE::Runtime
             RE::NiPoint3 origin{};
             RE::NiPoint3 dir{};
             double powerMult = 1.0;   // 권능의 대가: 첫 시전이 권능을 소모했으면 반복도 그 배율을 받는다
+            Core::NativeTempest tempest{};
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -68,6 +70,30 @@ namespace SkyrimPoE::Runtime
             g_powerCarriedAtCast.fetch_add(1, std::memory_order_relaxed);
             return shot.power;
         }
+
+        // 광선은 MissileProjectile::ProcessImpacts를 통과하지 않는다. 즉발·단일 체력 번개 효과에 한해
+        // 권능과 같은 방식으로 이 손이 막 쏜 광선에 실어도 번개 추가 피해와 같다. 결정 83에 따라
+        // 매지카/지구력이나 화상 등 다른 효과의 세기까지 커질 수 있는 주문은 이 경로를 쓰지 않는다.
+        bool PureShockBeam(const RE::SpellItem* spell, const Core::NativeSpellDescriptor& desc)
+        {
+            if (!spell || !desc.isLightning || desc.projectileKind != Core::NativeProjectileKind::Beam ||
+                !Core::NativeShotCarriesPower(desc) || spell->effects.size() != 1) return false;
+            const auto* effect = spell->effects[0];
+            const auto* base = effect ? effect->baseEffect : nullptr;
+            return base && !effect->effectItem.duration && base->IsDetrimental() &&
+                base->data.archetype == RE::EffectArchetypes::ArchetypeID::kValueModifier &&
+                base->data.primaryAV == RE::ActorValue::kHealth && base->data.resistVariable == RE::ActorValue::kResistShock &&
+                !base->data.flags.any(RE::EffectSetting::EffectSettingData::Flag::kRecover);
+        }
+
+        void CarryBeamBonus(RE::MagicCaster* caster, RE::SpellItem* spell, const Core::NativeSpellDescriptor& desc,
+            const Core::NativeTempest& bonus)
+        {
+            if (!bonus.binding || !PureShockBeam(spell, desc)) return;
+            (void)ProjectileRuntime::FindRecentEngineSpellShot(spell, 1.0f,
+                static_cast<float>(1.0 + bonus.lightningPct / 100.0), ProjectileRuntime::kJustLaunchedShotSec,
+                ProjectileRuntime::NativeFork{ caster->GetCastingSource(), false });
+        }
         // 파생 주문(망토의 연결 주문, 위험 지대의 주문) → 원래 연결 주문(P4b-3 F7)
         std::unordered_map<const RE::MagicItem*, const RE::MagicItem*> g_derivedToOriginal;
         std::array<std::optional<BoundNativeSpellEntry>, Core::kSkillSlotCount> g_boundBySlot;
@@ -76,6 +102,7 @@ namespace SkyrimPoE::Runtime
         std::uint64_t g_lastSyncedSnapVersion = 0;
 
         thread_local bool g_inNativeAugmentLaunch = false;
+        thread_local NativeSpellRuntime::HandCast* g_handCast{};
 
         struct ScopedNativeAugmentGuard
         {
@@ -303,7 +330,8 @@ namespace SkyrimPoE::Runtime
                 const std::uint8_t totalCount = static_cast<std::uint8_t>(
                     std::clamp<int>(1 + static_cast<int>(rep.aug.additionalProjectiles), 1, 13));
                 ProjectileRuntime::LaunchNativeSpellVolley(
-                    rep.spell, rep.aug, origin, dir, totalCount, false, rep.sealRepeat, rep.basePower);
+                    rep.spell, rep.aug, origin, dir, totalCount, false, rep.sealRepeat, rep.basePower, false,
+                    FieldSpellRuntime::ValidNative(rep.tempest, boundNow->gemInstanceId) ? rep.tempest : Core::NativeTempest{});
                 if (auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand)) {
                     caster->PlayReleaseSound(rep.spell);
                 }
@@ -319,6 +347,8 @@ namespace SkyrimPoE::Runtime
                 if (rep.powerMult != 1.0 && Core::NativeShotCarriesPower(rep.desc)) {
                     (void)CarryPowerToJustLaunchedShot(rep.spell, rep.powerMult);
                 }
+                if (FieldSpellRuntime::ValidNative(rep.tempest, boundNow->gemInstanceId))
+                    CarryBeamBonus(caster, rep.spell, rep.desc, rep.tempest);
             }
         }
     }
@@ -505,7 +535,7 @@ namespace SkyrimPoE::Runtime
             return true;
         }
         const auto bound = FindBoundSpell(spell);
-        const double costMult = bound && bound->aug.valid && bound->aug.manaCostMult > 1.01 ? bound->aug.manaCostMult : 1.0;
+        const double costMult = bound && bound->aug.valid ? bound->aug.manaCostMult : 1.0;
         // 기본 비용은 엔진이 확인했다. 엔진은 예약해 둔 매지카를 모르므로 예약이 있으면 연결하지 않은 주문도 다시 본다.
         if (costMult == 1.0 && !CombatHooks::HasReservedMagicka()) {
             return true;
@@ -530,6 +560,56 @@ namespace SkyrimPoE::Runtime
             }
             return false;
         }
+        return true;
+    }
+
+    NativeSpellRuntime::HandCast::HandCast(RE::MagicCaster* caster, RE::MagicItem* spell, bool dualCast,
+        std::uint64_t generation) : previous(g_handCast)
+    {
+        // ActorMagicCaster::SpellCast 원본이 동기 적중을 낼 수도 있다. 중첩 호출은 앞선 문맥을 가린다.
+        g_handCast = this;
+        if (!caster || !spell || g_inNativeAugmentLaunch || !g_queue || g_queue->CurrentGeneration() != generation ||
+            MapDeviceRuntime::IsUninstallCleanupActive() ||
+            caster->currentSpell != spell || spell->GetSpellType() != RE::MagicSystem::SpellType::kSpell ||
+            spell->GetCastingType() != RE::MagicSystem::CastingType::kFireAndForget) return;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        using Source = RE::MagicSystem::CastingSource;
+        if (!player || player->IsDead() || RE::PlayerCharacter::IsGodMode() ||
+            (caster != player->GetMagicCaster(Source::kLeftHand) && caster != player->GetMagicCaster(Source::kRightHand))) return;
+        const auto bound = FindBoundSpell(spell);
+        if (!bound || !bound->aug.valid || !bound->gemInstanceId || !bound->spell) return;
+        // vtable 09는 ActorMagicCaster에만 설치된다. 비용을 건너뛴 즉시 시전은 제외한다.
+        const auto* actorCaster = static_cast<RE::ActorMagicCaster*>(caster);
+        if (actorCaster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast) ||
+            !(caster->currentSpellCost > 0 || actorCaster->costCharged > 0)) return;
+        const auto mana = Core::NativeFieldCast::PaidMana(bound->aug.valid, !g_inNativeAugmentLaunch,
+            bound->desc.isRepeatable, spell->CalculateMagickaCost(player), ReadDualCastMult(dualCast), bound->aug.manaCostMult);
+        if (!(mana > 0)) return;
+        hand = caster;
+        item = spell;
+        captured = FieldSpellRuntime::CaptureNative(generation, bound->gemInstanceId, mana, bound->desc.isLightning);
+    }
+
+    NativeSpellRuntime::HandCast::~HandCast()
+    {
+        g_handCast = previous;
+    }
+
+    bool NativeSpellRuntime::EmpowerDirectHit(Core::DamagePacket& base, const BoundNativeSpellEntry& bound,
+        const RE::MagicItem* spell, RE::MagicSystem::CastingSource source, const Core::NativeTempest& missile)
+    {
+        if (spell != bound.spell || !bound.aug.valid) return false;
+        if (bound.desc.isProjectile) {
+            if (!FieldSpellRuntime::ValidNative(missile, bound.gemInstanceId)) return false;
+            Core::AddTempestLightning(base, missile.lightningPct);
+            return true;
+        }
+        const auto cast = g_handCast;
+        if (!cast || cast->released || !cast->hand || cast->item != spell || cast->captured.consumed ||
+            source != cast->hand->GetCastingSource() || g_inNativeAugmentLaunch ||
+            !FieldSpellRuntime::ValidNative(cast->captured.bonus, bound.gemInstanceId)) return false;
+        cast->synchronous = true;
+        Core::AddTempestLightning(base, cast->captured.bonus.lightningPct);
         return true;
     }
 
@@ -581,13 +661,16 @@ namespace SkyrimPoE::Runtime
 
         // 보조 마나 배율 추가 차액만 DLL이 청구(원본 주문 BaseCost 미변경; 집중형은 초당 소모 불일치 방지로 제외).
         // 시전한 순간에 예약한다. 다음 갱신에서 빠지기 전에 맞아도 같은 매지카로 피해를 대신 받지 않는다.
-        if (bound->aug.manaCostMult > 1.01 && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration) {
+        if (bound->aug.manaCostMult > 1.0 && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration) {
             const double baseCost = static_cast<double>(spell->CalculateMagickaCost(player)) * ReadDualCastMult(dualCast);
             CombatHooks::ReserveMagicka(baseCost * (bound->aug.manaCostMult - 1.0));
         }
 
         const auto gen = g_queue->CurrentGeneration();
         auto entry = *bound;
+        // 엔진 기본 비용과 위에서 예약한 차액을 다시 지불하지 않는다. 시전 1회만 보주·유지비에 통지한다.
+        const auto tempest = g_handCast && g_handCast->released && g_handCast->hand == caster && g_handCast->item == spell ?
+            FieldSpellRuntime::CommitNative(g_handCast->captured, entry.gemInstanceId, origin) : Core::NativeTempest{};
         const auto& nodes = stats ? stats->passiveAilments.weaponNodes : Core::WeaponPassives{};
         const auto roll = [] {
             thread_local std::mt19937 rng{std::random_device{}()};
@@ -600,11 +683,13 @@ namespace SkyrimPoE::Runtime
         const auto extra = nodes.RollRepeats(handCast, handCast, roll);
         if (entry.desc.isProjectile && !entry.aug.forkEnabled && nodes.forkChancePct > 0)
             entry.aug.forkEnabled = roll() < nodes.forkChancePct;
-        if (entry.desc.isProjectile && nodes.forkChancePct > 0)
+        if (tempest.binding && g_handCast && !g_handCast->synchronous)
+            CarryBeamBonus(caster, entry.spell, entry.desc, tempest);
+        if (entry.desc.isProjectile && (nodes.forkChancePct > 0 || tempest.binding))
             (void)ProjectileRuntime::FindRecentEngineSpellShot(entry.spell, 1.0f, 1.0f,
                 ProjectileRuntime::kJustLaunchedShotSec,
-                ProjectileRuntime::NativeFork{caster->GetCastingSource(), entry.aug.forkEnabled});
-        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats, extra, power, shotPower, carriedPower, powerCast]() {
+                ProjectileRuntime::NativeFork{caster->GetCastingSource(), entry.aug.forkEnabled, tempest});
+        g_queue->EnqueueForGeneration(gen, [entry, dualCast, origin, dir, originCellId, sealRepeats, extra, power, shotPower, carriedPower, powerCast, tempest]() {
             if (MapDeviceRuntime::IsUninstallCleanupActive()) return;
             auto* pl = RE::PlayerCharacter::GetSingleton();
             if (!pl || pl->IsDead() || !entry.spell) return;
@@ -638,7 +723,7 @@ namespace SkyrimPoE::Runtime
             if (entry.desc.isProjectile && entry.aug.additionalProjectiles > 0) {
                 ScopedNativeAugmentGuard guard;
                 ProjectileRuntime::LaunchNativeSpellVolley(
-                    entry.spell, entry.aug, origin, dir, entry.aug.additionalProjectiles, true, false, basePower);
+                    entry.spell, entry.aug, origin, dir, entry.aug.additionalProjectiles, true, false, basePower, false, tempest);
             }
 
             // 2) 주문 메아리(Spell Echo) + 촉발(Unleash) 지연 반복 예약
@@ -660,7 +745,8 @@ namespace SkyrimPoE::Runtime
                         step.kind == Core::Gen1RepeatKind::Seal && !(extra.repeat && &step == &steps.back()),
                         origin,
                         dir,
-                        shotPower ? power : 1.0
+                        shotPower ? power : 1.0,
+                        tempest
                     });
                 }
             }

@@ -19,7 +19,8 @@ namespace SkyrimPoE::Runtime
         static void Initialize(Core::CommandQueue* queue, const Core::Config* config);
 
         // 직접 피해가 실제로 들어간 뒤(지속 피해 틱 제외). hitSkyrim은 체력 감소 + 에너지 실드 흡수(스카이림 단위).
-        static void OnSkillHit(RE::Actor* target, double hitSkyrim) noexcept;
+        // from은 때린 토템이다. 없으면 플레이어다. byEngine은 엔진의 근접 타격으로 준 피해다. 적대와 적중 이벤트는 엔진이 이미 처리했다.
+        static void OnSkillHit(RE::Actor* target, double hitSkyrim, RE::Actor* from = nullptr, bool byEngine = false) noexcept;
         // PoE2 강한 기절 누적이 이번 타격으로 찼을 때.
         static void OnHeavyStun(RE::Actor* target) noexcept;
 
@@ -32,7 +33,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t assaultAlarms = 0;
             std::uint64_t combatStarts = 0;
             std::uint64_t heavyStunRequests = 0;   // 강한 기절이 찼다고 알려 온 수(경직을 그래프가 받았는지와 별개)
-            std::uint64_t staggersRejected = 0;    // NotifyAnimationGraph가 거짓을 돌려준 수(실제 경직 여부와 맞지 않았음, 기록용)
+            std::uint64_t staggersRejected = 0;    // 요청한 뒤에도 비틀거리지 않은 수(이미 쓰러졌거나 다른 모드가 막음)
         };
         [[nodiscard]] static Stats GetStatsForTest() noexcept;
     };

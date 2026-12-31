@@ -42,6 +42,10 @@ namespace SkyrimPoE::Runtime::Addresses
     inline constexpr std::uint64_t kAeGetAttackStaminaCostId = 26429;
     // AE 1.6.1170 Character::PerformStagger(액터, 세기 0~1, 때린 쪽). 비틀거리는 동작을 시작하고 staggered 표시를 켠다.
     inline constexpr std::uint64_t kAePerformStaggerId = 37710;
+    // AE 1.6.1170 Papyrus SetDontMove(54761)가 부르는 (액터, 켬). 걷지 않게 할 뿐 동작과 비틀거림은 그대로다. 시험에서만 쓴다.
+    inline constexpr std::uint64_t kAeDontMoveId = 37489;
+    // AE 1.6.1170 (맞은 액터, 쓰이지 않는 float, HitData). 피가 튀고 몸과 바닥에 핏자국이 남는다. ApplyHit(38586)이 끝부분에서 부른다.
+    inline constexpr std::uint64_t kAeBloodSprayId = 37690;
     // AE 1.6.1170 (액터, 주문). 최근에 쓴 파워 목록에서 하나를 뺀다. 플레이어가 쓴 하급 파워는 fMagicLesserPowerCooldownTimer(기본 3초) 동안
     // 이 목록에 남고, CheckCast(34145)는 그동안 이유를 알리지 않고 거절한다.
     inline constexpr std::uint64_t kAeRemovePowerCooldownId = 38735;
@@ -77,6 +81,10 @@ namespace SkyrimPoE::Runtime::Addresses
     // AE 1.6.1170 소환수를 새로 올리는 함수(40056)가 퍽 진입점 kModCommandedActorLimit로 제한을 묻는 자리.
     inline constexpr std::uint64_t kAeHandleEntryPointId = 23526;
     inline constexpr CallSiteSpec kAeCommandedLimitSite{ "commanded actor limit", 40056, 0xEC };
+
+    // AE 1.6.1170 Main::Update(36564)가 이번 화면을 그리는 함수(36555)를 부르는 자리. 동작은 이미 뼈에 써졌다.
+    inline constexpr std::uint64_t kAeDrawId = 36555;
+    inline constexpr CallSiteSpec kAeDrawSite{ "draw frame", 36564, 0xA97 };
 
     // HitData 적용(38586) 호출 자리 7곳 + 작업 큐 1곳
     // (C-14: melee·explosion·task_queue 등 주요 경로는 프로토타입 8·9 실게임 확인, 나머지 5곳은 Ghidra/IDA 대조·실게임 미확인)

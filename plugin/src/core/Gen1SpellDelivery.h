@@ -160,6 +160,9 @@ namespace SkyrimPoE::Core
         double repeatUseDamageMult = 1.0;
 
         Gen1RepeatKind repeatKind = Gen1RepeatKind::None;
+        // 마나 폭풍은 투사체 수나 연쇄 수를 바꾸지 않고 첫 충돌에서 추가 대상을 향해 갈라진다.
+        std::uint8_t tempestSplits{};
+        double additionalRemnantChancePct{}, remnantPickupRangeIncPct{};
     };
 
     // 세대 1 계산 결과(피해원이 있는 주문)를 시전 값으로 옮긴다. 피해원이 없으면 active=false.

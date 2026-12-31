@@ -96,11 +96,16 @@ POE_TEST("P5-3 generation-one Jeweller's Orbs raise support sockets to 3, 4 and 
     const std::pair<Gen1JewellerTarget, R> refusals[]{
         { { .kind = GemKind::Support }, R::SupportGem },
         { { .kind = GemKind::Spell, .insideMeta = true }, R::InsideMeta },
+        { Gen1JewellerTarget::Socketed(GemKind::Power), R::InsideMeta },
+        { Gen1JewellerTarget::Socketed(GemKind::Spell), R::InsideMeta },
+        { Gen1JewellerTarget::Socketed(GemKind::AttackBow), R::InsideMeta },
+        { Gen1JewellerTarget::Socketed(GemKind::Support), R::SupportGem },
         { { .kind = GemKind::Spell, .itemGranted = true }, R::ItemGranted },
         { { .kind = GemKind::Unknown }, R::UnknownGem },
     };
     for (const auto& [target, expected] : refusals) {
         auto refused = GemWithSockets(2);
+        POE_CHECK(ApplyGen1Jeweller(refused, target, 3, true) == expected && refused.socketCount == 2);
         POE_CHECK(ApplyGen1Jeweller(refused, target, 3) == expected && refused.socketCount == 2);
         POE_CHECK(!Gen1JewellerResultText(expected).empty());
     }

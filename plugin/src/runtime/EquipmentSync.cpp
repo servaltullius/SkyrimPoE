@@ -738,6 +738,13 @@ namespace SkyrimPoE::Runtime
         return g_equipment.slots;
     }
 
+    std::array<Core::InventoryItemKey, 2> EquipmentSync::GetCurrentHandKeys()
+    {
+        std::scoped_lock lock(g_gearMutex);
+        return { g_meta[static_cast<std::size_t>(Core::EquipSlot::MainHand)].key,
+            g_meta[static_cast<std::size_t>(Core::EquipSlot::OffHand)].key };
+    }
+
     EquippedStatsSnapshot EquipmentSync::GetCurrentEquipment()
     {
         std::scoped_lock lock(g_gearMutex);

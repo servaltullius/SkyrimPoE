@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/TotemCommands.h"
 #include "runtime/BladePillarRuntime.h"
+#include "core/BuffShow.h"
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
 #include "runtime/ProjectileRuntime.h"
@@ -9,6 +10,7 @@
 #include "runtime/ProjectileGeometry.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
 #include "runtime/BowGemRuntime.h"
 #include "runtime/CameraShake.h"
 #include "runtime/CombatHooks.h"
@@ -19,6 +21,10 @@
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/FieldScene.h"
+#include "runtime/FieldSpellRuntime.h"
+#include "runtime/HitImpact.h"
 #include "runtime/SoundEffects.h"
 
 #include <algorithm>
@@ -27,11 +33,16 @@
 #include <chrono>
 #include <cmath>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <numbers>
+#include <optional>
 #include <random>
+#include <ranges>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace SkyrimPoE::Runtime
@@ -83,6 +94,7 @@ namespace SkyrimPoE::Runtime
             Core::Gen1ProjectilePlan plan{};
             Core::Gen1PierceBudget pierce{};
             bool forked = false;
+            bool split = false;
             double lifetimeRemainingSec = 0.0;  // plan.lifetimeSec > 0일 때만 씀
             double rangeRemainingSkyrim = 0.0;  // plan.maxRangeSkyrim > 0일 때만 씀
             double totalElapsedSec = 0.0;       // 재발사를 넘어 센 추적 시간(kShotTrackingTtlSec)
@@ -177,6 +189,26 @@ namespace SkyrimPoE::Runtime
             std::uint8_t depth = 1;
             Gen1WorldStamp world{};
         };
+        // 적에게서 적에게로 건너가는 중인 연쇄 번개. 한 번에 다 치지 않고 한 칸씩 친다.
+        struct ArcRun
+        {
+            struct Head  // 줄기의 끝. 폭풍 갈래를 쓰면 여럿이다
+            {
+                RE::NiPoint3 at{};
+                double length = 0.0;  // 시전자부터 지나온 거리
+            };
+            Core::TriggeredSpellCast cast{};
+            RE::NiPoint3 aim{};
+            std::vector<Head> heads;
+            std::vector<RE::FormID> struck;
+            unsigned chains = 0;
+            unsigned hop = 0;  // 다음에 칠 칸. 0은 조준한 적
+            double remainingSec = 0.0;
+            double intervalSec = 0.0;
+            std::uint64_t generation = 0;
+            Gen1WorldStamp world{};
+            std::optional<FieldScene> split;  // 첫 적에서 갈라진 뒤에는 그 장면 안에서만 이어진다
+        };
         // 서리 화살침이 박힌 뒤 터질 때까지. 표에 값이 없다(결정 506 잠정).
         constexpr double kLodgedExplosionDelaySec = 0.5;
 
@@ -190,6 +222,7 @@ namespace SkyrimPoE::Runtime
         struct TrackedNativeShot
         {
             bool metaFired = false;  // P4b-3: 재발사가 시전 출처를 이어받는다
+            Core::NativeTempest tempest{};
             std::uint64_t shotId = 0;
             RE::SpellItem* spell = nullptr;
             RE::ProjectileHandle handle{};
@@ -231,6 +264,15 @@ namespace SkyrimPoE::Runtime
         // Store the launch-time fork roll for engine-owned missiles. A bounded
         // list avoids retaining handles for shots that leave the world.
         Core::NativeSpellForks g_nativeForks;
+        // 엔진 발은 DLL 발사 표에 없다. 갈래와 같은 수명 0·손·핸들 판정으로만 강화 기록을 남긴다.
+        std::deque<std::pair<std::uint32_t, Core::NativeTempest>> g_nativeTempests;
+
+        Core::NativeTempest NativeTempestLocked(std::uint32_t handle)
+        {
+            for (const auto& [key, bonus] : g_nativeTempests)
+                if (key == handle) return bonus;
+            return {};
+        }
 
         bool MarkNativeHandleImpactedLocked(std::uint32_t handleVal, ProjectileRuntime::NativeImpact impact = {})
         {
@@ -248,6 +290,7 @@ namespace SkyrimPoE::Runtime
         std::vector<PendingRepeatCast> g_pendingRepeats;
         std::vector<PendingGen1Area> g_pendingGen1Areas;
         std::vector<PendingAilmentBlast> g_pendingBlasts;
+        std::vector<ArcRun> g_arcRuns;
         Core::LingerField g_lingering;  // 주 갱신 스레드에서만 쓴다
         // 세대 1 봉인(Unleash) 상태: 젬 인스턴스 ID별
         std::unordered_map<std::uint64_t, Core::Gen1SealState> g_seals;
@@ -530,6 +573,15 @@ namespace SkyrimPoE::Runtime
 
         // ---- P4b-2: 세대 1 피해원 적중 ----
 
+        // 한 번 재생하는 모델은 모양이 정해져 있다. 부를 때마다 황금각만큼 돌려 연달아 나와도 같은 모양이 이어지지 않게 한다.
+        RE::NiPoint3 NextModelFacing()
+        {
+            constexpr float kGoldenAngle = 2.39996f;
+            static float turn = 0.0f;
+            turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
+            return { std::sin(turn), std::cos(turn), 0.0f };
+        }
+
         // 범위·폭발 연출은 피해원의 주 피해 유형으로 고른다(젬 이름을 보지 않음).
         RE::FormID VfxForDamageType(Core::DamageType type) noexcept
         {
@@ -652,14 +704,28 @@ namespace SkyrimPoE::Runtime
         // directTarget: 조준형 노바에서 크로스헤어가 직접 짚은 살아 있는 비아군 표적. 아직 비적대여도 선제 직격(isDirectHit=true) 허용.
         Gen1AreaOutcome ExecuteGen1Area(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source,
             const RE::NiPoint3& center, float radius, RE::FormID vfxId, double damageMult,
-            RE::NiPointer<RE::Actor> directTarget = {})
+            RE::NiPointer<RE::Actor> directTarget = {}, const FieldScene* fieldScene = nullptr,
+            Core::StormTargetWindow* rain = nullptr)
         {
             Gen1AreaOutcome out;
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || !player->Is3DLoaded() || player->IsDead()) {
                 return out;
             }
-            SkillExecution::SpawnAreaVfx(center, vfxId, radius);
+            // 투사체는 공중에서 터진다. 바닥에 까는 얼음 파동을 그 높이에 두면 허공에 뜨므로, 공중에는 눈과 김을, 그 아래 바닥에는 깨진 얼음판을 그린다.
+            constexpr float kAboveFloor = 24.0f;
+            const bool frost = vfxId == FormIds::kVfxIceNova && cast.gemId != "gem.IceNova" && std::isfinite(radius) && radius > 0.0f &&
+                g_testHitTargetAtomic.load(std::memory_order_acquire) == 0;
+            const bool airborne = frost && (cast.gemId == "gem.FrostBolt" || center.z - ProjectileRuntime::GroundZ(player, center) > kAboveFloor);
+            if (airborne) {
+                const auto from = center - player->GetPosition();
+                ModelEffects::Play(ModelEffects::kFrostBurst, center, 0.6f * radius / ModelEffects::kModelRadius, Core::kFrostBurstSec, NextModelFacing());
+                ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, center, from, radius);
+                SkillExecution::SpawnHarmlessVfx(center, vfxId, {}, 0.2f, 1.15f);  // 소리와 빛만 얻을 만큼 작게 겹친다
+            } else {
+                // 화염 폭풍은 1초에 다섯 번 넘게 터진다. 폭발마다 긴 소리가 겹치면 굉음 하나로 뭉치므로 떨어지는 소리만 낸다.
+                SkillExecution::SpawnAreaVfx(center, vfxId, radius, rain != nullptr);
+            }
             if (!std::isfinite(radius) || radius <= 0.0f) {
                 return out;
             }
@@ -670,16 +736,28 @@ namespace SkyrimPoE::Runtime
             }
             if (cast.gemId == "gem.IceNova") CameraShake::Play(Core::ShakeKind::IceNova, center);
             const auto rolled = RollGen1Hit(cast, source, damageMult);
+            FieldSpellRuntime::ContactArea(cast, center, radius, rolled.hit.poeDamage.TotalAverage());
+            if (rolled.hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Fire)].Average() > 0)
+                BowExpansionRuntime::IgniteArea(center, radius, fieldScene ? fieldScene->generation : CombatHooks::CombatGeneration());
             const bool elementalCrit = rolled.hit.isCrit && Core::HasElementalHitDamage(rolled.hit.poeDamage);
             std::string victims;
             bool directAlreadyTried = false;
             const RE::FormID directId = directTarget ? directTarget->GetFormID() : 0u;
-            for (auto& victim : SkillExecution::CollectHostileTargets(player, center, radius)) {
+            // 지면 주문은 파동과 같은 월드·지도 소유 검사를 거치며 조준 직격 예외를 쓰지 않는다.
+            auto targets = fieldScene ? fieldScene->Collect(center, radius) :
+                SkillExecution::CollectHostileTargets(player, center, radius);
+            for (auto& victim : targets) {
                 if (!victim) continue;
+                if (fieldScene) {
+                    if (*fieldScene != FieldScene::Current()) break;
+                    if (!fieldScene->Eligible(victim.get())) continue;
+                }
                 if (directId != 0 && victim->GetFormID() == directId) {
                     directAlreadyTried = true;
                 }
+                if (rain && !rain->Ready(victim->GetFormID())) continue;
                 const bool dealt = DealGen1RolledHit(victim.get(), rolled, false, cast.gemId).dealt;
+                if (rain && dealt) rain->Record(victim->GetFormID());
                 victims += std::format(" {:08X}{}", victim->GetFormID(), dealt ? "" : "(not dealt)");
                 if (dealt) {
                     ++out.hits;
@@ -687,7 +765,7 @@ namespace SkyrimPoE::Runtime
                     out.landed.push_back(std::move(victim));
                 }
             }
-            if (directTarget && !directAlreadyTried) {
+            if (!fieldScene && directTarget && !directAlreadyTried) {
                 if (std::abs(directTarget->GetPositionZ() - center.z) <= SkillExecution::kVerticalHeightLimit &&
                     ProjectileGeometry::DistanceToBody(center, directTarget.get()) <= radius) {
                     const bool dealt = DealGen1RolledHit(directTarget.get(), rolled, true, cast.gemId).dealt;
@@ -752,6 +830,9 @@ namespace SkyrimPoE::Runtime
         // 그룹 번호가 없는 광선은 엔진의 충돌 표를 거치지 않고 모든 층에 부딪힌다(AE ID 78553). 지나갈 층은 여기에 모두 적어야 한다.
         bool IsAimRayIgnorableLayer(RE::COL_LAYER layer) noexcept
         {
+            // 47~54번은 이름이 헤더에 없다. 죽은 액터 구역, 낙하 함정, 길 막음 상자(L_NAVCUT), 작은 벌레, 주문·액터·함정 감지처럼
+            // 모두 보이지 않거나 몸을 막지 않는 층이다. 길 막음 상자는 울타리와 계단 둘레에 흔하다.
+            if (const auto index = static_cast<int>(layer); index >= 47 && index <= 54) return true;
             switch (layer) {
             case RE::COL_LAYER::kTrigger:
             case RE::COL_LAYER::kNonCollidable:
@@ -873,7 +954,7 @@ namespace SkyrimPoE::Runtime
             return out;
         }
 
-        // Spark 지면 추종용 하향 Havok 광선: 모든 액터와 투명 충돌층을 건너뛰고 실제 지형·바닥 높이를 읽어 hoverHeight만큼 띄운 Z를 반환한다.
+        // Spark 지면 추종용 하향 Havok 광선: 모든 액터와 투명 충돌층, 떨어진 물건을 건너뛰고 실제 지형·바닥 높이를 읽어 hoverHeight만큼 띄운 Z를 반환한다.
         float SampleTerrainHoverZ(RE::PlayerCharacter* player, const RE::NiPoint3& pos, float fallbackZ, float hoverHeight = 26.0f)
         {
             auto* cell = player ? player->GetParentCell() : nullptr;
@@ -909,7 +990,7 @@ namespace SkyrimPoE::Runtime
                 }
                 const float hitZ = from.z + (to.z - from.z) * hitFraction;
                 const bool isActor = ref && ref->As<RE::Actor>() != nullptr;
-                if (!isActor && !IsAimRayIgnorableLayer(layer)) {
+                if (!isActor && !IsAimRayIgnorableLayer(layer) && !IsLooseObject(layer, ref)) {
                     return hitZ + hoverHeight;
                 }
                 from.z = hitZ - 6.0f;
@@ -1025,15 +1106,18 @@ namespace SkyrimPoE::Runtime
 
         // S3: 조준점(또는 발동 지점·고정 중심) 기준 범위. 반경은 주 피해원 radiusSkyrim(보조 반영, 메아리 반복은 메아리 반경).
         bool ExecuteGen1Nova(const Core::TriggeredSpellCast& cast, const RE::NiPoint3& center, const RE::NiPoint3& aimDir,
-            RE::NiPointer<RE::Actor> aimedActor = {})
+            RE::NiPointer<RE::Actor> aimedActor = {}, const FieldScene* fieldScene = nullptr,
+            Core::StormTargetWindow* rain = nullptr)
         {
+            if (fieldScene && *fieldScene != FieldScene::Current()) return false;
             const auto* src = Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary);
             if (!src || !(src->radiusSkyrim > 0.0)) {
                 SKSE::log::warn("ProjectileRuntime: generation-one nova '{}' has no primary radius.", cast.gemId);
                 return false;
             }
             const auto outcome = ExecuteGen1Area(cast, *src, center, static_cast<float>(src->radiusSkyrim),
-                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), 1.0, std::move(aimedActor));
+                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), 1.0, std::move(aimedActor), fieldScene, rain);
+            if (fieldScene && *fieldScene != FieldScene::Current()) return false;
             if (src->globalKnockback) {
                 for (const auto& victim : outcome.landed) {
                     ApplyGen1Knockback(victim.get(), center, *src, aimDir);
@@ -1046,6 +1130,7 @@ namespace SkyrimPoE::Runtime
             if (outcome.elementalCrit) {
                 CombatHooks::NotifyPlayerElementalCrit();
             }
+            if (fieldScene && Core::IsPlacedSpell(Core::FieldKindOf(cast.gemId))) return outcome.hits != 0;
             return true;
         }
 
@@ -1194,13 +1279,12 @@ namespace SkyrimPoE::Runtime
             SkillExecution::SpawnHarmlessVfx(at, sound, RE::NiPoint3{}, 0.2f, 1.15f);
         }
 
-        // 연쇄 번개(Arc)의 시전자→표적·표적→표적 사이를 잇는 방향성 지그재그 번개 줄기 연출(SPOE_Vfx_ArcBolt, arc_bolt.nif, +Y 0..200u).
-        // AlwaysUsesWorldOrientation이 꺼진 EXPL에 두 지점 방향(pitch, roll, yaw)과 구간 길이 배율을 넣어
-        // 근거리·장거리 모두 끊김 없이 0.36초간 지지직거리는 번개 줄기를 그린다.
+        // 두 점을 잇는 번개 줄기. 200유닛짜리 모델을 이어 붙이고, 토막마다 모양을 바꾸고 줄기를 축으로 아무렇게나 돌려 같은 무늬가 보이지 않게 한다.
         void SpawnArcBoltBetween(
             RE::PlayerCharacter* player,
             const RE::NiPoint3& from,
-            const RE::NiPoint3& to)
+            const RE::NiPoint3& to,
+            bool surge = false)  // 번개 주입을 쓴 줄기
         {
             if (!player || g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) {
                 return;
@@ -1210,22 +1294,151 @@ namespace SkyrimPoE::Runtime
             if (dist < 16.0f) {
                 return;
             }
-            if (!FormIds::Lookup<RE::BGSExplosion>(FormIds::kVfxArcBolt)) {
-                return;
-            }
             SoundEffects::Play(SoundEffects::SoundCue::Beam, to);
-            const auto ndir = NormalizeVec(delta);
-            const float pitch = -std::asin(std::clamp(ndir.z, -1.0f, 1.0f));
-            const float yaw = std::atan2(ndir.x, ndir.y);
-            constexpr float kBoltBaseLen = 200.0f;
-            const int segCount = std::clamp(static_cast<int>(std::ceil(dist / 260.0f)), 1, 6);
-            const float segLen = dist / static_cast<float>(segCount);
-            const float segScale = std::clamp(segLen / kBoltBaseLen, 0.25f, 1.50f);
-            const RE::NiPoint3 rot{ pitch, 0.0f, yaw };
-            for (int i = 0; i < segCount; ++i) {
-                const RE::NiPoint3 segOrigin = from + ndir * (static_cast<float>(i) * segLen);
-                SkillExecution::SpawnHarmlessVfx(segOrigin, FormIds::kVfxArcBolt, rot, segScale, 0.55f);
+            constexpr float kModelLength = 200.0f, kBoltSec = 0.42f;  // 다음 칸이 칠 때 앞의 줄기는 이미 가늘어져 있다
+            const int segments = std::clamp(static_cast<int>(std::ceil(dist / 260.0f)), 1, 6);
+            const std::span<const char* const> shapes = surge ? std::span<const char* const>{ ModelEffects::kArcSurge } : ModelEffects::kArcBolt;
+            std::uniform_int_distribution<std::size_t> shape(0, shapes.size() - 1);
+            std::uniform_real_distribution<float> turn(0.0f, 2.0f * std::numbers::pi_v<float>);
+            const auto step = delta / static_cast<float>(segments);
+            for (int i = 0; i < segments; ++i) {
+                const auto start = from + step * static_cast<float>(i);
+                ModelEffects::PlayAlong(shapes[shape(ProjRng())], start, start + step, kModelLength, kBoltSec, turn(ProjRng()));
             }
+        }
+
+        // 연쇄 번개를 맞은 몸. 모델에는 소리와 빛이 없어 기존 번개 폭발을 작게 겹친다.
+        void DrawArcHit(const RE::NiPoint3& at, float scale = 1.0f, bool quiet = false)
+        {
+            if (g_testHitTargetAtomic.load(std::memory_order_acquire) == 0)
+                ModelEffects::Play(ModelEffects::kArcHit, at, scale, Core::kArcHitSec, NextModelFacing());
+            SkillExecution::SpawnHarmlessVfx(at, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.25f, 0.80f, quiet);
+        }
+
+        // Split은 첫 충돌에서 한 번만 판정하고 이미 맞힌 대상과 겹치지 않게 6m 안에서 고른다.
+        auto SplitTargets(const FieldScene& scene, const RE::NiPoint3& at, const std::vector<RE::FormID>& hit)
+        {
+            constexpr float radius = 600.0f;
+            auto targets = scene.Collect(at, radius);
+            const auto range = [&](const auto& actor) { return VecLen(ActorAimCenter(actor.get()) - at); };
+            std::erase_if(targets, [&](const auto& actor) {
+                return std::ranges::find(hit, actor->GetFormID()) != hit.end() || range(actor) > radius || range(actor) < 1;
+            });
+            std::ranges::sort(targets, {}, range);
+            return targets;
+        }
+
+        // 줄기 하나가 한 적을 친다. 번개는 그 줄기의 끝에서 적의 몸으로 건너가고, 다음 칸은 거기서 이어진다.
+        void StrikeArc(RE::PlayerCharacter* player, ArcRun& run, std::size_t head, RE::Actor* target)
+        {
+            const auto& cast = run.cast;
+            const auto to = ActorAimCenter(target);
+            const auto from = std::exchange(run.heads[head].at, to);
+            // 연쇄 번개의 주 피해는 투사체다. 지나온 거리는 플레이어 쪽으로 되돌아오는 칸까지 모두 센다.
+            const double length = run.heads[head].length += VecLen(to - from);
+            run.struck.push_back(target->GetFormID());
+            SpawnArcBoltBetween(player, from, to, cast.gen1.infused.has_value());
+            DrawArcHit(to, target->GetScale());
+            const HitImpact::Contact contact{ *target, to };
+
+            // 갈라진 줄기는 새로 시작하는 연쇄다. 갈라진 자리의 첫 적은 연쇄 적중이 아니지만 직접 조준한 적도 아니다.
+            const unsigned step = run.split ? run.hop - 1 : run.hop;
+            const double more = 1.0 + (run.chains - step) * (cast.arcRemainingChainMorePct / 100.0);
+            const bool aimed = run.hop == 0;
+            bool elementalCrit = false;
+            // P4b-2: 세대 1은 주 피해원(연쇄 수·피해·감전 효과·관통)으로 굴린다.
+            if (const auto* primary = cast.gen1.active ? Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary) : nullptr) {
+                BladePillarRuntime::OnLightningBeam(from, to);
+                const auto rolled = RollGen1Hit(cast, *primary, more, length, step != 0);
+                const bool dealt = DealGen1RolledHit(target, rolled, aimed, cast.gemId).dealt;
+                TraceGen1("arc {} hop {}/{} head {} target {} dealt={}", cast.gemId, run.hop, run.chains, head, DescribeGen1Ref(target, player), dealt);
+                elementalCrit = dealt && rolled.hit.isCrit && Core::HasElementalHitDamage(rolled.hit.poeDamage);
+            } else {
+                Core::TargetAilmentHitDamage targetHit;
+                const auto hit = RollProjectileSpellHit(cast, more, targetHit);
+                elementalCrit = DealSpellHit(target, hit, DominantDamageTypeOf(cast.poeBaseHitDamage), aimed, targetHit) &&
+                    hit.isCrit && Core::HasElementalHitDamage(hit.poeDamage);
+            }
+            if (elementalCrit) CombatHooks::NotifyPlayerElementalCrit();
+        }
+
+        // 한 칸을 마치고 다음 칸을 준비한다. 더 이어질 칸이 없으면 거짓이다.
+        bool AdvanceArcHop(ArcRun& run)
+        {
+            const bool splits = run.hop == 0 && run.cast.gen1.active && run.cast.gen1.tempestSplits;
+            if (splits) {
+                run.split = FieldScene::Current();
+                if (!run.split) return false;
+                run.heads.assign(static_cast<std::size_t>(run.cast.gen1.tempestSplits) + 1, run.heads.front());
+            }
+            ++run.hop;
+            return run.hop <= run.chains + (run.split ? 1u : 0u);
+        }
+
+        // 예약한 다음 칸. 그 순간에 살아 있는 가장 가까운 새 적을 고른다. 끝났으면 거짓이다.
+        bool StepArc(RE::PlayerCharacter* player, ArcRun& run)
+        {
+            const auto usable = [&] {
+                return player->Is3DLoaded() && !player->IsDead() && run.generation == CombatHooks::CombatGeneration() && IsSameGen1World(run.world) &&
+                    (!run.split || FieldScene::Current() == run.split);
+            };
+            const auto isNew = [&](const RE::Actor& actor) { return std::ranges::find(run.struck, actor.GetFormID()) == run.struck.end(); };
+            const auto nearest = [&](const RE::NiPoint3& at, auto&& pool) {
+                RE::NiPointer<RE::Actor> found;
+                auto best = kChainSearchRadius;
+                for (const auto& actor : pool) {
+                    if (!actor || !isNew(*actor)) continue;
+                    if (const auto range = VecLen(ActorAimCenter(actor.get()) - at); range < best) best = range, found = actor;
+                }
+                return found;
+            };
+            const bool splitting = run.split && run.hop == 1;
+            std::vector<RE::NiPointer<RE::Actor>> branches;
+            if (usable() && splitting) branches = SplitTargets(*run.split, run.heads.front().at, run.struck);
+            bool any = false;
+            std::vector<std::size_t> ended;
+            for (std::size_t i = 0; i < run.heads.size(); ++i) {
+                if (!usable()) return false;  // 앞의 적중이 전투나 장면을 끝냈을 수 있다
+                const auto at = run.heads[i].at;
+                RE::NiPointer<RE::Actor> target;
+                if (splitting) {
+                    if (i < branches.size()) target = branches[i];
+                    if (target && !run.split->Eligible(target.get())) target.reset();
+                } else {
+                    target = run.split ? nearest(at, run.split->Collect(at, kChainSearchRadius)) : nearest(at, CollectArcCandidates3D(player, at, kChainSearchRadius, false));
+                }
+                if (target) {
+                    StrikeArc(player, run, i, target.get());
+                    any = true;
+                    continue;
+                }
+                if (splitting) {  // 칠 적이 없는 갈래는 허공으로 튄다
+                    std::uniform_real_distribution<float> turn(0.0f, 2.0f * std::numbers::pi_v<float>);
+                    SpawnArcBoltBetween(player, at, at + RotateYaw(run.aim, turn(ProjRng())) * 280.0f, run.cast.gen1.infused.has_value());
+                }
+                ended.push_back(i);
+            }
+            for (const auto i : ended | std::views::reverse) run.heads.erase(run.heads.begin() + static_cast<std::ptrdiff_t>(i));
+            return any && AdvanceArcHop(run);
+        }
+
+        void TickArcs(double deltaSec)
+        {
+            std::vector<ArcRun> runs;
+            {
+                std::scoped_lock lk(g_shotMutex);
+                runs.swap(g_arcRuns);
+            }
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (runs.empty() || !player || MapDeviceRuntime::IsUninstallCleanupActive()) return;
+            std::erase_if(runs, [&](ArcRun& run) {
+                // 화면이 느려도 칸을 거르지 않는다. 밀린 칸은 같은 프레임에 이어서 친다.
+                for (run.remainingSec -= deltaSec; run.remainingSec <= 0.0; run.remainingSec += run.intervalSec)
+                    if (!StepArc(player, run)) return true;
+                return false;
+            });
+            std::scoped_lock lk(g_shotMutex);  // 적중이 새 연쇄 번개를 부르면 그 사이에 줄에 들어와 있다
+            g_arcRuns.insert(g_arcRuns.end(), std::make_move_iterator(runs.begin()), std::make_move_iterator(runs.end()));
         }
 
         void ExecuteArcInstantChain(
@@ -1236,16 +1449,16 @@ namespace SkyrimPoE::Runtime
         {
             if (!player || !g_dataPack || !g_config) return;
             const auto ndir = NormalizeVec(aimDir);
+            const bool surge = cast.gen1.infused.has_value();
             const auto directPool = CollectArcCandidates3D(player, aimOrigin, kArcInitialRange, true);
             if (directPool.empty()) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
-                SpawnArcBoltBetween(player, aimOrigin, missPoint);
-                SkillExecution::SpawnHarmlessVfx(missPoint, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                SpawnArcBoltBetween(player, aimOrigin, missPoint, surge);
+                DrawArcHit(missPoint, 0.7f);
                 return;
             }
 
             // 조준선과 가장 잘 맞는 첫 표적 선택(전방 원뿔 내 비적대 선제공격·고도차 포함 허용)
-            // 연쇄 동안 대상이 풀려나지 않게 참조를 쥔다(후보 목록은 단계마다 새로 만든다).
             RE::NiPointer<RE::Actor> firstTarget;
             double bestScore = -1e9;
             for (const auto& h : directPool) {
@@ -1279,75 +1492,25 @@ namespace SkyrimPoE::Runtime
             }
             if (!firstTarget) {
                 const auto missPoint = aimOrigin + ndir * 280.0f;
-                SpawnArcBoltBetween(player, aimOrigin, missPoint);
-                SkillExecution::SpawnHarmlessVfx(missPoint, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
+                SpawnArcBoltBetween(player, aimOrigin, missPoint, surge);
+                DrawArcHit(missPoint, 0.7f);
                 return;
             }
 
             std::uniform_real_distribution<double> u01(0.0, 1.0);
-            std::vector<RE::FormID> hitIds;
-            RE::NiPointer<RE::Actor> current = std::move(firstTarget);
-            const std::uint8_t totalChains = Core::RollCastChainCount(cast.chainCount, cast.additionalChainChancePct,
-                [&] { return u01(ProjRng()); });
-            const auto domType = DominantDamageTypeOf(cast.poeBaseHitDamage);
-            // P4b-2: 세대 1은 주 피해원(연쇄 수·피해·감전 효과·관통)으로 굴린다.
-            const auto* gen1Primary = cast.gen1.active
-                ? Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary) : nullptr;
-            RE::NiPoint3 prevHopOrigin = aimOrigin;
-            // Arc is a projectile in its primary stat set. Its simulated path follows
-            // every lightning segment, including a return hop toward the player.
-            double chainTravel = 0.0;
-
-            for (std::uint8_t hop = 0; hop <= totalChains && current; ++hop) {
-                hitIds.push_back(current->GetFormID());
-                RE::Actor* const target = current.get();
-                const auto targetCenter = ActorAimCenter(target);
-                SpawnArcBoltBetween(player, prevHopOrigin, targetCenter);
-                if (gen1Primary) {
-                    chainTravel += VecLen(targetCenter - prevHopOrigin);
-                    BladePillarRuntime::OnLightningBeam(prevHopOrigin, targetCenter);
-                }
-                prevHopOrigin = targetCenter;
-                const std::uint8_t remainingChains = static_cast<std::uint8_t>(totalChains - hop);
-                const double arcMore = 1.0 + static_cast<double>(remainingChains) * (cast.arcRemainingChainMorePct / 100.0);
-
-                if (gen1Primary) {
-                    const auto rolled = RollGen1Hit(cast, *gen1Primary, arcMore, chainTravel, hop != 0);
-                    SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
-                    const bool dealt = DealGen1RolledHit(target, rolled, hop == 0, cast.gemId).dealt;
-                    TraceGen1("arc {} hop {}/{} target {} dealt={}", cast.gemId, hop, totalChains,
-                        DescribeGen1Ref(target, player), dealt);
-                    if (dealt && rolled.hit.isCrit && Core::HasElementalHitDamage(rolled.hit.poeDamage)) {
-                        CombatHooks::NotifyPlayerElementalCrit();
-                    }
-                } else {
-                    Core::TargetAilmentHitDamage targetHit;
-                    const auto hit = RollProjectileSpellHit(cast, arcMore, targetHit);
-                    SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 1.0f, 0.80f);
-                    if (DealSpellHit(target, hit, domType, hop == 0, targetHit) &&
-                        hit.isCrit && Core::HasElementalHitDamage(hit.poeDamage)) {
-                        CombatHooks::NotifyPlayerElementalCrit();
-                    }
-                }
-
-                if (remainingChains == 0) break;
-
-                // 다음 연쇄 대상 탐색(이미 맞힌 대상 제외, 연쇄는 적대 대상만 + 3D 거리)
-                const auto curPos = ActorAimCenter(target);
-                const auto nextPool = CollectArcCandidates3D(player, curPos, kChainSearchRadius, false);
-                RE::NiPointer<RE::Actor> nextTarget;
-                float bestDist = kChainSearchRadius;
-                for (const auto& cand : nextPool) {
-                    if (!cand) continue;
-                    if (std::find(hitIds.begin(), hitIds.end(), cand->GetFormID()) != hitIds.end()) continue;
-                    const float d = VecLen(ActorAimCenter(cand.get()) - curPos);
-                    if (d < bestDist) {
-                        bestDist = d;
-                        nextTarget = cand;
-                    }
-                }
-                current = std::move(nextTarget);
-            }
+            ArcRun run;
+            run.cast = cast;
+            run.aim = ndir;
+            run.heads.push_back({ aimOrigin, 0.0 });
+            run.chains = Core::RollCastChainCount(cast.chainCount, cast.additionalChainChancePct, [&] { return u01(ProjRng()); });
+            run.intervalSec = Core::ArcHopInterval(run.chains);
+            run.remainingSec = run.intervalSec;
+            run.generation = CombatHooks::CombatGeneration();
+            run.world = CurrentGen1WorldStamp();
+            StrikeArc(player, run, 0, firstTarget.get());
+            if (!AdvanceArcHop(run)) return;
+            std::scoped_lock lk(g_shotMutex);
+            if (g_arcRuns.size() < kMaxPendingGen1Areas) g_arcRuns.push_back(std::move(run));
         }
 
         // 투사체가 폭발한 자리에서 원형으로 새로 쏘는 투사체의 출발 조건
@@ -1477,6 +1640,9 @@ namespace SkyrimPoE::Runtime
                     state.pierce.guaranteed, state.pierce.alwaysPierce);
             }
             const auto finalStep = VecLen(location - state.lastPos);
+            if (!plan.pulsesInArea && FieldSpellRuntime::HasWalls())
+                FieldSpellRuntime::ProjectilePath(shot.shotId, state.lastPos, location, primary->hitDamage.TotalAverage() *
+                    Core::Gen1HitDamageMultiplier(cast.gen1, state.forked));
             state.travel.Advance(finalStep, engineDistance);
             shot.cast.gen1.projectileTravelSkyrim = state.travel.Total();
             if (plan.maxRangeSkyrim > 0.0) {
@@ -1597,7 +1763,10 @@ namespace SkyrimPoE::Runtime
             const bool chilledBefore = plan.chilledHitChunks >= 0 && AilmentRuntime::IsChilledOrFrozen(hitActor->GetFormID());
             const auto actorPos = hitActor->GetPosition();
             const auto rolled = RollGen1Hit(cast, *primary, hitMult);
-            const auto dealt = DealGen1RolledHit(hitActor, rolled, shot.generation == 0 && shot.isAimedPrimary, cast.gemId);
+            const auto dealt = [&] {
+                const HitImpact::Contact contact{ *hitActor, location };
+                return DealGen1RolledHit(hitActor, rolled, shot.generation == 0 && shot.isAimedPrimary, cast.gemId);
+            }();
             RecordGen1PrimaryTargetHit(rolled, dealt);
             TraceGen1("direct {} shot={} target={:08X} dealt={} damage={:.3f} canFork={} chainLeft={}", cast.gemId, shot.shotId,
                 hitActor->GetFormID(), dealt.dealt, rolled.hit.skyrimDamage, shot.canFork, shot.remainingChain);
@@ -1609,7 +1778,12 @@ namespace SkyrimPoE::Runtime
             LaunchInfusedFirebolts(cast, location, travelDir, hitActor);
             // 충돌 폭발이 없는 투사체(서리 구체 관통, 서리 화살침 직격, 전기불꽃 적중)에도 소형 원소 타격 연출을 띄운다.
             if (dealt.dealt && plan.impactExplosion < 0 && g_testHitTargetAtomic.load(std::memory_order_acquire) == 0) {
-                if (const auto hitVfx = VfxForDamageType(rolled.domType); hitVfx != 0) {
+                constexpr float kColdHitRadius = 62.0f;  // 한 발이 얼리는 바닥. 사람의 두 다리를 두른다
+                if (rolled.domType == Core::DamageType::Cold) {
+                    ModelEffects::Play(ModelEffects::kDartPuff, location, 1.0f, Core::kDartPuffSec, travelDir);
+                    ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, location, travelDir, kColdHitRadius);
+                    SoundEffects::Play(Core::SoundCue::FrostHit, location);
+                } else if (const auto hitVfx = VfxForDamageType(rolled.domType); hitVfx != 0) {
                     SkillExecution::SpawnHarmlessVfx(location, hitVfx, RE::NiPoint3{}, 0.26f, 0.45f);
                 }
             }
@@ -1650,6 +1824,19 @@ namespace SkyrimPoE::Runtime
             redirected.pierce.guaranteed = 0;
             redirected.pierce.oneTimeChancePct = 0.0;
 
+            if (cast.gen1.tempestSplits && !state.split) {
+                const auto scene = FieldScene::Current();
+                if (!scene) return;
+                const auto targets = SplitTargets(*scene, trajectoryPoint, nextHitList);
+                state.split = true;
+                for (std::size_t i = 0; i <= cast.gen1.tempestSplits; ++i) {
+                    const auto dir = i < targets.size() ? NormalizeVec(ActorAimCenter(targets[i].get()) - trajectoryPoint) :
+                        RotateYaw(travelDir, static_cast<float>(roll() * 2.0 * std::numbers::pi));
+                    relaunch(trajectoryPoint + dir * clearance, dir, hitActor, shot.remainingChain, shot.canFork, nextGeneration,
+                        shot.allyPassHops, false, nextHitList, state, false);
+                }
+                return;
+            }
             // 관통 > 분기 > 연쇄(세대 0과 같은 순서)
             if (Core::RollGen1Pierce(state.pierce, roll)) {
                 CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Pierces);
@@ -1816,6 +2003,7 @@ namespace SkyrimPoE::Runtime
                 return;
             }
 
+            const HitImpact::Contact contact{ *hitActor, location };
             const bool dealt = DealSpellHit(hitActor, hit, domType, shot.generation == 0 && shot.isAimedPrimary, targetHit);
             if (dealt && elementalCrit) {
                 anyElemCritHit = true;
@@ -1906,6 +2094,8 @@ namespace SkyrimPoE::Runtime
 
             double afterChain = 1.0;
             double chainHitFactor = 1.0;
+
+            Core::NativeTempest tempest{};
 
             [[nodiscard]] static NativeShotMults From(const Core::NativeSpellAugmentStats& aug, float basePower) noexcept
             {
@@ -2029,6 +2219,7 @@ namespace SkyrimPoE::Runtime
             shot.piercedEnemies = flags.piercedEnemies;
             shot.sealRepeat = flags.sealRepeat;
             shot.metaFired = flags.metaFired;
+            shot.tempest = mults.tempest;
             shot.afterChainMult = mults.afterChain;
             shot.chainHitFactor = mults.chainHitFactor;
             shot.forkedMult = mults.forked;
@@ -2075,7 +2266,8 @@ namespace SkyrimPoE::Runtime
             if (!hitActor || hitActor->IsDead() || hitAlly) {
                 return;
             }
-            const NativeShotMults mults{ shot.forkedMult, shot.piercedMult, shot.repeatMult, shot.basePower, shot.afterChainMult, shot.chainHitFactor };
+            NativeShotMults mults{ shot.forkedMult, shot.piercedMult, shot.repeatMult, shot.basePower, shot.afterChainMult,
+                shot.chainHitFactor, shot.tempest };
             if (std::ranges::find(shot.alreadyHit, hitActor->GetFormID()) != shot.alreadyHit.end()) {
                 return;
             }
@@ -2088,6 +2280,24 @@ namespace SkyrimPoE::Runtime
             const auto nextGen = static_cast<std::uint8_t>(shot.generation + 1);
 
             std::uniform_real_distribution<double> u01(0.0, 1.0);
+            if (shot.tempest.splits && !shot.metaFired) {
+                const auto bound = NativeSpellRuntime::FindBoundSpell(shot.spell);
+                const auto scene = FieldScene::Current();
+                if (scene && bound && bound->aug.valid && FieldSpellRuntime::ValidNative(shot.tempest, bound->gemInstanceId) &&
+                    scene->Eligible(hitActor)) {
+                    const auto targets = SplitTargets(*scene, location, nextHitList);
+                    // 스킬 젬처럼 첫 적중에서만 분할한다. 그 뒤에는 각 발이 관통·갈래·연쇄를 이어받는다.
+                    mults.tempest.splits = 0;
+                    for (std::size_t i = 0; i <= shot.tempest.splits; ++i) {
+                        const auto dir = i < targets.size() ? NormalizeVec(ActorAimCenter(targets[i].get()) - location) :
+                            RotateYaw(travelDir, static_cast<float>(u01(ProjRng()) * 2.0 * std::numbers::pi));
+                        LaunchSingleNativeSpellMissile(shot.spell, location + dir * clearance, dir, player,
+                            shot.remainingPierce, shot.pierceChancePct, shot.canFork, shot.remainingChain, nextGen, nextHitList,
+                            NativeShotFlags{ shot.forked, shot.piercedEnemies, shot.sealRepeat, false }, mults, hitActor);
+                    }
+                    return;
+                }
+            }
             bool didPierce = false;
             std::uint8_t nextPierce = shot.remainingPierce;
             double nextPierceChance = shot.pierceChancePct;
@@ -2255,7 +2465,7 @@ namespace SkyrimPoE::Runtime
                             const auto sit = g_nativeShots.find(nit->second);
                             (void)MarkNativeHandleImpactedLocked(handleVal,
                                 sit != g_nativeShots.end() ? ProjectileRuntime::NativeImpact{ sit->second.piercedEnemies,
-                                    sit->second.chainHitFactor } : ProjectileRuntime::NativeImpact{});
+                                    sit->second.chainHitFactor, sit->second.tempest } : ProjectileRuntime::NativeImpact{});
                             if (sit != g_nativeShots.end() && !sit->second.impacted) {
                                 sit->second.impacted = true;
                                 nativeShot = std::move(sit->second);
@@ -2275,19 +2485,22 @@ namespace SkyrimPoE::Runtime
                             if (const auto bound = NativeSpellRuntime::FindBoundSpell(rt.spell);
                                 bound && bound->aug.valid && bound->spell) {
                                 bool passiveFork = false, claimed = false;
+                                Core::NativeTempest tempest;
                                 {
                                     // A competing impact must not take the stored roll
                                     // separately from the one callback that owns this hit.
                                     std::scoped_lock lk(g_shotMutex);
                                     if (generation != g_queue->CurrentGeneration()) return result;
                                     passiveFork = g_nativeForks.Take(handleVal);
-                                    if (passiveFork || bound->aug.pierceCount > 0 || bound->aug.pierceChancePct > 0.0 ||
+                                    tempest = NativeTempestLocked(handleVal);
+                                    if (tempest.binding || passiveFork || bound->aug.pierceCount > 0 || bound->aug.pierceChancePct > 0.0 ||
                                         bound->aug.forkEnabled || bound->aug.chainCount > 0)
-                                        claimed = MarkNativeHandleImpactedLocked(handleVal);
+                                        claimed = MarkNativeHandleImpactedLocked(handleVal, { 0, 1.0, tempest });
                                 }
                                 if (claimed) {
                                     TrackedNativeShot fresh{};
                                     fresh.spell = bound->spell;
+                                    fresh.tempest = tempest;
                                     fresh.handle = self;
                                     fresh.remainingPierce = bound->aug.pierceCount;
                                     fresh.pierceChancePct = bound->aug.pierceChancePct;
@@ -2351,15 +2564,6 @@ namespace SkyrimPoE::Runtime
         static_assert(std::is_same_v<decltype(&MissileAddImpactHook::Thunk), decltype(MemberFnToThunk(&RE::MissileProjectile::AddImpact))>);
         static_assert(std::is_same_v<decltype(&MissileProcessImpactsHook::Thunk),
             decltype(MemberFnToThunk(&RE::MissileProjectile::ProcessImpacts))>);
-
-        // 한 번 재생하는 모델은 모양이 정해져 있다. 부를 때마다 황금각만큼 돌려 연달아 나와도 같은 모양이 이어지지 않게 한다.
-        RE::NiPoint3 NextModelFacing()
-        {
-            constexpr float kGoldenAngle = 2.39996f;
-            static float turn = 0.0f;
-            turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
-            return { std::sin(turn), std::cos(turn), 0.0f };
-        }
     }
 
 
@@ -2380,8 +2584,11 @@ namespace SkyrimPoE::Runtime
         return true;  // Check the footprint after the ledger has identified any replacement.
     }
 
-    std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
-        RE::FormID replacing, bool skipLoose)
+    namespace
+    {
+    // passBodies면 플레이어와 자리 사이에 선 액터를 막힌 것으로 보지 않는다. 자리에 겹쳐 선 액터는 언제나 막는다.
+    std::string_view GroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+        RE::FormID replacing, bool skipLoose, bool passBodies)
     {
         constexpr std::string_view kNear = POE_MOD_TITLE ": 너무 가까운 자리에는 토템을 설치할 수 없습니다.";
         constexpr std::string_view kBlocked = POE_MOD_TITLE ": 토템을 설치할 자리가 막혀 있습니다. 빈 땅을 겨누세요.";
@@ -2395,8 +2602,8 @@ namespace SkyrimPoE::Runtime
         const auto up = RE::NiPoint3{0, 0, 1};
         const auto start = player->GetPosition() + up * 54.0f;
         const auto eye = point + up * 36.0f;
-        const auto cast = [&](const RE::NiPoint3& from, const RE::NiPoint3& to) {
-            return CastWorldAimRay(player, from, to, false, false, replacing, skipLoose);
+        const auto cast = [&](const RE::NiPoint3& from, const RE::NiPoint3& to, bool skipActors = false, bool skipAllies = false) {
+            return CastWorldAimRay(player, from, to, skipAllies, skipActors, replacing, skipLoose);
         };
         if (player->GetPosition().GetDistance(point) < Core::kTotemRadius + 24.0f) return kNear;
         for (const auto& handle : lists->highActorHandles) {
@@ -2404,7 +2611,7 @@ namespace SkyrimPoE::Runtime
             if (!actor || actor->GetFormID() == replacing || actor->IsDisabled() || actor->IsDead()) continue;
             if (ProjectileGeometry::DistanceToBody(eye, actor.get()) < Core::kTotemRadius) return kBlocked;
         }
-        const auto sight = cast(start, eye);
+        const auto sight = cast(start, eye, passBodies, true);  // 앞에 선 내 소환수 너머에도 설치할 수 있다
         if (sight.hit && sight.position.GetDistance(eye) > 2.0f) return refuse(kBlocked, "시야", sight);
         const auto floor = cast(eye, point - up * 10.0f);
         if (!floor.hit || floor.hitActor || !(floor.normalZ >= 0.7071f) ||
@@ -2420,6 +2627,18 @@ namespace SkyrimPoE::Runtime
                 return refuse(kUneven, "발밑", foot);
         }
         return {};
+    }
+    }
+
+    std::string_view ProjectileRuntime::TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
+        RE::FormID replacing, bool skipLoose)
+    {
+        return GroundProblem(player, point, replacing, skipLoose, false);
+    }
+
+    bool ProjectileRuntime::CanLand(RE::PlayerCharacter* player, const RE::NiPoint3& point)
+    {
+        return GroundProblem(player, point, 0, true, true).empty();
     }
 
     RE::NiPoint3 ProjectileRuntime::TotemAimPoint(RE::Actor* target)
@@ -2449,6 +2668,14 @@ namespace SkyrimPoE::Runtime
     {
         using K = Core::TotemKind;
         using namespace ModelEffects;
+        if (Core::IsBallista(kind)) {
+            // 쏘는 자리는 쇠뇌 몸 한가운데라 그대로 두면 불꽃이 몸에 가린다. 활 앞으로 내민다.
+            constexpr float kBowAhead = 62.0f;
+            auto ahead = to - from;
+            const float reach = ahead.Unitize();
+            Play(kBoltLaunch, from + ahead * std::min(kBowAhead, reach * 0.5f), 1.5f, Core::kBoltLaunchSec, ahead);
+            SoundEffects::Play(Core::SoundCue::FragmentShot, from);
+        }
         switch (kind) {
         case K::Mortar:
             Play(kFireSmoke, to, 0.65f, 0.8f);
@@ -2467,6 +2694,7 @@ namespace SkyrimPoE::Runtime
             DrawArcBolt(from, to);
             break;
         default:
+            PlayAlong(kBoltStreak, from, to, kModelRadius, Core::kBoltStreakSec, 0.0f);
             Play(kLodgedDart, to, kind == K::Siege ? 1.25f : 0.8f, 0.70f, to - from);
             Play(kBoltImpact, to, 0.25f, 0.28f);
             break;
@@ -2514,6 +2742,21 @@ namespace SkyrimPoE::Runtime
         ModelEffects::Drop(ModelEffects::Owner::StormCharge, id);
     }
 
+    void ProjectileRuntime::DrawFrostFloor(FrostFloor kind, const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !(radius > 0.0f) || g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
+        const float z = GroundZ(player, at);
+        constexpr float kReach = 230.0f;  // 나는 용이나 절벽 밖처럼 바닥이 멀면 얼 자리가 없다
+        if (!std::isfinite(z) || at.z - z > kReach) return;
+        const bool rubble = kind == FrostFloor::Rubble;
+        if (!g_lingering.Admit(rubble ? Core::LingerKind::IceRubble : Core::LingerKind::FrostCrust, at.x, at.y, z, radius)) return;
+        const RE::NiPoint3 flat{ direction.x, direction.y, 0.0f };
+        ModelEffects::Play(rubble ? ModelEffects::kIceRubble : ModelEffects::kFrostCrust, { at.x, at.y, z },
+            std::min(radius / ModelEffects::kModelRadius, 1.6f), rubble ? Core::kIceRubbleSec : Core::kFrostCrustSec,
+            VecLen(flat) > 0.05f ? NormalizeVec(flat) : NextModelFacing());
+    }
+
     void ProjectileRuntime::DrawPoisonBurst(const RE::NiPoint3& at, float radius)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2542,7 +2785,10 @@ namespace SkyrimPoE::Runtime
         const auto facing = NextModelFacing();
         const float scale = radius / ModelEffects::kModelRadius;
         if (kind == Core::LingerKind::Frost) {
-            ModelEffects::Play(ModelEffects::kFrostAfter, at, scale, Core::kFrostAfterSec, facing);
+            // 찬 구름은 무거워 바닥에 깔린다. 바닥이 가까우면 그 위로 내린다.
+            auto low = at;
+            if (const float z = GroundZ(player, at); std::isfinite(z) && at.z - z < 2.0f * radius) low.z = std::min(at.z, z + 0.35f * radius);
+            ModelEffects::Play(ModelEffects::kFrostAfter, low, scale, Core::kFrostAfterSec, facing);
             return;
         }
         if (kind == Core::LingerKind::Fire) ModelEffects::Play(ModelEffects::kFireSmoke, at, scale, Core::kFireSmokeSec, facing);
@@ -2562,7 +2808,34 @@ namespace SkyrimPoE::Runtime
         case Core::LingerKind::HeraldIce: onFloor(ModelEffects::kHeraldIce, Core::kHeraldIceSec); break;
         case Core::LingerKind::HeraldAsh: onFloor(ModelEffects::kHeraldAsh, Core::kHeraldAshSec); break;
         case Core::LingerKind::Frost:
-        case Core::LingerKind::Plague: break;  // 바닥에 남기지 않는다
+        case Core::LingerKind::Plague:
+        case Core::LingerKind::FrostCrust:
+        case Core::LingerKind::IceRubble: break;  // 바닥에 남기지 않거나 제 함수가 그린다
+        }
+    }
+
+    void ProjectileRuntime::DrawBowHit(const Core::BowArrowHit& hit, const RE::NiPoint3& at, const RE::NiPoint3& direction, bool onBody)
+    {
+        if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0 || !hit.shot || !hit.shot->gemStats) return;
+        using enum Core::BowGemEffect;
+        const auto effect = hit.shot->gemStats->effect;
+        const char* streak = effect == LightningBeams || effect == StormcallerBolt ? ModelEffects::kArrowStreakLightning :
+            effect == IceShards || effect == Snipe ? ModelEffects::kArrowStreakCold :
+            effect == PoisonBurst ? ModelEffects::kArrowStreakPoison : nullptr;
+        if (!streak) return;
+        constexpr double kShortest = 60.0, kLongest = 520.0;  // 코앞에서 맞으면 자취가 몸에 묻히고, 길면 화면을 가로지른다
+        const auto way = NormalizeVec(direction) * static_cast<float>(std::min(hit.flight.travel.Leg(), kLongest));
+        const auto reach = Core::ReachTo(way.x, way.y, way.z);
+        if (reach && reach->length >= kShortest) {
+            const auto facing = RE::NiPoint3{ static_cast<float>(reach->x), static_cast<float>(reach->y), 0.0f };
+            ModelEffects::Play(streak, at - way, static_cast<float>(reach->length) / ModelEffects::kModelRadius,
+                Core::kArrowStreakSec, facing, reach->up);
+        }
+        if (!onBody) return;
+        if (effect == LightningBeams) DrawArcHit(at, 0.7f);
+        else if (effect == IceShards) {
+            ModelEffects::Play(ModelEffects::kIcePuff, at, 0.75f, Core::kIcePuffSec, direction);
+            DrawFrostFloor(FrostFloor::Crust, at, direction, 75.0f);
         }
     }
 
@@ -2574,7 +2847,7 @@ namespace SkyrimPoE::Runtime
         constexpr float kBodyWidth = 60.0f, kCorpseHeight = 30.0f;
         if (!g_lingering.Admit(Core::LingerKind::Plague, feet.x, feet.y, feet.z, kBodyWidth)) return;
         const auto from = corpse + RE::NiPoint3{ 0.0f, 0.0f, kCorpseHeight };
-        const auto chest = feet + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(target) };
+        const auto chest = ModelEffects::BodyCenter(target);
         if (const auto reach = Core::ReachTo(chest.x - from.x, chest.y - from.y, chest.z - from.z)) {
             ModelEffects::Play(ModelEffects::kPlagueStream, from, static_cast<float>(reach->length) / ModelEffects::kModelRadius, Core::kPlagueStreamSec,
                 { static_cast<float>(reach->x), static_cast<float>(reach->y), 0.0f }, reach->up);
@@ -2601,8 +2874,15 @@ namespace SkyrimPoE::Runtime
 
     float ProjectileRuntime::WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach)
     {
-        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true);
+        const auto hit = CastWorldAimRay(player, from, from + direction * reach, false, true, 0, true);
         return hit.hit ? std::min(reach, hit.position.GetDistance(from)) : reach;
+    }
+
+    std::string ProjectileRuntime::WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to)
+    {
+        const auto hit = CastWorldAimRay(player, from, to, false, true, 0, true);
+        if (!hit.hit) return {};
+        return std::format("층 {}, 물건 {:08X}, 거리 {:.0f}", static_cast<int>(hit.layer), hit.base, hit.position.GetDistance(from));
     }
 
     void ProjectileRuntime::InstallNativePierceTracking()
@@ -2632,10 +2912,11 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lk(g_shotMutex);
         if (const auto active = g_nativeHandleToShotId.find(handle); active != g_nativeHandleToShotId.end()) {
             const auto shot = g_nativeShots.find(active->second);
-            return shot != g_nativeShots.end() ? NativeImpact{ shot->second.piercedEnemies, shot->second.chainHitFactor } : NativeImpact{};
+            return shot != g_nativeShots.end() ? NativeImpact{ shot->second.piercedEnemies, shot->second.chainHitFactor,
+                shot->second.tempest } : NativeImpact{};
         }
         const auto hit = g_nativeImpactedHandles.find(handle);
-        return hit != g_nativeImpactedHandles.end() ? hit->second : NativeImpact{};
+        return hit != g_nativeImpactedHandles.end() ? hit->second : NativeImpact{ 0, 1.0, NativeTempestLocked(handle) };
     }
 
     bool ProjectileRuntime::Install(
@@ -2899,7 +3180,8 @@ namespace SkyrimPoE::Runtime
             const auto generation = CombatHooks::CombatGeneration();
             const auto leaveRemnants = [&](Core::InfusionKind kind) {
                 std::uniform_real_distribution<double> u01(0.0, 1.0);
-                InfusionRuntime::LeaveRemnants(kind, Core::BlastRemnants(rules, u01(ProjRng())), target.at, generation);
+                InfusionRuntime::LeaveRemnants(kind, Core::BlastRemnants(rules, u01(ProjRng())), target.at, generation,
+                    false, cast.gen1.additionalRemnantChancePct, cast.gen1.remnantPickupRangeIncPct);
             };
             if (target.enemy) {
                 if (!AilmentRuntime::ConsumeAilment(target.enemy.get(), target.ailment)) return false;
@@ -2992,11 +3274,17 @@ namespace SkyrimPoE::Runtime
             // 메아리와 봉인 반복은 저마다 주입을 따로 소모하므로, 예약에는 소모하기 전의 cast를 쓴다.
             const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
             const auto& nodes = stats ? stats->passiveAilments.weaponNodes : Core::WeaponPassives{};
+            if (!cast.isHandCast && stats && cast.gen1.repeatKind == Core::Gen1RepeatKind::None) {
+                const auto it = stats->triggeredSpellStats.find(cast.spellInstanceId);
+                if (it != stats->triggeredSpellStats.end() && it->second.gemId == cast.gemId)
+                    FieldSpellRuntime::Empower(cast, it->second);
+            }
             const auto rollNode = [] { return std::uniform_real_distribution<double>(0.0, 100.0)(ProjRng()); };
             if (deliveryKind == Core::Gen1DeliveryKind::Projectile && !cast.forkEnabled &&
                 nodes.forkChancePct > 0 && cast.gen1.repeatKind == Core::Gen1RepeatKind::None)
                 cast.forkEnabled = rollNode() < nodes.forkChancePct;
-            const auto live = SpendInfusionForCast(cast);
+            const auto live = (cast.gemId == "gem.Firestorm" || cast.gemId == "gem.FrostWall") ?
+                cast : SpendInfusionForCast(cast);
             RE::NiPoint3 center{};
             RE::NiPointer<RE::Actor> aimedNovaActor;
             std::optional<BlastTarget> blast;
@@ -3010,6 +3298,9 @@ namespace SkyrimPoE::Runtime
                 center = *fixedCenter;
             } else if (!cast.isHandCast) {
                 center = aimOrigin;
+            } else if (Core::IsElementalField(live.gemId)) {
+                // 지면 주문은 조준한 적·지형 아래에 설치한다. 비행 중인 서리 구체를 따라가지 않는다.
+                center = OnGround(ResolveAimPoint(player, aimOrigin, aimDir).center);
             } else if (deliveryKind == Core::Gen1DeliveryKind::Nova) {
                 // 손 시전 노바(얼음 폭발): PoE처럼 플레이어 발밑이 아니라 조준점(적·지형)에서 폭발한다.
                 auto resolved = ResolveAimedNovaCenter(player, aimOrigin, aimDir);
@@ -3024,8 +3315,17 @@ namespace SkyrimPoE::Runtime
             bool executed = false;
             switch (deliveryKind) {
             case Core::Gen1DeliveryKind::Nova:
-                executed = blast ? ExecuteGen1Blast(player, live, *blast)
-                                 : ExecuteGen1Nova(live, center, aimDir, std::move(aimedNovaActor));
+                if (Core::IsElementalField(live.gemId)) {
+                    // Capture the cast and ground position. The target can move or die before detonation.
+                    executed = ElementalFieldRuntime::Cast(live, center,
+                        [](const Core::TriggeredSpellCast& snapshot, const RE::NiPoint3& at, const FieldScene& scene,
+                            Core::StormTargetWindow* rain) {
+                            return ExecuteGen1Nova(snapshot, at, RE::NiPoint3{}, {}, &scene, rain);
+                        }, aimOrigin, aimDir);
+                } else {
+                    executed = blast ? ExecuteGen1Blast(player, live, *blast)
+                                     : ExecuteGen1Nova(live, center, aimDir, std::move(aimedNovaActor));
+                }
                 break;
             case Core::Gen1DeliveryKind::InstantChain:
                 ExecuteArcInstantChain(player, live, aimOrigin, aimDir);
@@ -3040,7 +3340,9 @@ namespace SkyrimPoE::Runtime
             if (!executed) {
                 return false;
             }
-            PlayCastSound(live, deliveryKind, aimOrigin, center);
+            if (live.gen1.repeatKind == Core::Gen1RepeatKind::None)
+                ElementalFieldRuntime::OnSpellCast(live, aimOrigin, center);
+            if (!Core::IsElementalField(live.gemId)) PlayCastSound(live, deliveryKind, aimOrigin, center);
             {
                 std::scoped_lock lk(g_shotMutex);
                 if (g_testHitTarget != 0) {
@@ -3105,6 +3407,27 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    RE::NiPointer<RE::Actor> ProjectileRuntime::FindDirectAim(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !player->Is3DLoaded() || !(VecLen(aimDir) > 1e-4f)) return {};
+        const auto ndir = NormalizeVec(aimDir);
+        const auto direct = CastWorldAimRay(player, aimOrigin - ndir * 24.0f, aimOrigin + ndir * 1400.0f, true);
+        if (!direct.hitActor || !SkillExecution::CanDamageTarget(player, direct.hitActor.get(), true)) return {};
+        return direct.hitActor;
+    }
+
+    bool ProjectileRuntime::IsOfferingTarget(RE::PlayerCharacter* player, RE::Actor* actor, bool choiceRules)
+    {
+        if (!player || !actor || actor == player || TotemRuntime::IsTotem(actor) || actor->IsDead() ||
+            !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) return false;
+        if (!choiceRules)
+            return actor->IsSummonedByPlayer() || (actor->IsCommandedActor() && actor->GetCommandingActor().get() == player);
+        const auto* state = actor->AsActorState();
+        return Core::IsOwnedMinion(actor->IsSummoned(), state && state->IsReanimated(),
+            actor->GetCommandingActor().get() == player);
+    }
+
     RE::NiPointer<RE::Actor> ProjectileRuntime::FindAimed(AimedAt kind, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
     {
         constexpr float kReach = 1400.0f;
@@ -3116,13 +3439,7 @@ namespace SkyrimPoE::Runtime
         if (!enemy && !stats) return {};
         const auto eligible = [&](RE::Actor* actor) {
             if (enemy) return SkillExecution::CanDamageTarget(player, actor, false);
-            if (!actor || actor == player || TotemRuntime::IsTotem(actor) || actor->IsDead() ||
-                !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDeleted()) return false;
-            if (!stats->passiveAilments.choiceRules)
-                return actor->IsSummonedByPlayer() || (actor->IsCommandedActor() && actor->GetCommandingActor().get() == player);
-            const auto* state = actor->AsActorState();
-            return Core::IsOwnedMinion(actor->IsSummoned(), state && state->IsReanimated(),
-                actor->GetCommandingActor().get() == player);
+            return IsOfferingTarget(player, actor, stats->passiveAilments.choiceRules);
         };
         const auto ndir = NormalizeVec(aimDir);
         const auto direct = CastWorldAimRay(player, aimOrigin - ndir * 24.0f, aimOrigin + ndir * kReach, enemy);
@@ -3157,6 +3474,21 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lk(g_shotMutex);
         return g_shots.size() < kMaxTrackedShots;
+    }
+
+    bool ProjectileRuntime::HitFieldTarget(const Core::TriggeredSpellCast& cast, RE::Actor* target)
+    {
+        const auto* primary = Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary);
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !target || !primary || !cast.gen1.active || target == player || target->IsDead() ||
+            target->IsDisabled() || target->IsGhost() || !target->IsHostileToActor(player) ||
+            SkillExecution::IsAllyOfPlayer(player, target)) return false;
+        const auto rolled = RollGen1Hit(cast, *primary, 1.0);
+        const auto result = DealGen1RolledHit(target, rolled, false, cast.gemId);
+        RecordGen1PrimaryTargetHit(rolled, result);
+        if (result.dealt && rolled.hit.isCrit && Core::HasElementalHitDamage(rolled.hit.poeDamage))
+            CombatHooks::NotifyPlayerElementalCrit();
+        return result.dealt;
     }
 
     bool ProjectileRuntime::LaunchSpellDelivery(
@@ -3245,7 +3577,8 @@ namespace SkyrimPoE::Runtime
         bool skipCenterShot,
         bool sealRepeat,
         float basePower,
-        bool metaFired)
+        bool metaFired,
+        Core::NativeTempest tempest)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player || player->IsDead() || !spell || count == 0) {
@@ -3253,6 +3586,8 @@ namespace SkyrimPoE::Runtime
         }
         const int startIdx = skipCenterShot ? 1 : 0;
         const int endIdx = startIdx + static_cast<int>(count);
+        auto mults = NativeShotMults::From(aug, SanePower(basePower));
+        if (!metaFired) mults.tempest = tempest;
         for (int i = startIdx; i < endIdx; ++i) {
             const int ring = (i + 1) / 2;
             const float side = (i % 2 == 1) ? -1.0f : 1.0f;
@@ -3261,7 +3596,7 @@ namespace SkyrimPoE::Runtime
             (void)LaunchSingleNativeSpellMissile(
                 spell, aimOrigin, dir, player,
                 aug.pierceCount, aug.pierceChancePct, aug.forkEnabled, aug.chainCount,
-                0, {}, NativeShotFlags{ false, 0, sealRepeat, metaFired }, NativeShotMults::From(aug, SanePower(basePower)));
+                0, {}, NativeShotFlags{ false, 0, sealRepeat, metaFired }, mults);
         }
     }
 
@@ -3304,7 +3639,8 @@ namespace SkyrimPoE::Runtime
                                 if (!victim || drawn >= 6) break;
                                 const auto targetCenter = ActorAimCenter(victim.get());
                                 SpawnArcBoltBetween(player, at, targetCenter);
-                                SkillExecution::SpawnHarmlessVfx(targetCenter, FormIds::kVfxShockNova, RE::NiPoint3{}, 0.30f, 0.45f);
+                                // 0.15초마다 방전한다. 줄기 소리에 폭발 소리까지 번갈아 나면 총을 쏘는 것처럼 들린다.
+                                DrawArcHit(targetCenter, 0.6f * victim->GetScale(), true);
                                 ++drawn;
                             }
                         }
@@ -3404,6 +3740,15 @@ namespace SkyrimPoE::Runtime
             std::vector<InfusedShell> shells;
             std::vector<Gen1Ending> endings;
             std::vector<RE::NiPointer<RE::Projectile>> expiredShards;
+            struct WallPath
+            {
+                std::uint64_t shot;
+                RE::NiPoint3 from, to;
+                double damage;
+                Gen1WorldStamp world;
+            };
+            const bool walls = FieldSpellRuntime::HasWalls();
+            std::vector<WallPath> paths;
             std::vector<std::string> traces;
             std::uniform_real_distribution<double> u01(0.0, 1.0);
             {
@@ -3459,6 +3804,11 @@ namespace SkyrimPoE::Runtime
                             }
                         }
                         const auto travelled = VecLen(probe.position - st.lastPos);
+                        if (walls && !st.plan.pulsesInArea && travelled > 0) {
+                            if (const auto* primary = Gen1SourceAt(shot.cast, st.plan.primary))
+                                paths.push_back({ shot.shotId, st.lastPos, probe.position, primary->hitDamage.TotalAverage() *
+                                    Core::Gen1HitDamageMultiplier(shot.cast.gen1, st.forked), st.world });
+                        }
                         st.travel.Advance(travelled, probe.distanceMoved);
                         shot.cast.gen1.projectileTravelSkyrim = st.travel.Total();
                         if (st.plan.maxRangeSkyrim > 0.0) {
@@ -3533,6 +3883,8 @@ namespace SkyrimPoE::Runtime
                 TraceGen1("{}", line);
             }
             for (const auto& projectile : expiredShards) projectile->Kill();
+            for (const auto& path : paths)
+                if (IsSameGen1World(path.world)) FieldSpellRuntime::ProjectilePath(path.shot, path.from, path.to, path.damage);
             auto* playerForGround = sparkSteers.empty() ? nullptr : RE::PlayerCharacter::GetSingleton();
             for (auto& steer : sparkSteers) {
                 if (!steer.projectile) {
@@ -3553,8 +3905,15 @@ namespace SkyrimPoE::Runtime
                 steer.projectile->data.angle.x = -std::asin(std::clamp(dir.z, -1.0f, 1.0f));
                 steer.projectile->data.angle.z = std::atan2(dir.x, dir.y);
             }
+            // 터지거나 멎은 것의 모형을 바로 치운다. 그대로 두면 마지막 자리의 허공에 0.4초 떠 있다.
+            static std::vector<std::uint64_t> flying;  // 주 갱신에서만 쓴다
+            for (const auto id : flying)
+                if (std::ranges::find(shells, id, [](const auto& shell) { return shell.shotId; }) == shells.end())
+                    ModelEffects::Drop(ModelEffects::Owner::Projectile, id);
+            flying.clear();
             for (const auto& shell : shells) {
                 ModelEffects::Hold(ModelEffects::Owner::Projectile, shell.shotId, shell.model, shell.at, 1.0f);
+                flying.push_back(shell.shotId);
             }
             for (const auto& [projectile, factor] : speedSteps) {
                 auto& rt = projectile->GetProjectileRuntimeData();
@@ -3734,6 +4093,7 @@ namespace SkyrimPoE::Runtime
                 });
             }
         }
+        TickArcs(deltaSec);
         TickGen1Seals(deltaSec);
 
         if (!readyRepeats.empty()) {
@@ -3850,6 +4210,26 @@ namespace SkyrimPoE::Runtime
         float best = fallback;
         float bestAge = std::numeric_limits<float>::max();
         RE::NiPointer<RE::Projectile> newest;
+        // 동일 손의 같은 주문이 한 갱신 안에 여러 발을 만들면 어느 발이 유료 시전인지 추정하지 않는다.
+        // 기존 갈래 판정은 유지한다. 광선의 power 보정도 유일한 후보일 때만 허용한다.
+        if (forkAtCast && (forkAtCast->tempest.binding || scale != 1.0f)) {
+            std::uint32_t candidate{};
+            for (const auto& h : handles) {
+                const auto key = h.native_handle();
+                if (!key || key == candidate || ours.contains(key)) continue;
+                const auto proj = h.get();
+                if (!proj) continue;
+                const auto& rt = proj->GetProjectileRuntimeData();
+                if (rt.spell != spell || rt.shooter.get().get() != player ||
+                    rt.castingSource != forkAtCast->source || rt.livingTime != 0.0f) continue;
+                if (candidate) {
+                    if (scale != 1.0f) return { fallback, false };
+                    forkAtCast->tempest = {};
+                    break;
+                }
+                candidate = key;
+            }
+        }
         for (const auto& h : handles) {
             if (ours.contains(h.native_handle())) {
                 continue;
@@ -3872,6 +4252,10 @@ namespace SkyrimPoE::Runtime
                 if (g_nativeImpactedHandles.contains(key) || g_nativeHandleToShotId.contains(key) ||
                     g_handleToShotId.contains(key) || !g_nativeForks.Claim(key, rt.livingTime,
                         rt.castingSource == forkAtCast->source, forkAtCast->enabled)) continue;
+                if (forkAtCast->tempest.binding) {
+                    if (g_nativeTempests.size() >= 512) g_nativeTempests.pop_front();
+                    g_nativeTempests.emplace_back(key, forkAtCast->tempest);
+                }
                 best = SanePower(rt.power);
                 newest = proj;
                 break;
@@ -3935,11 +4319,13 @@ namespace SkyrimPoE::Runtime
         g_nativeHandleToShotId.clear();
         g_nativeShots.clear();
         g_nativeForks.Clear();
+        g_nativeTempests.clear();
         g_nativeImpactedHandles.clear();
         g_nativeImpactedOrder.clear();
         g_pendingRepeats.clear();
         g_pendingGen1Areas.clear();
         g_pendingBlasts.clear();
+        g_arcRuns.clear();
         g_lingering.Clear();
         g_seals.clear();
         g_nextShotId = 1;

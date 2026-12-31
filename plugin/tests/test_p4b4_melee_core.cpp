@@ -458,6 +458,11 @@ POE_TEST("P4b4 weapon class mapping and real pack weapon requirements")
     POE_CHECK(IsDualWielding(OneHandSword, OneHandDagger));
     POE_CHECK(!IsDualWielding(TwoHandAxe, OneHandAxe) && !IsDualWielding(OneHandMace, Staff));
     POE_CHECK(MeetsWeaponRequirement({}, {}));
+    POE_CHECK(MeetsWeaponRequirement({ "Unarmed" }, PoeWeaponTypes(HandToHand)));
+    POE_CHECK(!MeetsWeaponRequirement({ "Unarmed" }, PoeWeaponTypes(NotAWeapon)));
+    POE_CHECK(!MeetsWeaponRequirement({ "Unarmed" }, PoeWeaponTypes(OneHandDagger)));
+    POE_CHECK(!MeetsWeaponRequirement({ "Talisman" }, PoeWeaponTypes(HandToHand)));
+    POE_CHECK(!MeetsWeaponRequirement({ "Talisman" }, PoeWeaponTypes(OneHandSword)));
     POE_CHECK(MeetsWeaponRequirement(Pack().FindGem("gem.Cyclone", 1)->weaponTypes, PoeWeaponTypes(HandToHand)));
     POE_CHECK(MeetsWeaponRequirement(Pack().FindGem("gem.Boneshatter", 1)->weaponTypes, PoeWeaponTypes(OneHandSword)));
     for (const auto id : { "gem.HeraldOfIce", "gem.HeraldOfAsh", "gem.HeraldOfThunder" }) {

@@ -119,6 +119,8 @@ class TestFormIdLedger(unittest.TestCase):
         self.bundle = [row for row in formid_ledger.read_json(formid_ledger.DEFAULT_GEM_BUNDLE)
                        if row["contentId"] in frozen_gem_ids]
         self.assertEqual(len(self.bundle), 43)
+        # 결정 581이 고친 이름은 얼린 ESP에 없다.
+        next(row for row in self.bundle if row["contentId"] == "gem.Cyclone")["nameKo"] = "사이클론"
         self.bundle_path = self.temp_path / "gem-bundle.json"
         write_json(self.bundle_path, self.bundle)
 
@@ -630,7 +632,7 @@ G1_RETIRED = {
     "SPOE_Gem_PurityOfElements", "SPOE_Gem_MoltenShell",
 }
 G1_KEPT = {
-    "SPOE_Gem_Cyclone": ("gem.Cyclone", "스킬 젬: 사이클론"),
+    "SPOE_Gem_Cyclone": ("gem.Cyclone", "스킬 젬: 회오리바람"),
     "SPOE_Gem_IceNova": ("gem.IceNova", "스킬 젬: 얼음 폭발"),
     "SPOE_Gem_Fireball": ("gem.Fireball", "스킬 젬: 화염구"),
     "SPOE_Gem_Arc": ("gem.Arc", "스킬 젬: 연쇄 번개"),

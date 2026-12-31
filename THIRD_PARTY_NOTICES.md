@@ -52,6 +52,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 | 스킬 이펙트 메쉬 | `data/vfx/*.nif` | `tools/vfx/build_vfx_nifs.py`로 생성. 스카이림 바닐라 텍스처는 경로로만 참조하고 파일은 넣지 않음 |
 | 스킬 소리 (1.0 개발판) | `data/sound/*.wav` | 합성과 CC0-1.0 녹음으로 만듦. 녹음의 출처는 `data/sound/README.md`에 있음 |
 | 화염과 번개 주입 잔류물이 생기는 소리와 줍는 소리 (1.0 개발판) | `data/sound/`의 `remnant_fire_*.wav`, `remnant_lightning_*.wav`, `collect_fire_*.wav`, `collect_lightning_*.wav` | 위와 같은 재료에 ElevenLabs의 AI 생성음을 섞음. [ElevenLabs 효과음 약관](https://elevenlabs.io/sound-effects-terms)에 따라 생성음을 낱개 파일이나 효과음 모음으로 배포할 수 없음 |
+| 많이 쓰는 새 스킬의 폭발과 기운 소리 (1.0 개발판) | `data/sound/`의 `sand_burst_*.wav`, `shock_awe_*.wav`, `smoke_screen_*.wav`, `eclipse_*.wav`, `intimidate_*.wav`, `gas_burst_*.wav`, `snipe_burst_*.wav`, `curse_*.wav`, `wind_dance_*.wav`, `ghost_dance_*.wav` | 위와 같은 재료에 ElevenLabs의 AI 생성음을 섞음. [ElevenLabs 효과음 약관](https://elevenlabs.io/sound-effects-terms)에 따라 생성음을 낱개 파일이나 효과음 모음으로 배포할 수 없음 |
 
 ## 스카이림 바닐라에서 파생된 배포물
 

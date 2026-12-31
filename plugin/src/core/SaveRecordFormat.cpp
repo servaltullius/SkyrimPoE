@@ -108,6 +108,26 @@ namespace SkyrimPoE::Core::SaveRecord
                    execution == GemForms::GemExecution::S3;
         }
 
+        bool ValidMetaContents(const GemInstance& root) noexcept
+        {
+            if (!GemForms::HoldsSkillGem(root.gemId)) return true;
+            if (root.socketedGems.size() > root.socketCount || root.socketCount > Core::kMaxGemSockets) return false;
+            bool found = false;
+            for (const auto& child : root.socketedGems) {
+                const auto* def = GemForms::FindContent(child.gemId);
+                if (!def || !child.socketedGems.empty()) return false;
+                if (def->execution == GemForms::GemExecution::S11) {
+                    if (child.level != 1 || child.xp) return false;
+                    continue;
+                }
+                if (found || !GemForms::AllowedMetaSkill(root.gemId, child.gemId) ||
+                    !child.instanceId || child.instanceId == root.instanceId || !child.level ||
+                    child.level > Core::kMaxGemLevel || child.socketCount > Core::kMaxGemSockets) return false;
+                found = true;
+            }
+            return true;
+        }
+
         bool ContainsLegacyGemKey(const GemInstance& gem, std::uint32_t depth = 0) noexcept
         {
             if (depth > kMaxGemDepth) {
@@ -148,6 +168,7 @@ namespace SkyrimPoE::Core::SaveRecord
                 (gem.level != 1 || gem.xp != 0 || gem.socketCount != 0 || !gem.socketedGems.empty())) {
                 return false;
             }
+            if (generation == 1 && !ValidMetaContents(gem)) return false;
             if (!intfc->WriteRecordData(&gem.instanceId, sizeof(gem.instanceId))) return false;
             if (!WriteString(intfc, gem.gemId)) return false;
             if (!intfc->WriteRecordData(&gem.level, sizeof(gem.level))) return false;
@@ -395,7 +416,8 @@ namespace SkyrimPoE::Core::SaveRecord
             if (execution == GemForms::GemExecution::S13) {
                 return true;
             }
-            if (execution != GemForms::GemExecution::S8) {
+            // Automatic retaliations can have additional effects but have no manual input.
+            if (execution != GemForms::GemExecution::S8 || gemId == "gem.WindDancer" || gemId == "gem.MagmaBarrier") {
                 return false;
             }
             if (pack && pack->Generation() == 1) {
@@ -476,7 +498,7 @@ namespace SkyrimPoE::Core::SaveRecord
     {
         bool ReadGemTree(std::span<const std::uint8_t>& bytes, GemInstance& out, GemKeyValidation* validation,
             std::uint32_t depth = 0, std::optional<GemForms::GemExecution> parentExecution = std::nullopt,
-            bool allowNativeRoot = false)
+            bool allowNativeRoot = false, std::string_view parentId = {})
         {
             if (depth > kMaxGemDepth) {
                 return false;
@@ -541,8 +563,8 @@ namespace SkyrimPoE::Core::SaveRecord
                             if (!parentExecution) {
                                 validation->valid = false;
                             } else if (*parentExecution == GemForms::GemExecution::S10) {
-                                // 메타 젬(S10)의 자식은 주문(S1~S3) 또는 보조(S11)만 허용, 담긴 주문은 자식 없음.
-                                if (!isSpell && !isSupport) {
+                                // Preserve the legacy S10 reader. Only the two named parents accept a skill by id.
+                                if (!isSpell && !isSupport && !GemForms::AllowedMetaSkill(parentId, out.gemId)) {
                                     validation->valid = false;
                                 }
                                 if (isSpell && childCount != 0) {
@@ -551,8 +573,8 @@ namespace SkyrimPoE::Core::SaveRecord
                             } else if (*parentExecution == GemForms::GemExecution::S11) {
                                 validation->valid = false;
                             } else {
-                                // 일반 스킬 젬의 자식은 보조(S11)만 허용.
-                                if (!isSupport) {
+                                // The named mark slot in Pounce is the only S13 exception.
+                                if (!isSupport && !GemForms::AllowedMetaSkill(parentId, out.gemId)) {
                                     validation->valid = false;
                                 }
                             }
@@ -572,11 +594,12 @@ namespace SkyrimPoE::Core::SaveRecord
             out.socketedGems.reserve(childCount);
             for (std::uint32_t i = 0; i < childCount; ++i) {
                 Core::GemInstance child;
-                if (!ReadGemTree(bytes, child, validation, depth + 1, currentExecution, false)) {
+                if (!ReadGemTree(bytes, child, validation, depth + 1, currentExecution, false, out.gemId)) {
                     return false;
                 }
                 out.socketedGems.push_back(std::move(child));
             }
+            if (validation && validation->generation == 1 && !ValidMetaContents(out)) validation->valid = false;
             return true;
         }
     }

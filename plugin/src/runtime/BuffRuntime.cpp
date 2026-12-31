@@ -9,6 +9,7 @@
 #include "core/SkillSystem.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/EvasiveBuffRuntime.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
@@ -61,6 +62,7 @@ namespace SkyrimPoE::Runtime
             std::uint8_t level = 0;
             std::uint8_t quality = 0;
             bool active = false;
+            unsigned maxStages{};
             std::variant<std::monostate, IronWard, ArcticArmour, TimeOfNeed> buff;
         };
 
@@ -100,7 +102,7 @@ namespace SkyrimPoE::Runtime
                 auto& s = g_slots[i];
                 const auto& slot = state.slots[i];
                 const auto& id = slot.gem.gemId;
-                if (!slot.occupied || (id != BuffRuntime::kIronWardGemId && id != kArcticArmourGemId && id != kTimeOfNeedGemId)) {
+                if (!slot.occupied || !BuffRuntime::IsBuffGemId(id)) {
                     s = {};
                     continue;
                 }
@@ -136,6 +138,11 @@ namespace SkyrimPoE::Runtime
                     if (const auto values = Core::ReadArcticArmourValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
                         s.buff = ArcticArmour{ *values, {} };
                     }
+                } else if (id == Core::kWindDancerId || id == Core::kGhostDanceId) {
+                    s.gemId = id == Core::kWindDancerId ? Core::kWindDancerId : Core::kGhostDanceId;
+                    const auto& config = id == Core::kWindDancerId ? snap.windDancer : snap.ghostDance;
+                    s.active = active && config && config->key.slot == i && config->key.instance == s.instanceId;
+                    if (s.active) s.maxStages = config->maxStages;
                 } else {
                     s.gemId = kTimeOfNeedGemId;
                     if (const auto values = Core::ReadTimeOfNeedValues(*g_dataPack, level, snap.requiredAttributeSkillLevels, quality)) {
@@ -163,7 +170,10 @@ namespace SkyrimPoE::Runtime
                 v.instanceId = s.instanceId;
                 v.level = s.level;
                 v.active = s.active;
-                if (const auto* ward = std::get_if<IronWard>(&s.buff)) {
+                if (s.gemId == Core::kWindDancerId || s.gemId == Core::kGhostDanceId) {
+                    v.maxStages = s.maxStages;
+                    EvasiveBuffRuntime::FillView(v);
+                } else if (const auto* ward = std::get_if<IronWard>(&s.buff)) {
                     v.kind = BuffRuntime::BuffKind::IronWard;
                     v.storedDamagePoe = ward->state.StoredDamagePoe();
                     v.maxStoredDamagePoe = ward->values.maxStoredDamagePoe;
@@ -279,7 +289,7 @@ namespace SkyrimPoE::Runtime
         {
             const auto index = static_cast<std::size_t>(tint);
             ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[index], 0.0f, player.GetScale(), Core::kAuraOnSec);
-            SoundEffects::Play(static_cast<Core::SoundCue>(static_cast<std::size_t>(Core::SoundCue::AuraSilver) + index),
+            SoundEffects::Play(Core::AuraCue(tint),
                 player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ModelEffects::ChestHeight(player) });
         }
 
@@ -302,10 +312,11 @@ namespace SkyrimPoE::Runtime
             SoundEffects::Play(Core::SoundCue::ArcticShield, player.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, chest });
         }
 
-        void AdvanceTimeOfNeed(TimeOfNeed& need, double dt, RE::PlayerCharacter* player, const Core::StatSnapshot& snap)
+        void AdvanceTimeOfNeed(TimeOfNeed& need, double dt, RE::PlayerCharacter* player, const Core::StatSnapshot& snap,
+            std::size_t slotIndex)
         {
-            // 재사용 대기 회복 속도는 패시브 합계를 쓴다(스탯 엔진의 칸 재사용 대기와 같은 출처).
-            const double cooldownRecoveryIncPct = snap.passiveAilments.cooldownRecoveryIncPct;
+            const double cooldownRecoveryIncPct = snap.passiveAilments.cooldownRecoveryIncPct +
+                snap.slotStats[slotIndex].supportDamage.cooldownRecoveryIncPct;
             const auto pulse = need.state.Advance(need.values, cooldownRecoveryIncPct, dt);
             const double interval = Core::ComputeTimeOfNeedIntervalSeconds(need.values, cooldownRecoveryIncPct);
             need.intervalSec = interval;
@@ -369,8 +380,10 @@ namespace SkyrimPoE::Runtime
             probeDt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
             probe->observedSec += probeDt;
         }
-        if (gamePaused || !g_statEngine || !g_dataPack || !g_config ||
-            SaveLoad::WorldGemGeneration() != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) {
+        const bool unavailable = !g_statEngine || !g_dataPack || !g_config ||
+            SaveLoad::WorldGemGeneration() != 1 || MapDeviceRuntime::IsUninstallCleanupActive();
+        if (unavailable) EvasiveBuffRuntime::Reset(g_statEngine);
+        if (gamePaused || unavailable) {
             if (probe) {
                 if (gamePaused) {
                     ++probe->pausedTicks;
@@ -391,6 +404,7 @@ namespace SkyrimPoE::Runtime
         const auto snap = g_statEngine->GetSnapshot();
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!snap || snap->gemGeneration != 1 || !player) {
+            EvasiveBuffRuntime::Reset(g_statEngine);
             if (probe) {
                 ++probe->unavailableTicks;
             }
@@ -406,6 +420,7 @@ namespace SkyrimPoE::Runtime
         if (!dead && player->Is3DLoaded()) {
             const double dt = std::isfinite(deltaSec) ? std::max(0.0, deltaSec) : 0.0;
             if (const auto tint = g_switched.Advance(dt)) ShowSwitchedOn(*player, *tint);
+            EvasiveBuffRuntime::Tick(dt, *player, *snap, *g_statEngine, *g_dataPack, *g_config);
             for (std::size_t slotIndex = 0; slotIndex < g_slots.size(); ++slotIndex) {
                 auto& s = g_slots[slotIndex];
                 if (!s.active) {
@@ -422,13 +437,16 @@ namespace SkyrimPoE::Runtime
                     if (probe) {
                         probe->slots[slotIndex].advancedSec += dt;
                     }
-                    armour->state.Advance(armour->values, dt);
+                    auto values = armour->values;
+                    if (snap->passiveAilments.choiceRules && snap->slotStats[slotIndex].cooldownSec > 0.0)
+                        values.cooldownSeconds = snap->slotStats[slotIndex].cooldownSec;
+                    armour->state.Advance(values, dt);
                     for (const auto& handle : melee) {
                         const auto attacker = handle.get();
                         if (!attacker || attacker->IsDead()) {
                             continue;
                         }
-                        if (const auto burst = armour->state.OnHit(armour->values, { .isMelee = true })) {
+                        if (const auto burst = armour->state.OnHit(values, { .isMelee = true })) {
                             ++armour->bursts;
                             ShowArcticBurst(*player, *attacker);
                             DealArcticBurst(attacker.get(), *burst, *snap, slotIndex);
@@ -440,14 +458,16 @@ namespace SkyrimPoE::Runtime
                     if (probe) {
                         probe->slots[slotIndex].advancedSec += dt;
                     }
-                    AdvanceTimeOfNeed(*need, dt, player, *snap);
+                    AdvanceTimeOfNeed(*need, dt, player, *snap, slotIndex);
+                } else if (probe && (s.gemId == Core::kWindDancerId || s.gemId == Core::kGhostDanceId)) {
+                    probe->slots[slotIndex].advancedSec += dt;
                 }
             }
-        } else if (probe) {
-            if (dead) {
-                ++probe->deadTicks;
-            } else {
-                ++probe->unloadedTicks;
+        } else {
+            EvasiveBuffRuntime::Reset(g_statEngine);
+            if (probe) {
+                if (dead) ++probe->deadTicks;
+                else ++probe->unloadedTicks;
             }
         }
         PublishViews();
@@ -460,6 +480,7 @@ namespace SkyrimPoE::Runtime
             g_pendingMitigatedPoe = 0.0;
             g_pendingMelee.clear();
         }
+        EvasiveBuffRuntime::Reset(g_statEngine);
         g_slots = {};
         g_tickProbeForTest.reset();
         g_syncedSnapshotVersion.reset();
@@ -504,8 +525,11 @@ namespace SkyrimPoE::Runtime
             return false;
         }
         const double damage = Core::ConvertOffenseHit(nova->damagePoe, snap->exileLevel, *g_dataPack, *g_config);
-        const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier *
-            std::sqrt(snap->GlobalAreaMultiplier()));
+        const bool linkedArea = std::ranges::any_of(current.gem.socketedGems, [](const auto& support) {
+            return support.gemId == "sup.MagnifiedArea2";
+        });
+        const double areaScale = linkedArea ? snap->slotStats[slot].areaMult : std::sqrt(snap->GlobalAreaMultiplier());
+        const float radius = static_cast<float>(ward->baseRadiusSkyrim * nova->areaMultiplier * areaScale);
         for (std::uint64_t n = 0; n < Core::kShardSets; ++n) {
             ModelEffects::Drop(ModelEffects::Owner::IronWard, slot * std::uint64_t{ Core::kShardSets } + n);
         }
@@ -529,7 +553,8 @@ namespace SkyrimPoE::Runtime
 
     bool BuffRuntime::IsBuffGemId(std::string_view gemId) noexcept
     {
-        return gemId == kIronWardGemId || gemId == kArcticArmourGemId || gemId == kTimeOfNeedGemId;
+        return gemId == kIronWardGemId || gemId == kArcticArmourGemId || gemId == kTimeOfNeedGemId ||
+            gemId == Core::kWindDancerId || gemId == Core::kGhostDanceId;
     }
 
     void BuffRuntime::SetTestAllowUnready(bool allow) noexcept

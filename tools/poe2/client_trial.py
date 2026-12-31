@@ -13,6 +13,9 @@ from client_version import CLIENT_VERSION, TRIAL_BUILD
 from extract import json_bytes, write_atomic
 
 ROOT = assemble_core.ROOT
+sys.path.insert(0, str(ROOT / "tools/compiler"))
+from check_client_ids import DEVELOPMENT_GEMS
+
 BUILD = TRIAL_BUILD
 OUTPUT = BUILD / "client-trial.json"
 TREE = ROOT / "data/poe2/raw/tree-1.0-preview-pob-0.25.0/source.json"
@@ -64,9 +67,7 @@ def assemble(inputs, answer):
         raise ValueError("Stale baseline core")
     core = json.loads(baseline)
     if (gems["meta"]["baselinePackSha256"] != digest((ROOT / assemble_core.GEMS).read_bytes())
-            or gems["gems"].keys() != core["gems"].keys() | {
-                "gem.RainOfArrows", "gem.HailstormRounds", "gem.SiphonElements", "gem.Snap",
-                "gem.WarBanner", "gem.SnipersMark", "gem.SoulOffering", "gem.FragmentationRounds"}
+            or gems["gems"].keys() != core["gems"].keys() | DEVELOPMENT_GEMS.keys()
             or items["meta"]["sourceSha256"]["baseline/items.json"] !=
             digest((ROOT / "data/packs/gen1/items.json").read_bytes())):
         raise ValueError("Mismatched generation-one baseline")

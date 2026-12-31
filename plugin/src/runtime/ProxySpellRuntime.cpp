@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/TotemWorld.h"
@@ -8,12 +9,21 @@
 #include "core/WeaponPassives.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/FieldSpellRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RetinueRuntime.h"
+#include "runtime/WarcryRuntime.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/UiBridge.h"
 
@@ -32,6 +42,58 @@ namespace SkyrimPoE::Runtime
     namespace
     {
         using Clock = std::chrono::steady_clock;
+
+        // The approval and execution paths must price the same action. A maintained attack
+        // pays on the first impact and on each later tick, a hammer is paid only when thrown.
+        bool PayOnce(Core::PowerKind kind, const Core::ComputedSkillStats& slot)
+        {
+            if (kind == Core::PowerKind::Crush &&
+                (slot.gemId == "gem.ResonatingShield" || CrushRuntime::CanRecall(slot.gemInstanceId))) return false;
+            if (kind == Core::PowerKind::Dagger && slot.gemId == "gem.BladeVortex") return false;
+            return Core::PowerCostsMana(kind);
+        }
+
+        bool CanBypass(Core::PowerKind kind, const Core::StatSnapshot& stats, std::uint8_t slot)
+        {
+            using enum Core::PowerKind;
+            if (Core::IsWarcryPower(kind)) return WarcryRuntime::CanBypassCooldown(stats, slot);
+            if (kind == Rally) return RallyRuntime::CanBypassCooldown(stats, slot);
+            if (kind == Barrage || kind == IceTippedArrows) return BowExpansionRuntime::CanBypassCooldown(stats, slot);
+            return (kind == Crush || kind == Dagger) && !PayOnce(kind, stats.slotStats[slot]);
+        }
+
+        std::string CheckPower(Core::PowerKind kind, std::uint8_t index, const Core::StatSnapshot& snap)
+        {
+            using enum Core::PowerKind;
+            switch (kind) {
+            case SwordAction: case Sandblast: return SwordSkillRuntime::WhyNotReady(index, snap);
+            case Dagger: return DaggerSkillRuntime::WhyNotReady(index, snap);
+            case Crush: return CrushRuntime::WhyNotReady(index, snap);
+            case Barrage: case IceTippedArrows: return BowExpansionRuntime::WhyNotReady(index, snap);
+            case InfernalCry: case WhispersOfTheDamned: return WarcryRuntime::WhyNotReady(index, snap);
+            case Rally: return RallyRuntime::WhyNotReady(index, snap);
+            case Recovery: return SpiritRuntime::WhyNotReady(index, snap);
+            case Retinue: return RetinueRuntime::WhyNotReady(index, snap);
+            default: return SkillBuffRuntime::WhyNotReady(kind, index, snap);
+            }
+        }
+
+        std::string UsePower(Core::PowerKind kind, std::uint8_t index, const Core::StatSnapshot& snap,
+            bool bypass, const RE::NiPoint3& origin, const RE::NiPoint3& dir)
+        {
+            using enum Core::PowerKind;
+            switch (kind) {
+            case SwordAction: case Sandblast: return SwordSkillRuntime::Use(index, snap, origin, dir);
+            case Dagger: return DaggerSkillRuntime::Use(index, snap, origin, dir);
+            case Crush: return CrushRuntime::Use(index, snap, origin, dir);
+            case Barrage: case IceTippedArrows: return BowExpansionRuntime::Use(index, snap, bypass);
+            case InfernalCry: case WhispersOfTheDamned: return WarcryRuntime::Use(index, snap, bypass);
+            case Rally: return RallyRuntime::Use(index, snap, bypass);
+            case Recovery: return SpiritRuntime::Use(index, snap);
+            case Retinue: return RetinueRuntime::Use(index, snap, origin, dir);
+            default: return SkillBuffRuntime::Use(kind, index, snap, origin, dir);
+            }
+        }
 
         struct ProxySlotBinding
         {
@@ -52,6 +114,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t timestampMs = 0;
             std::uint64_t generation = 0;
             bool placement = false;
+            std::optional<Core::ApprovedGemCast> gem;
         };
 
         Core::CommandQueue* g_queue = nullptr;
@@ -67,6 +130,7 @@ namespace SkyrimPoE::Runtime
         double g_unpausedClockSec = 0.0;
         std::atomic<std::uint64_t> g_handCastCount{ 0 };
         std::atomic<std::uint64_t> g_guardActivationCount{ 0 };
+        std::array<std::atomic<std::uint64_t>, Core::kSkillSlotCount> g_powerUses{}, g_slotCasts{}, g_castInstances{};
         std::atomic<std::uint64_t> g_dllMagickaChargeCount{ 0 };
         std::atomic<double> g_lastDllMagickaCharge{ 0.0 };
         std::atomic<std::uint8_t> g_lastDllMagickaChargeSlot{ 0 };
@@ -150,6 +214,12 @@ namespace SkyrimPoE::Runtime
                     l2.moltenShellBonusArmour = bonusArmour;
                 });
             }
+        }
+
+        // 지면 주문은 패시브 트리와 관계없이 설치 가능 여부를 확인한 다음 DLL에서 정산한다.
+        bool DefersSpellMagicka(const Core::StatSnapshot& stats, std::string_view id) noexcept
+        {
+            return stats.poe2Passives || (stats.gemGeneration == 1 && Core::IsElementalField(id));
         }
 
         double ReadDualCastMagickaMultiplier(bool dualCast)
@@ -284,21 +354,21 @@ namespace SkyrimPoE::Runtime
                     }
                 } else {
                     const double remCd = g_skillSystem->RemainingCooldown(slotStat.gemInstanceId);
-                    if (remCd > 0.0) {
+                    if (remCd > 0.0 && !CanBypass(power, *snap, slotIdx)) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx,
                             std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", remCd));
                         return false;
                     }
-                    if (auto why = SkillBuffRuntime::WhyNotReady(power, slotIdx, *snap); !why.empty()) {
+                    auto why = CheckPower(power, slotIdx, *snap);
+                    if (!why.empty()) {
                         if (reason) *reason = RE::MagicSystem::CannotCastReason::kPowerUsed;
                         MaybeQueueCooldownNotice(generation, slotIdx, std::move(why));
                         return false;
                     }
                 }
 
-                // Powers and PoE2 passive builds defer the cost to the queued cast.
-                if (av && (isPower ? Core::PowerCostsMana(power) : snap->poe2Passives || snap->bloodMagic)) {
+                if (av && (isPower ? PayOnce(power, slotStat) : DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
                     const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                     const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                     const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
@@ -321,7 +391,10 @@ namespace SkyrimPoE::Runtime
                     std::scoped_lock lk(g_authMutex);
                     if (g_queue && generation == g_queue->CurrentGeneration() &&
                         !MapDeviceRuntime::IsUninstallCleanupActive()) {
-                        g_pendingAuthByCaster[caster] = PendingCastAuth{ slotIdx, power, dualCast, NowMs(), generation };
+                        PendingCastAuth auth{ slotIdx, power, dualCast, NowMs(), generation };
+                        if (gemGeneration == 1 && !testIronWard)
+                            auth.gem = Core::ApprovedGemCast{ slotStat.gemInstanceId, power };
+                        g_pendingAuthByCaster[caster] = auth;
                     }
                 }
                 return true;
@@ -339,7 +412,10 @@ namespace SkyrimPoE::Runtime
                 const auto generation = g_queue ? g_queue->CurrentGeneration() : 0;
                 // 검수: original() 내부에서 kDualCasting 플래그가 지워질 수 있으므로 호출 전 상태를 보존한다.
                 const bool wasDualCasting = caster && caster->GetIsDualCasting();
+                NativeSpellRuntime::HandCast handCast(doCast && g_queue && IsPlayerCaster(caster) ? caster : nullptr,
+                    spell, wasDualCasting, generation);
                 original(caster, doCast, arg2, spell);
+                handCast.released = true;
                 if (g_castTrace.load(std::memory_order_relaxed) && IsPlayerCaster(caster)) {
                     SKSE::log::info("ProxySpellRuntime trace: SpellCast spell=0x{:08X} doCast={} arg2={}",
                         spell ? spell->GetFormID() : 0u, doCast, arg2);
@@ -355,10 +431,15 @@ namespace SkyrimPoE::Runtime
                     auto* player = RE::PlayerCharacter::GetSingleton();
                     if (player && spell && spell->GetSpellType() == RE::MagicSystem::SpellType::kSpell &&
                         (caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand) ||
-                         caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand)))
+                         caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand))) {
+                        const bool manual = !NativeSpellRuntime::IsInNativeAugmentLaunch();
                         PassiveRuntime::RecordSpell(std::to_string(spell->GetFormID()), generation,
-                            spell->GetChargeTime() > 0.0f && !NativeSpellRuntime::IsInNativeAugmentLaunch());
-                    NativeSpellRuntime::OnNativeSpellCast(caster, spell, wasDualCasting);
+                            spell->GetChargeTime() > 0.0f && manual);
+                        if (manual && generation == CombatHooks::CombatGeneration())
+                            DaggerSkillRuntime::OnOtherSkill(generation);
+                    }
+                    if (generation == g_queue->CurrentGeneration())
+                        NativeSpellRuntime::OnNativeSpellCast(caster, spell, wasDualCasting);
                     return;
                 }
                 if (isPower) {
@@ -370,6 +451,7 @@ namespace SkyrimPoE::Runtime
                 // 결정 90 + 검수 M2 + C-24: 동일 캐스터의 CheckCast 통과 승인·이중시전 소비(최대 30초 차징 유지 허용)
                 constexpr std::uint64_t kMaxChargeHoldMs = 30000ULL;
                 bool authorized = false;
+                std::optional<Core::ApprovedGemCast> approved;
                 auto power = Core::PowerKind::None;
                 bool dualCast = false;
                 {
@@ -383,6 +465,7 @@ namespace SkyrimPoE::Runtime
                             authorized = true;
                             power = it->second.power;
                             dualCast = it->second.dualCast;
+                            approved = it->second.gem;
                         }
                         g_pendingAuthByCaster.erase(it);
                     }
@@ -416,7 +499,18 @@ namespace SkyrimPoE::Runtime
                     hasAim = true;
                 }
 
-                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement]() {
+                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement, approved]() {
+                    if (approved) {
+                        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+                        if (!snap || snap->gemGeneration != 1 || SaveLoad::WorldGemGeneration() != 1 ||
+                            slotIdx >= snap->slotStats.size() || MapDeviceRuntime::IsDeathEscapeInFlight()) return;
+                        const auto state = SaveLoad::GetStateCopy();
+                        if (slotIdx >= state.slots.size()) return;
+                        const auto& saved = state.slots[slotIdx];
+                        const auto& computed = snap->slotStats[slotIdx];
+                        if (!saved.occupied || !approved->Matches(saved.gem.instanceId, saved.gem.gemId,
+                                computed.gemInstanceId, computed.gemId)) return;
+                    }
                     if (placement) {
                         if (hasAim) TotemRuntime::BeginPlacement(capturedOrigin, capturedDir);
                     } else if (power == Core::PowerKind::IronWard) {
@@ -504,6 +598,7 @@ namespace SkyrimPoE::Runtime
         g_queue = queue;
         g_statEngine = statEngine;
         g_skillSystem = skillSystem;
+        FieldSpellRuntime::BindCosts(skillSystem);
         g_dataPack = dataPack;
         g_config = config;
 
@@ -594,8 +689,7 @@ namespace SkyrimPoE::Runtime
                     sp->fullName = dispName.c_str();
 
                     std::int32_t skyrimCost = 0;
-                    // PoE2 passive builds pay together after rechecking both resources.
-                    if (!snap->poe2Passives && !snap->bloodMagic && sstat.poeManaCost > 0.0) {
+                    if (!DefersSpellMagicka(*snap, def->id) && !snap->bloodMagic && sstat.poeManaCost > 0.0) {
                         const auto ms = Core::ComputeMagickaScaling(
                             baseSkyrimMaxMagicka, snap->poeMaxMana, sstat.poeManaCost, snap->expectedPoeMana);
                         skyrimCost = static_cast<std::int32_t>(std::max<long long>(0LL, std::llround(ms.skyrimSkillCost)));
@@ -667,10 +761,10 @@ namespace SkyrimPoE::Runtime
         if (!snap) return false;
 
         const auto gemGeneration = SaveLoad::WorldGemGeneration();
-        if (snap->gemGeneration != gemGeneration) return false;
+        if (snap->gemGeneration != gemGeneration || slotIndex >= st.slots.size()) return false;
+        const auto& saved = st.slots[slotIndex];
         if (gemGeneration != 0) {
-            if (slotIndex >= st.slots.size()) return false;
-            const auto& id = st.slots[slotIndex].gem.gemId;
+            const auto& id = saved.gem.gemId;
             if (!Core::GemForms::AllowsExecution(gemGeneration, id) || !ProjectileRuntime::HasSpellDelivery(gemGeneration, id)) {
                 return false;
             }
@@ -686,6 +780,11 @@ namespace SkyrimPoE::Runtime
         } else {
             ProjectileRuntime::ComputePlayerAim(player, origin, dir);
         }
+        // TryBuildHandCastSpell은 성공 즉시 재사용 대기를 시작한다. 첫 시전과 연사 모두 여기서 먼저 거절한다.
+        if (gemGeneration == 1 && Core::IsElementalField(saved.gem.gemId) &&
+            (!std::isfinite(origin.x + origin.y + origin.z) || !std::isfinite(dir.x + dir.y + dir.z) ||
+                !ElementalFieldRuntime::CanHandCast(*snap, slotIndex, saved, origin, dir))) return false;
+
         // 돌발은 터뜨릴 대상이 있어야 쓸 수 있다. 마나를 내기 전에 막는다.
         if (slotIndex < snap->slotStats.size() && snap->slotStats[slotIndex].ailmentBlast &&
             !ProjectileRuntime::HasBlastTarget(origin, dir)) {
@@ -700,10 +799,10 @@ namespace SkyrimPoE::Runtime
         const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
 
-        // The legacy tree pays via engine charging. The PoE2 tree pays after validation.
-        const bool payMagicka = chargeMagicka || snap->poe2Passives;
+        const bool deferred = DefersSpellMagicka(*snap, saved.gem.gemId);
+        const bool payMagicka = chargeMagicka || deferred;
         const double checkMag = payMagicka ? curMag : std::numeric_limits<double>::max();
-        const double manaMultiplier = ReadDualCastMagickaMultiplier(snap->poe2Passives && dualCast);
+        const double manaMultiplier = ReadDualCastMagickaMultiplier(deferred && dualCast);
         auto castOpt = g_skillSystem->TryBuildHandCastSpell(
             slotIndex, *snap, st.slots, checkMag, baseMaxMag, *g_dataPack, *g_config, curHp, maxHp, manaMultiplier);
         if (!castOpt.has_value()) {
@@ -736,14 +835,21 @@ namespace SkyrimPoE::Runtime
         }
         if (payMagicka && castOpt->skyrimMagickaCost > 0.0) {
             const float charged = static_cast<float>(castOpt->skyrimMagickaCost);
-            av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka, -charged);
+            CombatHooks::SpendMagicka(*av, castOpt->skyrimMagickaCost);
             g_lastDllMagickaCharge.store(static_cast<double>(charged), std::memory_order_relaxed);
             g_lastDllMagickaChargeSlot.store(slotIndex, std::memory_order_relaxed);
             g_dllMagickaChargeCount.fetch_add(1, std::memory_order_release);
         }
 
+        if (gemGeneration == 1) FieldSpellRuntime::Empower(*castOpt, snap->slotStats[slotIndex]);
         if (ProjectileRuntime::LaunchSpellDelivery(*castOpt, origin, dir)) {
             if (deferRecord) PassiveRuntime::RecordSpell(castOpt->gemId, castGeneration, true);
+            if (snap->gemGeneration == 1 && (!usedSpell || !usedSpell->skillTypes.contains("DoesNotBreakStealth")))
+                DaggerSkillRuntime::OnOtherSkill(castGeneration);
+            if (SaveLoad::IsTestSessionOpen() && slotIndex < g_slotCasts.size()) {
+                g_castInstances[slotIndex].store(saved.gem.instanceId, std::memory_order_relaxed);
+                g_slotCasts[slotIndex].fetch_add(1, std::memory_order_release);
+            }
             g_handCastCount.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
@@ -788,8 +894,7 @@ namespace SkyrimPoE::Runtime
                 RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (act.skyrimMagickaCost > 0.0) {
-            av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,
-                -static_cast<float>(act.skyrimMagickaCost));
+            CombatHooks::SpendMagicka(*av, act.skyrimMagickaCost);
         }
 
         SyncGuardArmourToLayer2(act.bonusFlatArmour);
@@ -815,24 +920,40 @@ namespace SkyrimPoE::Runtime
         };
 
         // 확인한 뒤 실행까지 사이에 자원이 줄었을 수 있어 여기서 다시 본다.
-        if (const double left = g_skillSystem->RemainingCooldown(stats.gemInstanceId); left > 0.0)
+        if (g_config && g_config->enforceGemRequirements && !stats.requirementMet)
+            return refuse(POE_MOD_TITLE ": 스킬 젬 요구치를 충족하지 못했습니다.");
+        const double left = g_skillSystem->RemainingCooldown(stats.gemInstanceId);
+        const bool bypass = left > 0.0 && CanBypass(kind, *snap, slotIndex);
+        if (left > 0.0 && !bypass)
             return refuse(std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", left));
         Core::SkillResourceCost cost;
-        if (Core::PowerCostsMana(kind)) {
+        const bool pay = PayOnce(kind, stats);
+        if (pay) {
             cost = Core::ComputeSkillResourceCost(stats, *snap, CombatHooks::GetBaseSkyrimMaxMagicka(player),
                 av->GetPermanentActorValue(RE::ActorValue::kHealth));
             if (!cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player)))
                 return refuse(POE_MOD_TITLE ": 생명력이 부족합니다.");
             if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) return refuse(POE_MOD_TITLE ": 매지카가 부족합니다.");
         }
-        if (const auto why = SkillBuffRuntime::Use(kind, slotIndex, *snap, aimOrigin, aimDir); !why.empty()) return refuse(why);
+        const auto generation = CombatHooks::CombatGeneration();
+        const auto why = UsePower(kind, slotIndex, *snap, bypass, aimOrigin, aimDir);
+        if (!why.empty()) return refuse(why);
         if (cost.health > 0.0) {
             const double owed = PassiveRuntime::SpendOverflow(*snap, player, cost.health);
             if (owed > 0.0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(owed));
         }
         if (cost.magicka > 0.0)
-            av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka, -static_cast<float>(cost.magicka));
-        g_skillSystem->StartCooldown(stats.gemInstanceId, stats.cooldownSec);
+            CombatHooks::SpendMagicka(*av, cost.magicka);
+        const auto* action = g_dataPack ? g_dataPack->FindGem(stats.gemId, 1) : nullptr;
+        if (kind != Core::PowerKind::Dagger && !Core::IsMarkPower(kind) && kind != Core::PowerKind::Recovery &&
+            (!action || !action->skillTypes.contains("DoesNotBreakStealth"))) DaggerSkillRuntime::OnOtherSkill(generation);
+        // Convalescence starts recovery at the end of its effect. Forge Hammer starts it on recall.
+        if (kind != Core::PowerKind::Recovery && stats.gemId != "gem.ForgeHammer" && (pay || (kind != Core::PowerKind::Crush && kind != Core::PowerKind::Dagger))) {
+            const double seconds = kind == Core::PowerKind::Barrage ?
+                BowExpansionRuntime::BarrageCooldown(stats.cooldownSec) : stats.cooldownSec;
+            g_skillSystem->StartCooldown(stats.gemInstanceId, seconds);
+        }
+        if (SaveLoad::IsTestSessionOpen()) g_powerUses[slotIndex].fetch_add(1, std::memory_order_relaxed);
         return true;
     }
 
@@ -928,7 +1049,7 @@ namespace SkyrimPoE::Runtime
                                 keepCasting = false;
                             }
                         }
-                        if (keepCasting && (snap->poe2Passives || snap->bloodMagic)) {
+                        if (keepCasting && (DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
                             if (auto* av = player->AsActorValueOwner()) {
                                 const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                                 const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
@@ -955,7 +1076,6 @@ namespace SkyrimPoE::Runtime
                     RE::NiPoint3 origin{}, dir{};
                     ProjectileRuntime::ComputePlayerAim(player, origin, dir);
                     if (ExecuteHandCastSlot(slotIdx, false, &origin, &dir, dualCast)) {
-                        caster->PlayReleaseSound(caster->currentSpell);
                         const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
                         std::scoped_lock lk(g_authMutex);
                         g_casterNextCastSec[caster] = g_unpausedClockSec + intervalSec;
@@ -985,6 +1105,18 @@ namespace SkyrimPoE::Runtime
     std::uint64_t ProxySpellRuntime::HandCastCount() noexcept
     {
         return g_handCastCount.load(std::memory_order_relaxed);
+    }
+
+    std::uint64_t ProxySpellRuntime::HandCastsForTest(std::uint8_t slot, std::uint64_t instance) noexcept
+    {
+        if (!instance || slot >= g_slotCasts.size()) return 0;
+        const auto n = g_slotCasts[slot].load(std::memory_order_acquire);
+        return g_castInstances[slot].load(std::memory_order_relaxed) == instance ? n : 0;
+    }
+
+    std::uint64_t ProxySpellRuntime::PowerUseCountForTest(std::uint8_t slot) noexcept
+    {
+        return slot < g_powerUses.size() ? g_powerUses[slot].load(std::memory_order_relaxed) : 0;
     }
 
     std::uint64_t ProxySpellRuntime::GuardActivationCount() noexcept

@@ -2,6 +2,8 @@
 #include "runtime/BloodLossRuntime.h"
 
 #include "core/BloodLoss.h"
+#include "core/SwordActions.h"
+#include <algorithm>
 #include "core/MapSystem.h"
 #include "core/MonsterModSystem.h"
 #include "core/StatEngine.h"
@@ -11,6 +13,7 @@
 #include "runtime/PassiveRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/WarcryRuntime.h"
 
 namespace SkyrimPoE::Runtime
 {
@@ -82,14 +85,21 @@ namespace SkyrimPoE::Runtime
             const auto snapshot = g_engine->GetSnapshot();
             if (!snapshot) return {};
             const auto rules = Core::BloodLossRules::FromSnapshot(*snapshot);
-            if (!rules || !g_pack->IsLoaded() || SaveLoad::WorldGemGeneration() != 1 ||
+            const bool track = snapshot->gemGeneration == 1 && snapshot->passiveAilments.choiceRules &&
+                std::ranges::any_of(snapshot->slotStats, [](const auto& slot) {
+                    using namespace Core::SwordSkills;
+                    return slot.gemInstanceId && (slot.gemId == kActions[static_cast<std::size_t>(Action::Dash)] ||
+                        (slot.auraActive && slot.gemId == kActions[static_cast<std::size_t>(Action::Herald)]));
+                });
+            if ((!rules && !track && !WarcryRuntime::IsLinkActive(CombatHooks::CombatGeneration())) ||
+                !g_pack->IsLoaded() || SaveLoad::WorldGemGeneration() != 1 ||
                 MapDeviceRuntime::IsUninstallCleanupActive() || MapDeviceRuntime::IsDeathEscapeInFlight()) return {};
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || player->IsDead() || !player->Is3DLoaded()) return {};
             const auto world = WorldOf(player);
             const auto run = MapDeviceRuntime::GetActiveRunId();
             if (!world || (run && !MapDeviceRuntime::IsRunRewardable(run))) return {};
-            return ActiveSkill{ snapshot, *rules, { CombatHooks::CombatGeneration(), run, world } };
+            return ActiveSkill{ snapshot, rules.value_or(Core::BloodLossRules{}), { CombatHooks::CombatGeneration(), run, world } };
         }
 
         bool Valid(RE::Actor* target, RE::FormID id, const Scene& scene)
@@ -122,6 +132,61 @@ namespace SkyrimPoE::Runtime
         return it != g_entries.end() ? it->second.pool.Amount() : 0.0;
     }
 
+    double BloodLossRuntime::AtDeath(RE::Actor* actor, std::uint64_t generation)
+    {
+        const auto active = Current();
+        if (!actor || !active || generation != active->scene.generation) return 0;
+        const auto id = actor->GetFormID();
+        if (!Valid(actor, id, active->scene)) return 0;
+        const auto handle = actor->GetHandle();
+        const auto maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+        if (!std::isfinite(maximum) || maximum <= 0) return 0;
+        std::scoped_lock lock(g_mutex);
+        const auto it = g_entries.find(id);
+        if (it == g_entries.end() || it->second.handle != handle || it->second.scene != active->scene) return 0;
+        // Confirm runs after the health write but before the engine sends death.
+        // Read the lethal portion without mutating the pool or paying kill leech twice.
+        auto pool = it->second.pool;
+        const auto* scope = g_current;
+        if (scope && scope->id_ == id && scope->serial_ == it->second.serial &&
+            scope->damage_.playerDamage && scope->lethal_ && scope->confirmedLoss_ > 0) {
+            pool.Clamp(scope->before_, maximum);
+            const double fraction = scope->damage_.physicalFraction *
+                (scope->damage_.damageOverTime ? 1.0 : active->rules.physicalHitPct / 100);
+            return std::min<double>(maximum, pool.Amount() + std::min(scope->before_, scope->confirmedLoss_) * fraction);
+        }
+        return pool.Amount();
+    }
+
+    double BloodLossRuntime::Consume(RE::Actor* actor, double percent, std::uint64_t generation)
+    {
+        const auto active = Current();
+        if (!actor || !active || generation != active->scene.generation || !(percent > 0.0) || !std::isfinite(percent)) return 0;
+        const auto id = actor->GetFormID();
+        if (!Valid(actor, id, active->scene) || actor->IsDead()) return 0;
+        const auto handle = actor->GetHandle();
+        const auto maximum = actor->GetActorValueMax(RE::ActorValue::kHealth);
+        const auto life = Health(actor);
+        Core::BloodLossPool::Consumption spent;
+        {
+            std::scoped_lock lock(g_mutex);
+            const auto it = g_entries.find(id);
+            if (it == g_entries.end() || it->second.busy || it->second.handle != handle ||
+                it->second.scene != active->scene || generation != CombatHooks::CombatGeneration()) return 0;
+            auto& pool = it->second.pool;
+            pool.Clamp(life, maximum);
+            spent = pool.Consume(active->rules, pool.Amount() * percent / 100.0, life, maximum);
+            if (!pool.Amount()) g_entries.erase(it);
+        }
+        if (spent.leech > 0) {
+            const auto& stats = *active->snapshot;
+            const double poe = Core::MapSystem::EstimateVanillaHitPoe(spent.leech, stats.exileLevel, *g_pack) *
+                AilmentRuntime::VanillaHitDamageScale(stats.exileLevel);
+            if (std::isfinite(poe)) PassiveRuntime::RecordLifeLeech(stats, poe, generation);
+        }
+        return spent.consumed;
+    }
+
     void BloodLossRuntime::Reset()
     {
         std::scoped_lock lock(g_mutex);
@@ -138,13 +203,17 @@ namespace SkyrimPoE::Runtime
     }
 
     BloodLossRuntime::Damage::Damage(const Core::MonsterIncomingResult& result, bool dot,
-        std::uint64_t combatGeneration) noexcept :
+        std::uint64_t combatGeneration, bool observeChaos) noexcept :
         generation(combatGeneration), damageOverTime(dot)
     {
         const double damage = result.remainingHealthDamage;
         if (damage > 0.0 && std::isfinite(damage) && std::isfinite(result.physicalHealthDamage)) {
             physicalFraction = std::clamp(result.physicalHealthDamage / damage, 0.0, 1.0);
             playerDamage = true;
+            if (observeChaos && result.chaosHealthDamage > 0.0 && std::isfinite(result.chaosHealthDamage)) {
+                chaosFraction = std::clamp(result.chaosHealthDamage / damage, 0.0, 1.0);
+                maxHealthLoss = damage * SkillExecution::GetDifficultyMultiplier(false);
+            }
         }
     }
 
@@ -176,7 +245,8 @@ namespace SkyrimPoE::Runtime
             if (it == g_queued.end()) return incoming;
             const auto result = it->damage;
             if (std::ranges::any_of(g_queued, [&](const QueuedHit& q) {
-                    return same(q) && q.damage.physicalFraction != result.physicalFraction;
+                    return same(q) && (q.damage.physicalFraction != result.physicalFraction ||
+                        q.damage.chaosFraction != result.chaosFraction || q.damage.maxHealthLoss != result.maxHealthLoss);
                 })) {
                 std::erase_if(g_queued, same);
                 return {};
@@ -253,6 +323,7 @@ namespace SkyrimPoE::Runtime
         const double maximum = valid ? target->GetActorValueMax(RE::ActorValue::kHealth) : 0.0;
         const bool dead = valid && target->IsDead();
         double leech = 0.0;
+        double chaos = 0.0;
         {
             std::scoped_lock lock(g_mutex);
             const auto it = g_entries.find(id_);
@@ -265,6 +336,12 @@ namespace SkyrimPoE::Runtime
             if (damage_.playerDamage && confirmedLoss_ > 0.0) {
                 entry.pool.Clamp(before_, maximum);
                 const double observedBefore = std::min(before_, std::max(0.0, after) + confirmedLoss_);
+                if (damage_.chaosFraction > 0.0 && damage_.maxHealthLoss > 0.0) {
+                    // Nested writes can split one hit. Clamp their sum before sharing, excluding an execution.
+                    const double loss = std::clamp(observedBefore - std::max(0.0, after), 0.0, damage_.maxHealthLoss);
+                    damage_.maxHealthLoss -= loss;
+                    chaos = loss * damage_.chaosFraction;
+                }
                 leech = entry.pool.Record(active->rules, observedBefore, after, maximum,
                     damage_.physicalFraction, damage_.damageOverTime, dead && lethal_);
             } else {
@@ -276,6 +353,7 @@ namespace SkyrimPoE::Runtime
         before_ = after;
         confirmedLoss_ = 0.0;
         lethal_ = false;
+        if (chaos > 0.0) WarcryRuntime::OnChaosDamage(target, chaos, damage_.generation);
         if (leech > 0.0) {
             const auto& stats = *active->snapshot;
             const double poe = Core::MapSystem::EstimateVanillaHitPoe(leech, stats.exileLevel, *g_pack) *

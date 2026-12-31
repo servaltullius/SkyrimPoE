@@ -33,6 +33,10 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool HasLocationBossRefType(const RE::Actor* actor) noexcept;
         [[nodiscard]] static bool IsBossOrDragon(const RE::Actor* actor) noexcept;
 
+        // 죽었거나 곧 죽을 액터인가. 엔진은 생명이 바닥난 액터의 죽음을 작업 대기열에 넣어(AE 37316 → 36993) 조금 뒤에
+        // 처리하므로, 방금 준 피해로 죽었는지를 IsDead()로 물으면 늘 거짓이다.
+        [[nodiscard]] static bool IsSlain(const RE::Actor& actor);
+
         // 결정 134, 148, 181: 처치 보상용 첫 타격 적대 판정. 활성 회차가 스폰한 지도 몬스터는 늘 적대로 보고,
         // 그 밖의 대상은 엔진의 IsHostileToActor(player)를 따른다(엔진은 교전 전의 지도 몬스터를 비적대로 볼 수 있음).
         [[nodiscard]] static bool IsHostileForFirstHitReward(RE::Actor* target, RE::Actor* player);
@@ -68,24 +72,34 @@ namespace SkyrimPoE::Runtime
             const Core::TargetCriticalBonus& critical = {}, double openingExtra = 0.0, double openingLife = 0.0,
             const Core::DamageTypeValues* penetration = nullptr, const Core::StatSnapshot* attack = nullptr,
             const AreaHitCallback& onHit = {}, const Core::DamagePacket* types = nullptr,
-            const Core::MeleeDistanceDamage* distance = nullptr);  // types: 피해를 나눌 유형별 비율
+            const Core::MeleeDistanceDamage* distance = nullptr, double closeCombatPct = 0.0);  // types: 피해를 나눌 유형별 비율
 
         // 5단계: 고정 좌표에 무해 EXPL 연출만 스폰(주 갱신 스레드 전용).
         // rotation: AlwaysUsesWorldOrientation이 꺼진 방향성 EXPL(예: Arc 번개 줄기)의 Euler 회전(pitch, roll, yaw).
         // scale: 1.0 이외의 양수면 Explosion::Setup3D 배율(unk138)에 반영.
         // lifetimeSec: 양수면 기본 수명(3초)을 줄여 동적 조명 페이드를 NIF 재생 시간과 맞춘다.
+        // quiet: 폭발 폼의 소리를 내지 않는다. 부르는 쪽이 제 소리를 낼 때 쓴다.
         static void SpawnHarmlessVfx(
             const RE::NiPoint3& origin,
             RE::FormID vfxExplosionLocalId,
             const RE::NiPoint3& rotation = {},
             float scale = 1.0f,
-            float lifetimeSec = 0.0f);
+            float lifetimeSec = 0.0f,
+            bool quiet = false);
 
         // 화염·냉기·번개 폭발 연출을 피해 반경(스카이림 단위)에 맞춘 크기로 띄운다. vfx가 0이면 아무것도 하지 않는다.
-        static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius);
+        static void SpawnAreaVfx(const RE::NiPoint3& origin, RE::FormID vfxExplosionLocalId, float radius, bool quiet = false);
+
+        // 저주받은 자의 속삭임. 이미 방어·난이도를 통과한 생명력 손실이며 적중이 아니다.
+        static void LoseLinkedLife(RE::Actor* target, double lossSkyrim);
 
         // 5단계: 단일 대상 DLL 직접 피해(감전 증폭 + 몬스터 저항/적 ES + KillTracker 100% ES 흡수 기여 보장 + DoDamage)
-        enum class Origin { Other, SecondaryAttack, Totem };
+        // MainHandBlow와 OffHandBlow는 손에 든 근접 무기가 직접 닿은 타격이다. 회오리바람처럼 엔진의 근접 타격으로 주므로
+        // 피, 타격음, 경직, 적중 이벤트를 엔진이 평타와 똑같이 낸다(결정 581). 피해는 우리가 계산한 값 그대로다.
+        enum class Origin { Other, SecondaryAttack, Totem, MainHandBlow, OffHandBlow };
+        [[nodiscard]] static constexpr Origin Blow(bool offHand) noexcept { return offHand ? Origin::OffHandBlow : Origin::MainHandBlow; }
+        // 근접 타격 훅이 부른다. 지금 준 타격이면 HitData에 우리 피해를 싣고 strike(엔진의 적용 함수)를 부른 뒤 참을 돌려준다.
+        [[nodiscard]] static bool LandBlow(RE::Actor* target, RE::HitData* hit, const std::function<void()>& strike);
         static bool DealDirectSkillDamage(
             RE::Actor* target,
             double rawSkyrimDamage,

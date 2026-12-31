@@ -8,7 +8,7 @@
     "pobVersion": "0.23.1",
     "extractorVersion": "assemble_core/1",
     "sourceSha256": {
-      "data/packs/gen1/gems.json": "530ae867af68a070c7a452c50207c1520dbe4e447a856caf76c5db7594c073c8",
+      "data/packs/gen1/gems.json": "3887b64b319bb465455c593174de028ed6fa7c7e1225b541dea90864bd5a464e",
       "data/poe2/expected-defense-0.5.json": "8b22c2e1e290b8c91f0298bcd145151d97f3f27bab36ea247c86e43cd7166d6d",
       "data/poe2/gen1-core-constants.json": "fa2cdf123ba0e15ccfce87ea4891797fd349734fe875f1bc53fa5df0a03bb3d6"
     }
@@ -34021,7 +34021,7 @@
       "shape": "S10",
       "defaultInput": "none",
       "ready": true,
-      "helpKo": "켜 두면 주문과 사이클론의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다."
+      "helpKo": "켜 두면 주문과 회오리바람의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다."
     },
     "gem.CastOnElementalAilment": {
       "name": "Cast on Elemental Ailment",
@@ -36109,7 +36109,7 @@
       "references": [],
       "missingInSource": [],
       "contentId": "gem.Cyclone",
-      "nameKo": "사이클론",
+      "nameKo": "회오리바람",
       "displayGrade": null,
       "shape": "S12",
       "defaultInput": "holdPowerAttack",

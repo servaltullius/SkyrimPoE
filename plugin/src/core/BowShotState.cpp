@@ -93,6 +93,20 @@ namespace SkyrimPoE::Core
             (stats && stats->poe2Passives ? stats->NativeAttackFactor(false, false, hit.flight.travel.Total() / 100.0) : 1.0);
     }
 
+    std::optional<SnipeExplosion> PlanSnipeExplosion(const BowArrowHit& hit, double directDamage,
+        double radiusMultiplier) noexcept
+    {
+        if (!hit.shot || !hit.applyEffects || hit.suppressed || !hit.shot->perfectSnipe ||
+            !hit.shot->gemStats || !hit.shot->gemStats->snipe || !(directDamage > 0.0)) return {};
+        const auto& gem = *hit.shot->gemStats;
+        const auto& burst = hit.consumedFreeze ? gem.snipe->frozen : gem.snipe->normal;
+        // 직격은 이미 공격 속도·당김·치명타·투사체 보정을 받았다. 공격 피해 계수만 해당 폭발로 바꾼다.
+        const auto damage = directDamage * burst.attackDamageMult / gem.attackDamageMult * hit.shot->supports.areaDamageMult;
+        const auto radius = burst.radiusSkyrim * radiusMultiplier;
+        if (!std::isfinite(damage) || !(damage > 0.0) || !std::isfinite(radius) || !(radius > 0.0)) return {};
+        return SnipeExplosion{damage, radius, burst.coldFraction};
+    }
+
     double BowAfterChainDamageMult(const BowArrowHit& hit, unsigned lightningBeamHop) noexcept
     {
         // Chains consume the last continuation budget, so every later hop still has Chain kind.
@@ -145,6 +159,7 @@ namespace SkyrimPoE::Core
     {
         auto repeated = shot;
         repeated.repeats = false;
+        repeated.repeatedShot = true;
         repeated.cost = {};
         repeated.criticalHit = ResolveBowCriticalHit(repeated, critRollPct);
         return repeated;
@@ -156,11 +171,11 @@ namespace SkyrimPoE::Core
         pools_.health = std::isfinite(health) ? std::max(0.0, health) : 0.0;
     }
 
-    SkillResourceCost BowShotState::AvailableResources() const noexcept
+    SkillResourceCost BowShotState::AvailableResources(std::uint64_t exclude) const noexcept
     {
         auto available = pools_;
         for (const auto& [id, shot] : shots_) {
-            if (shot.payment != Payment::Paid) {
+            if (id != exclude && shot.payment != Payment::Paid) {
                 available.magicka -= shot.snapshot->cost.magicka;
                 available.health -= shot.snapshot->cost.health;
             }
@@ -168,8 +183,32 @@ namespace SkyrimPoE::Core
         return { std::max(0.0, available.magicka), std::max(0.0, available.health) };
     }
 
+    std::optional<SkillResourceCost> BowShotState::PayMirage(std::uint64_t shotId) noexcept
+    {
+        auto it = shots_.find(shotId);
+        if (it == shots_.end() || !it->second.snapshot->mirage || it->second.payment != Payment::Due) return {};
+        auto& shot = it->second;
+        const auto cost = shot.snapshot->cost;
+        const auto available = AvailableResources(shotId);
+        if (!cost.CanPayMagicka(available.magicka) || !cost.CanPayHealth(available.health)) {
+            CancelUnpaid(shotId);
+            return {};
+        }
+        pools_.magicka = std::max(0.0, pools_.magicka - cost.magicka);
+        pools_.health -= cost.health;
+        shot.payment = Payment::Paid;
+        if (shot.snapshot->rain) shot.snapshot->rain->paid = true;
+        return cost;
+    }
+
     std::uint64_t BowShotState::Begin(BowShotSnapshot snapshot, double now)
     {
+        if (snapshot.nativeShot && snapshot.unlinkedBow && snapshot.repeatedShot && snapshot.prepared &&
+            snapshot.prepared->repeats && snapshot.stats && snapshot.weaponId && snapshot.ammoId &&
+            !snapshot.mirage && snapshot.cost.magicka == 0 && snapshot.cost.health == 0 && std::isfinite(now)) {
+            Expire(now);
+            return RegisterShot(std::move(snapshot), now);
+        }
         if (!std::isfinite(now) || snapshot.nativeShot || !snapshot.input.slotIndex ||
             *snapshot.input.slotIndex >= kSkillSlotCount || snapshot.input.disabledReason != InputDisabledReason::None ||
             snapshot.input.gemId.empty() || snapshot.weaponId == 0 || snapshot.level == 0 ||
@@ -181,7 +220,21 @@ namespace SkyrimPoE::Core
         const auto available = AvailableResources();
         if (!snapshot.cost.CanPayMagicka(available.magicka) || !snapshot.cost.CanPayHealth(available.health)) return 0;
 
-        return RegisterShot(std::move(snapshot), now);
+        // A single load fires the central bolt and all pellets. Failed launches and
+        // unpaid replacements leave the load intact. Mirage uses its own magazine.
+        const bool incendiary = !snapshot.repeatedShot && !snapshot.mirage && snapshot.gemStats &&
+            snapshot.gemStats->effect == BowGemEffect::IncendiaryShot;
+        if (incendiary) {
+            if ((pendingMagazine_ && shots_.contains(pendingMagazine_)) ||
+                !magazine_.Select(snapshot.magazineWeapon ? snapshot.magazineWeapon : snapshot.weaponId,
+                    snapshot.input.instanceId, 1, snapshot.weapon.additionalBolts, snapshot.ReloadSeconds()) ||
+                !magazine_.Current().CanFire()) return 0;
+        } else if (!snapshot.repeatedShot && !pendingMagazine_) {
+            magazine_.Deactivate();
+        }
+        const auto id = RegisterShot(std::move(snapshot), now);
+        if (incendiary) pendingMagazine_ = id;
+        return id;
     }
 
     namespace
@@ -203,18 +256,23 @@ namespace SkyrimPoE::Core
     }
 
     std::uint64_t BowShotState::BeginNative(std::uint32_t weapon, std::uint32_t ammo,
-        std::shared_ptr<const StatSnapshot> stats, double now)
+        std::shared_ptr<const StatSnapshot> stats, double now, bool matchedWeapon,
+        bool basicBow, std::uint64_t generation, std::uint64_t run)
     {
         if (!std::isfinite(now) || !stats) return 0;
-        const auto& local = stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)];
+        const auto local = matchedWeapon ? stats->weaponLocal[static_cast<std::size_t>(AttackHand::Main)] : WeaponLocalStats{};
         auto shot = NativeSnapshot(weapon, ammo, stats, local);
         if (!shot) return 0;
+        shot->unlinkedBow = basicBow;
+        shot->releaseGeneration = generation;
+        shot->releaseRun = run;
         Expire(now);
         return RegisterShot(std::move(*shot), now);
     }
 
     bool BowShotState::MakeNative(std::uint64_t shotId, Shot& shot)
     {
+        if (shot.snapshot->mirage) return false;  // Only a manual release can fall back to a native shot.
         auto native = NativeSnapshot(shot.snapshot->weaponId, shot.snapshot->ammoId, shot.snapshot->stats, shot.snapshot->weapon);
         if (!native) return false;
         for (auto& [handle, arrow] : arrows_) {
@@ -224,6 +282,7 @@ namespace SkyrimPoE::Core
             arrow.flight.pierceChancePct = arrow.flight.pierceEachHitPct = 0.0;
             arrow.flight.canFork = false;
         }
+        native->empowerment = shot.snapshot->empowerment;
         shot.snapshot = std::make_shared<const BowShotSnapshot>(std::move(*native));
         return true;
     }
@@ -241,6 +300,18 @@ namespace SkyrimPoE::Core
         const auto it = shots_.find(shotId);
         if (it == shots_.end() || !(now < it->second.expiresAt)) return {};
         return it->second.snapshot;
+    }
+
+    CrossbowMagazine::Status BowShotState::MagazineStatus(std::uint64_t weapon, std::uint64_t instance,
+        unsigned capacity, bool& pending) const noexcept
+    {
+        pending = false;
+        if (const auto it = shots_.find(pendingMagazine_); it != shots_.end()) {
+            const auto& shot = *it->second.snapshot;
+            const auto source = shot.magazineWeapon ? shot.magazineWeapon : shot.weaponId;
+            pending = weapon == source && instance == shot.input.instanceId && !shot.nativeShot;
+        }
+        return magazine_.Inspect(weapon, instance, capacity);
     }
 
     BowShotReport* BowShotState::ReportFor(std::uint64_t shotId) noexcept
@@ -266,7 +337,8 @@ namespace SkyrimPoE::Core
         }
     }
 
-    bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now)
+    bool BowShotState::AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now,
+        WarcryEmpowerment (*takeAttack)(), bool (*prepare)(BowShotSnapshot&))
     {
         if (!handle || !shotId) return false;
         const auto shot = shots_.find(shotId);
@@ -277,7 +349,24 @@ namespace SkyrimPoE::Core
         const auto kind = flight.kind;
         const bool retry = flight.retriedBody;
         arrows_.insert_or_assign(handle, Arrow{ shotId, std::move(flight) });
-        if (shot->second.payment == Payment::Reserved) shot->second.payment = Payment::Due;
+        if (shot->second.payment == Payment::Reserved) {
+            shot->second.payment = Payment::Due;
+            // 실제 발사에 성공한 첫 화살만 공격 횟수를 쓴다. 파생 화살과 반복은 이 값을 물려받는다.
+            if (!shot->second.snapshot->repeatedShot) {
+                const auto bonus = takeAttack ? takeAttack() : WarcryEmpowerment{};
+                std::shared_ptr<BowShotSnapshot> empowered;
+                if (prepare && shot->second.snapshot->CanPrepare()) {
+                    auto copy = std::make_shared<BowShotSnapshot>(*shot->second.snapshot);
+                    if (prepare(*copy)) empowered = std::move(copy);
+                }
+                if (empowered || bonus.chaosPct || bonus.firePct) {
+                    if (!empowered) empowered = std::make_shared<BowShotSnapshot>(*shot->second.snapshot);
+                    if (bonus.chaosPct || bonus.firePct) empowered->empowerment = bonus;
+                    shot->second.launchOwner = std::move(shot->second.snapshot);
+                    shot->second.snapshot = std::move(empowered);
+                }
+            }
+        }
 
         const auto& snapshot = *shot->second.snapshot;
         if (!snapshot.nativeShot && ParseAttackBindingId(snapshot.input.gemId) == NativeAttackKind::BowShot && !retry) {
@@ -319,7 +408,10 @@ namespace SkyrimPoE::Core
     void BowShotState::FinishLaunch(std::uint64_t shotId) noexcept
     {
         const auto it = shots_.find(shotId);
-        if (it != shots_.end() && it->second.payment == Payment::Reserved) shots_.erase(it);
+        if (it != shots_.end() && it->second.payment == Payment::Reserved) {
+            if (shotId == pendingMagazine_) pendingMagazine_ = 0;
+            shots_.erase(it);
+        }
     }
 
     bool BowShotState::TracksArrow(std::uint32_t handle, double now) const noexcept
@@ -336,7 +428,7 @@ namespace SkyrimPoE::Core
     }
 
     SkillResourceCost BowShotState::TakeCommittedCost(
-        std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases)
+        std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases, bool (*commitGrenade)(BowShotSnapshot&))
     {
         auto remaining = pools_;
         SkillResourceCost debit;
@@ -356,16 +448,26 @@ namespace SkyrimPoE::Core
         };
         // 이미 낸 강화 피해의 비용을 먼저 받는다. A에서 예약만 한 채 실패하는 발사가 지급을 밀어내지 않는다.
         for (auto& [id, shot] : shots_) {
-            // Rain has only selected a point. No damage has been dealt before settlement.
-            if (shot.applied && !shot.snapshot->rain && shot.payment == Payment::Due) allocate(shot);
+            // A marker has only selected a point or target. Its damage is still pending.
+            if (shot.applied && !shot.snapshot->mirage && !shot.snapshot->MarksOnly() && shot.payment == Payment::Due) allocate(shot);
         }
         bool cancelled = false;
         for (auto it = shots_.begin(); it != shots_.end();) {
             auto& shot = it->second;
             if (shot.payment != Payment::Paid) {
                 const auto cost = shot.snapshot->cost;
-                if ((!cost.CanPayMagicka(remaining.magicka) || !cost.CanPayHealth(remaining.health)) &&
-                    !MakeNative(it->first, shot)) {
+                // A clone settles synchronously. Never rescue an abandoned launch with a delayed
+                // debit or the manual input's native-arrow fallback.
+                bool payable = !shot.snapshot->mirage && cost.CanPayMagicka(remaining.magicka) && cost.CanPayHealth(remaining.health);
+                // A grenade's extra projectiles launch after settlement. Spend charges now,
+                // in release order, so an underfunded or failed shot consumes none.
+                if (payable && commitGrenade && shot.payment == Payment::Due && !shot.snapshot->repeatedShot &&
+                    shot.snapshot->gemStats && shot.snapshot->gemStats->effect == BowGemEffect::OilGrenade) {
+                    auto paid = std::make_shared<BowShotSnapshot>(*shot.snapshot);
+                    payable = commitGrenade(*paid);
+                    if (payable) shot.snapshot = std::move(paid);
+                }
+                if (!payable && !MakeNative(it->first, shot)) {
                     it = shots_.erase(it);
                     cancelled = true;
                     continue;
@@ -374,12 +476,34 @@ namespace SkyrimPoE::Core
             }
             ++it;
         }
+        if (pendingMagazine_) {
+            const auto pending = shots_.find(pendingMagazine_);
+            if (pending == shots_.end() || pending->second.snapshot->nativeShot) pendingMagazine_ = 0;
+            else if (pending->second.payment == Payment::Paid) {
+                (void)magazine_.Fire();
+                pendingMagazine_ = 0;
+            }
+        }
         if (cancelled) {
             std::erase_if(arrows_, [&](const auto& entry) { return !shots_.contains(entry.second.shotId); });
         }
         pools_.magicka = std::max(0.0, pools_.magicka - debit.magicka);
         pools_.health = std::max(0.0, pools_.health - debit.health);
         return debit;
+    }
+
+    bool BowShotState::Intercept(std::uint32_t handle, double now, const std::array<float, 3>& at, Interceptor capture)
+    {
+        const auto found = arrows_.find(handle);
+        if (!capture || found == arrows_.end()) return false;
+        auto& arrow = found->second;
+        if (arrow.hitTaken || arrow.effectsTaken || arrow.stoppedOnActor || arrow.flight.kind == BowFlightKind::Chain) return false;
+        const auto shot = FindShot(arrow.shotId, now);
+        if (!shot || shot->tornadoCopy || shot->rain || (shot->gemStats &&
+            (shot->gemStats->effect == BowGemEffect::TornadoShot || shot->gemStats->effect == BowGemEffect::OilGrenade))) return false;
+        if (!capture(arrow.shotId, *shot, arrow.flight, at)) return false;
+        arrow.stoppedOnActor = true;
+        return true;
     }
 
     std::optional<BowArrowHit> BowShotState::TakeImpact(std::uint32_t handle, double now, ImpactSource source,
@@ -393,8 +517,9 @@ namespace SkyrimPoE::Core
         const auto& snapshot = shot->second.snapshot;
         const bool actor = source != ImpactSource::Terrain;
         const bool repeated = actor && std::ranges::find(arrow.flight.alreadyHit, targetId) != arrow.flight.alreadyHit.end();
-        const bool suppressed = arrow.stoppedOnActor ||
+        const bool suppressed = arrow.stoppedOnActor || (snapshot->mirage && shot->second.payment != Payment::Paid) ||
             (snapshot->rain && (arrow.effectsTaken || shot->second.applied)) ||
+            (snapshot->PlacesField() && arrow.effectsTaken) ||
             (source == ImpactSource::Contact && snapshot->nativeShot && IsBowRelaunch(arrow.flight.kind) && !playerOwned) ||
             (actor && SuppressBowActorHit(arrow.flight.kind, targetIsPlayer, isHostile, repeated));
         if (source == ImpactSource::Contact || suppressed) {
@@ -409,10 +534,18 @@ namespace SkyrimPoE::Core
             return contact;
         }
         if (source == ImpactSource::Prediction || (actor ? arrow.hitTaken : arrow.effectsTaken)) return std::nullopt;
-        if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect))) return std::nullopt;
+        if (!actor && (!snapshot->gemStats || !BowGemUsesTerrainImpact(snapshot->gemStats->effect) ||
+            (snapshot->gemStats->snipe && !snapshot->perfectSnipe))) return std::nullopt;
         BowArrowHit result{ arrow.shotId, snapshot, arrow.flight, !arrow.effectsTaken, snapshot->criticalHit };
         if (actor) {
             arrow.hitTaken = true;
+            if (result.applyEffects && snapshot->perfectSnipe && isHostile && !targetIsPlayer && targetId) {
+                auto& visited = shot->second.snipeTargets;
+                if (std::ranges::find(visited, targetId) == visited.end()) {
+                    visited.push_back(targetId);
+                    result.canConsumeFreeze = true;
+                }
+            }
             if (auto* report = snapshot->nativeShot ? nullptr : ReportFor(arrow.shotId)) {
                 ++report->hits;
                 report->changedAt = now;
@@ -455,6 +588,8 @@ namespace SkyrimPoE::Core
         shots_.clear();
         arrows_.clear();
         reports_ = {};
+        magazine_.Reset();
+        pendingMagazine_ = 0;
         ++epoch_;
         pools_ = {};
     }

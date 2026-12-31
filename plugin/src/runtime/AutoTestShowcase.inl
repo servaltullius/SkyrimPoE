@@ -87,6 +87,13 @@
             Clock::time_point nextBeat{};       // 되풀이하는 동작의 다음 때
             unsigned beats = 0;
             std::map<RE::FormID, float> lifeSeen;  // 바로 앞 프레임에 본 표적의 생명
+            bool guarded = false;               // 세운 적이 모두 막는다
+            bool guardChain = false;            // 내장 적출의 연타가 열리면 막기 시작한다
+            bool bracing = false;               // 플레이어가 방패를 들고 버틴다
+            bool lively = false;                // 세운 적이 숨 쉬고 움찔한다. AI를 끄면 동작까지 멈춘다
+            float refillLife = 0.0f;            // 0보다 크면 최대 생명이 이 값 이상인 적은 절반까지 줄 때마다 다시 채운다
+            std::map<RE::FormID, float> wounds; // 이 장면에서 줄어든 표적의 생명. 그 사이 회복한 것은 빼지 않는다
+            std::uint32_t bent = 0;             // 장면을 시작할 때까지 꺾어서 그린 몸
             float hardestHit = 0.0f;            // 한 프레임에 가장 크게 줄어든 표적의 생명. 이어지는 피해가 섞이지 않는다
             double damageAtCast = 0.0;          // 마지막 손 시전 때 젬의 계산 피해
             float plainHit = 0.0f;              // 견줄 때 앞 장면의 hardestHit와 damageAtCast
@@ -107,6 +114,19 @@
                 double seen = 0.0, hit = 0.0, critPct = 0.0, mult = 1.0, perCrit = 0.0;
                 std::vector<double> gains;
             } coc{};
+            // 카메라를 세워 둔 동안 카메라와 캐릭터가 한 갱신에 옮겨 간 가장 먼 거리
+            struct CameraWatch
+            {
+                unsigned ticks = 0, closing = 0, cropped = 0;
+                float slowest = 1.0f, lowest = 0.0f;  // lowest는 넓은 장면에서 두 발과 발끝이 가장 낮았던 자리. 1이 화면의 맨 아래다
+                float brushed = std::numeric_limits<float>::max();  // 다가서는 카메라가 다른 사람의 머리에 가장 가까웠던 거리
+                float step = 0.0f, turnedDeg = 0.0f, leap = 0.0f, away = 0.0f, distance = 0.0f, halfHeight = 0.0f;
+                bool settled = false;
+                RE::NiPoint3 at{}, forward{}, player{};
+            } camera{};
+            std::string scene;                 // 지금 장면의 이름
+            HitImpact::Stats impacts{};        // 이 장면이 시작할 때까지의 맞은 반응
+            HitReaction::Stats reactions{};
             std::vector<std::string> failures;
             bool reported = false;
         } g_showcase;
@@ -283,6 +303,93 @@
             return minions;
         }
 
+        std::optional<RE::NiPoint3> BoneAt(const RE::Actor& actor, const char* name)
+        {
+            auto* root = actor.Get3D(false);
+            const auto* bone = root ? root->GetObjectByName(name) : nullptr;
+            return bone ? std::optional{ bone->world.translate } : std::nullopt;
+        }
+
+        void SampleShowcaseCamera(const RE::PlayerCharacter* player)
+        {
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            const auto* eye = RE::Main::WorldRootCamera();
+            if (!camera || !camera->cameraRoot || !eye) return;
+            auto& seen = g_showcase.camera;
+            const auto& at = eye->world.translate;  // SmoothCam은 화면을 그리는 카메라의 자리를 따로 쓴다
+            const auto forward = camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 1.0f, 0.0f };
+            const auto here = player->GetPosition();
+            const bool settled = CameraHold::Settled();
+            seen.closing += CameraHold::Closing();
+            seen.slowest = std::min(seen.slowest, RE::BSTimer::QGlobalTimeMultiplier());
+            if (settled && seen.settled) {
+                ++seen.ticks;
+                seen.step = std::max(seen.step, at.GetDistance(seen.at));
+                seen.turnedDeg = std::max(seen.turnedDeg, RE::rad_to_deg(std::acos(std::clamp(forward.Dot(seen.forward), -1.0f, 1.0f))));
+                seen.leap = std::max(seen.leap, here.GetDistance(seen.player));
+                seen.away = std::max(seen.away, at.GetDistance(here));
+                seen.distance = std::max(seen.distance, CameraHold::Distance());
+                const auto& view = eye->GetRuntimeData2().viewFrustum;
+                seen.halfHeight = (view.fTop - view.fBottom) / 2;
+                if (!CameraHold::Closing() && seen.halfHeight > 0.0f) {
+                    const auto below = camera->cameraRoot->world.rotate * RE::NiPoint3{ 0.0f, 0.0f, -1.0f };
+                    float low = 0.0f;
+                    for (const char* bone : { "NPC L Foot [Lft ]", "NPC R Foot [Rft ]", "NPC L Toe0 [LToe]", "NPC R Toe0 [RToe]" }) {
+                        const auto way = BoneAt(*player, bone).value_or(here) - at;
+                        const float ahead = way.Dot(forward);
+                        low = std::max(low, ahead > 1.0f ? way.Dot(below) / ahead / seen.halfHeight : 9.0f);
+                    }
+                    seen.lowest = std::max(seen.lowest, low);
+                    seen.cropped += low > 1.0f;
+                }
+            }
+            if (CameraHold::Closing())
+                for (const auto& handle : g_melee.targets)
+                    if (const auto foe = handle.get())
+                        if (const auto head = BoneAt(*foe, "NPC Head [Head]")) seen.brushed = std::min(seen.brushed, head->GetDistance(at));
+            seen.settled = settled;
+            seen.at = at;
+            seen.forward = forward;
+            seen.player = here;
+        }
+
+        // 적이 숨 쉬고 움찔하되 걷거나 때리지 않게 한다. AI를 끄면 동작까지 멈춰 맞아도 마네킹처럼 서 있고, SetRestrained로
+        // 묶으면 엔진이 비틀거림을 거절한다.
+        void HoldShowcaseFoe(RE::Actor& foe, bool hold)
+        {
+            using Flag = RE::Actor::BOOL_FLAGS;
+            foe.GetActorRuntimeData().boolFlags.set(hold, Flag::kAttackingDisabled, Flag::kCastingDisabled);
+            constexpr auto kStill = static_cast<RE::ACTOR_LIFE_STATE>(9);  // SetDontMove가 쓰는 생존 상태
+            const auto* state = foe.AsActorState();
+            if (!state || (state->GetLifeState() == kStill) == hold) return;
+            static const REL::Relocation<void(RE::Actor*, bool)> dontMove{ REL::ID(Addresses::kAeDontMoveId) };
+            dontMove(&foe, hold);
+        }
+
+        void KeepShowcaseFoes()
+        {
+            if (g_showcase.guardChain && CameraHold::Active()) g_showcase.guarded = true;
+            for (std::size_t i = 0; i < g_melee.targets.size(); ++i) {
+                const auto& handle = g_melee.targets[i];
+                const auto foe = handle.get();
+                if (!foe || foe->IsDead() || handle == g_showcase.fighter || handle == g_showcase.pinned) continue;
+                HoldShowcaseFoe(*foe, true);
+                if (!foe->IsAIEnabled()) foe->EnableAI(true);
+                // 막은 타격은 평타처럼 막히므로(결정 66) 스킬이 보이지 않는다. 시연의 적은 막는 장면에서만 막는다.
+                if (foe->IsBlocking() != g_showcase.guarded) {
+                    foe->AsActorState()->actorState2.wantBlocking = g_showcase.guarded;
+                    (void)foe->NotifyAnimationGraph(g_showcase.guarded ? "blockStart" : "blockStop");
+                }
+                constexpr float kStray = 120.0f;  // 비틀거려 밀려난 만큼은 그대로 둔다
+                if (i < g_showcase.crowdAt.size() && foe->GetPosition().GetDistance(g_showcase.crowdAt[i]) > kStray) foe->SetPosition(g_showcase.crowdAt[i], true);
+                auto* values = foe->AsActorValueOwner();
+                const float most = values->GetPermanentActorValue(RE::ActorValue::kHealth), left = values->GetActorValue(RE::ActorValue::kHealth);
+                if (g_showcase.refillLife <= 0.0f || most < g_showcase.refillLife || left > most * 0.5f) continue;
+                values->RestoreActorValue(RE::ActorValue::kHealth, most - left);
+                g_showcase.lifeSeen[foe->GetFormID()] = most;
+            }
+        }
+
         void ProtectShowcase(RE::PlayerCharacter* player)
         {
             constexpr float kRadius = 5000.0f;
@@ -314,11 +421,19 @@
                 if (!target) continue;
                 const float life = target->AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
                 const auto [seen, fresh] = g_showcase.lifeSeen.try_emplace(target->GetFormID(), life);
-                if (!fresh) g_showcase.hardestHit = std::max(g_showcase.hardestHit, std::exchange(seen->second, life) - life);
+                const float lost = fresh ? 0.0f : std::exchange(seen->second, life) - life;
+                g_showcase.hardestHit = std::max(g_showcase.hardestHit, lost);
+                if (lost > 0.01f) g_showcase.wounds[target->GetFormID()] += lost;
+            }
+            if (g_showcase.lively) KeepShowcaseFoes();
+            // 왼손 버튼은 다른 모드가 공격이나 흘리기로 바꾸기도 한다. 방어 자세를 바로 잡는다.
+            if (g_showcase.bracing) {
+                player->AsActorState()->actorState2.wantBlocking = 1;
+                if (!player->IsBlocking()) (void)player->NotifyAnimationGraph("blockStart");
             }
             // 꺼 둔 표적의 AI가 장면 도중에 다시 켜지면 플레이어를 때려눕혀 활을 쏘지 못한다.
             for (const auto& handle : g_melee.targets) {
-                if (handle == g_showcase.fighter) continue;
+                if (handle == g_showcase.fighter || g_showcase.lively) continue;
                 if (const auto target = handle.get(); target && target->IsAIEnabled()) {
                     LogInfo(std::format("showcase: 표적 {:08X}의 AI가 켜져 다시 끔.", target->GetFormID()));
                     target->EnableAI(false);
@@ -480,12 +595,12 @@
         }
 
         // 손에 든 대리 주문을 실제로 한 번 시전한다. 준비가 끝날 때까지 갱신마다 부른다.
-        void PumpShowcaseCast(RE::PlayerCharacter* player, std::string_view gemId)
+        void PumpShowcaseCast(RE::PlayerCharacter* player, std::string_view gemId, std::uint8_t slot = 0, bool keepAim = false)
         {
             auto& show = g_showcase;
             if (show.cast) return;
             std::string failure;
-            if (!PumpHandProxy(*player, 0, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) {
+            if (!PumpHandProxy(*player, slot, show.clearHands, show.equipHand, show.drawHand, ShowcaseSceneSec(), failure)) {
                 if (!failure.empty()) {
                     show.cast = true;
                     ShowcaseFailed(std::format("{} 준비: {}", gemId, failure));
@@ -493,9 +608,9 @@
                 return;
             }
             show.cast = true;
-            AimPlayerAtPoint(player, ShowcaseSpot(player, kShowcaseAhead, 0.0f, 70.0f));
+            if (!keepAim) AimPlayerAtPoint(player, ShowcaseSpot(player, kShowcaseAhead, 0.0f, 70.0f));
             auto* caster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
-            auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[0]);
+            auto* proxy = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[slot]);
             float strength = 0.0f;
             auto reason = RE::MagicSystem::CannotCastReason::kOK;
             if (!caster || !proxy || !caster->CheckCast(proxy, false, &strength, &reason, false)) {
@@ -518,6 +633,7 @@
             static constexpr float kSpinRadius = 150.0f;
 
             std::vector<MeleeProbeAction> list;
+            bool noon = false;  // 긴 시연은 하루가 저문다. 장면마다 낮으로 되돌려 끝까지 같은 빛에서 본다.
 
             void Custom(Act fn) { list.push_back({ .kind = K::Custom, .run = std::move(fn) }); }
             void Wait(float sec, Act each = {}) { list.push_back({ .kind = K::Wait, .value = sec, .run = std::move(each) }); }
@@ -525,9 +641,10 @@
             void Title(std::string name)
             {
                 ++g_showcase.scenes;
-                Custom([name](RE::PlayerCharacter* p) {
+                Custom([name, noon = noon](RE::PlayerCharacter* p) {
                     auto& show = g_showcase;
                     show.sceneStart = Clock::now();
+                    if (auto* calendar = RE::Calendar::GetSingleton(); noon && calendar && calendar->gameHour) calendar->gameHour->value = 13.0f;
                     if (p->GetPosition().GetDistance(show.home) > 60.0f) p->SetPosition(show.home, true);
                     p->SetAngle({ show.lookDown, 0.0f, show.yaw });
                     RestorePlayerVitals(p, true, true);
@@ -536,6 +653,21 @@
                         values->RestoreActorValue(RE::ActorValue::kStamina, std::max(0.0f,
                             values->GetPermanentActorValue(RE::ActorValue::kStamina) - values->GetActorValue(RE::ActorValue::kStamina)));
                     }
+                    const auto impact = HitImpact::GetStatsForTest();
+                    if (const auto& was = show.impacts; !show.scene.empty() && impact.jolts + impact.marks + impact.held + impact.byEngine + impact.landed + impact.blocked > was.jolts + was.marks + was.held + was.byEngine + was.landed + was.blocked) {
+                        const auto reaction = HitReaction::GetStatsForTest();
+                        const auto bent = BodyBend::DrawnForTest() - show.bent;
+                        LogInfo(std::format("showcase 맞은 반응 [{}]: 이펙트 {}, 핏자국 {}, 타격음 {}, 몸 밀림 {}(꺾어 그린 장 {}), 밀지 않음 {}, 엔진이 낸 타격 {}, 무기로 직접 때린 스킬 타격 {}, 막힘 {}, 움찔 {}.", show.scene,
+                            impact.marks - was.marks, impact.blood - was.blood, impact.sounds - was.sounds, impact.jolts - was.jolts, bent, impact.held - was.held,
+                            impact.byEngine - was.byEngine, impact.landed - was.landed, impact.blocked - was.blocked, reaction.flinches + reaction.heavyStuns - show.reactions.flinches - show.reactions.heavyStuns));
+                        // 밀었다고 세기만 하고 화면의 몸은 굳어 있던 적이 있다(2026-12-31).
+                        if (show.lively && impact.jolts > was.jolts && bent < 3) ShowcaseFailed(std::format("{}: 맞은 몸이 꺾이지 않음", show.scene));
+                    }
+                    show.bent = BodyBend::DrawnForTest();
+                    show.wounds.clear();
+                    show.scene = name;
+                    show.impacts = impact;
+                    show.reactions = HitReaction::GetStatsForTest();
                     ++show.shown;
                     LogInfo(std::format("showcase {}/{}: {}", show.shown, show.scenes, name));
                     if (!ModState::AllowsGameplay()) ShowcaseFailed(std::format("{}: 모드가 꺼져 있음({})", name, ModState::Get()->reason));
@@ -652,7 +784,7 @@
             constexpr std::uint8_t kCycloneSlot = 7;
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear) return BuildGearActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Tree) return BuildTreeActions();
-            if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems) return BuildGemSceneActions();
+            if (g_cfg.UsesGemScenes()) return BuildGemSceneActions();
             if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc) return BuildCocActions();
             ShowcaseScript script;
             auto& list = script.list;
@@ -1117,12 +1249,12 @@
                 ModelEffects::Play(ModelEffects::kHailstorm, ShowcaseSpot(p, 360.0f, 120.0f), 1.0f, 2.4f, forward);
             });
 
-            constexpr std::array kAuraNames{ "은빛", "푸른빛", "냉기", "화염", "번개", "초록", "역병", "금빛", "원소" };
+            constexpr std::array kAuraNames{ "은빛", "푸른빛", "냉기", "화염", "번개", "초록", "역병", "금빛", "원소", "핏빛" };
             static_assert(kAuraNames.size() == static_cast<std::size_t>(Core::AuraTint::Count));
             for (std::size_t i = 0; i < kAuraNames.size(); ++i) {
                 scene(std::format("정신력 젬을 켤 때: {}", kAuraNames[i]), 1.5f, [=](RE::PlayerCharacter* p) {
                     ModelEffects::PlayOnPlayer(ModelEffects::kAuraOn[i], 0.0f, p->GetScale(), Core::kAuraOnSec);
-                    SoundEffects::Play(static_cast<SoundCue>(static_cast<std::size_t>(SoundCue::AuraSilver) + i), chest(p));
+                    SoundEffects::Play(Core::AuraCue(static_cast<Core::AuraTint>(i)), chest(p));
                 });
             }
             scene("메타 발동", 1.2f, [=](RE::PlayerCharacter* p) {
@@ -1482,6 +1614,7 @@
             }
             ProtectShowcase(player);
             SampleShowcaseHead(player, now);
+            SampleShowcaseCamera(player);
             const auto elapsed = std::chrono::duration<double>(now - show.since).count();
             const auto next = [&](ShowcaseState::Step step) {
                 show.step = step;
@@ -1531,7 +1664,7 @@
                 // 개발판 시험은 화살 하나가 둘을 꿰뚫도록 한 줄로 세운다.
                 // 장비 장면은 은신과 조준을 보고 젬 장면은 적을 벌려 세우므로, 필요한 적만 그때그때 세운다.
                 const auto spots = g_cfg.dev10 ? std::vector{ std::pair{ 300.0f, 0.0f }, std::pair{ 420.0f, 0.0f } } :
-                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gems ||
+                    g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Gear || g_cfg.UsesGemScenes() ||
                         g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Coc ? std::vector<std::pair<float, float>>{} :
                     std::vector{ std::pair{ kShowcaseAhead + 140.0f, kShowcaseRight }, std::pair{ kShowcaseAhead + 240.0f, kShowcaseRight + 200.0f } };
                 for (const auto& [forward, side] : spots) {

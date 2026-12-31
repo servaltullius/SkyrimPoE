@@ -415,10 +415,43 @@ namespace SkyrimPoE::Runtime::SettingsMenu
             Note(t("보스와 드래곤에게서 얻는 에너지와 주문의 매지카 비용은 바뀌지 않습니다. 바꾸면 바로 쓰입니다.",
                 "Energy from bosses and dragons and the magicka cost of the spells stay the same. Changes apply at once."));
 
+            Im::SeparatorText(t("맞은 적", "Enemies you hit"));
+            bool impact = settings->hitImpact;
+            if (Im::Checkbox(t("스킬에 맞은 자리에서 피와 타격음 내기", "Blood and impact sounds from skill hits"), &impact)) {
+                Store::Update([&](Core::UserSettings& s) { s.hitImpact = impact; });
+            }
+            bool jolt = settings->hitJolt;
+            if (Im::Checkbox(t("스킬에 맞은 적의 몸이 밀리기", "Enemies jolt when a skill hits"), &jolt)) {
+                Store::Update([&](Core::UserSettings& s) { s.hitJolt = jolt; });
+            }
+            Note(t("피와 소리는 평타와 같은 것을 씁니다. 몸이 밀려도 적의 공격은 끊기지 않습니다.",
+                "Blood and sounds are the same as for normal attacks. The jolt does not interrupt enemy attacks."));
+
+            Im::SeparatorText(t("카메라", "Camera"));
+            Im::TextUnformatted(t("내장 적출 동안의 카메라", "Camera during Eviscerate"));
+            const auto view = [&](const char* label, Core::CameraStyle value) {
+                if (Im::RadioButton(label, settings->flurryCamera == value) && settings->flurryCamera != value) {
+                    Store::Update([&](Core::UserSettings& s) { s.flurryCamera = value; });
+                }
+            };
+            view(t("영화처럼", "Cinematic"), Core::CameraStyle::Film);
+            Im::SameLine();
+            view(t("넓게 세우기", "Wide"), Core::CameraStyle::Wide);
+            Im::SameLine();
+            view(t("끔", "Off"), Core::CameraStyle::Follow);
+            Note(t("적에게서 적으로 순간이동하는 동안 카메라가 따라다니지 않고 싸움터를 넓게 비춥니다. 영화처럼은 마지막 적을 벨 때 시간을 잠깐 늦추며 다가섭니다. 움직이면 바로 원래 카메라로 돌아옵니다. 1인칭에서는 그동안 3인칭으로 바뀝니다.",
+                "The camera shows the whole fight instead of following each teleport. Cinematic also slows time and moves in close when you cut down the last enemy. Moving returns the normal camera at once. In first person, the view switches to third person for that time."));
+
             WriteFailureNote(t);
-            Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult);
+            Im::BeginDisabled(settings->critEnergyNormalMult == defaults->critEnergyNormalMult && settings->flurryCamera == defaults->flurryCamera &&
+                settings->hitImpact == defaults->hitImpact && settings->hitJolt == defaults->hitJolt);
             if (Im::Button(t("전투 설정을 처음대로", "Reset combat settings"))) {
-                Store::Update([&](Core::UserSettings& s) { s.critEnergyNormalMult = defaults->critEnergyNormalMult; });
+                Store::Update([&](Core::UserSettings& s) {
+                    s.critEnergyNormalMult = defaults->critEnergyNormalMult;
+                    s.flurryCamera = defaults->flurryCamera;
+                    s.hitImpact = defaults->hitImpact;
+                    s.hitJolt = defaults->hitJolt;
+                });
             }
             Im::EndDisabled();
         }

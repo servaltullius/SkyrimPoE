@@ -57,6 +57,7 @@ namespace SkyrimPoE::Core
         std::uint32_t reqInt = 0;
         double manaCost = 0.0;
         std::uint32_t manaCostPerMinute = 0;
+        double manaPercentPerMinute = 0.0;
         double manaMultiplier = 0.0;          // +20 -> ×1.20
         double costMultiplier = 1.0;          // PoE2 비용 배수(예: 1.5)
         double attackSpeedMultiplier = 0.0;   // +200 -> ×3.00
@@ -70,6 +71,18 @@ namespace SkyrimPoE::Core
 
         [[nodiscard]] double GetStat(const std::string& key, double fallback = 0.0) const;
     };
+
+    // Efficiency's "less cost" is separate from the displayed support multiplier.
+    [[nodiscard]] inline double SupportFinalCostFactor(const GemLevelData& level) noexcept
+    {
+        const auto factor = 1.0 + level.GetStat("support_inspiration_cost_+%_final") * 0.01;
+        return factor > 0.0 ? factor : 0.0;
+    }
+    // Skyrim native casts and power attacks debit engine units after the fact.
+    [[nodiscard]] inline double SupportCostFactor(const GemLevelData& level) noexcept
+    {
+        return SupportFinalCostFactor(level) * level.costMultiplier;
+    }
 
     struct StatSetLevelData
     {
@@ -238,7 +251,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool FiresBolts(const std::string& gemId) const
         {
             const auto* gem = FindGem(gemId, 1);
-            return gem && gem->skillTypes.contains("CrossbowSkill");
+            return gem && (gem->skillTypes.contains("CrossbowSkill") || gemId == "gem.OilGrenade");
         }
         [[nodiscard]] const std::unordered_map<std::string, SkillEffectDefinition>& AllGems() const noexcept
         {

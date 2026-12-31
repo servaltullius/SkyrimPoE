@@ -2,6 +2,7 @@
 
 #include "core/CommandQueue.h"
 #include "core/DataPack.h"
+#include "core/FieldSpells.h"
 #include "core/NativeBinding.h"
 #include "core/SkillSystem.h"
 #include "core/SoundCues.h"
@@ -31,8 +32,10 @@ namespace SkyrimPoE::Runtime
     {
     public:
         // Main thread only. A missing floor must not grant a ground effect.
-        // from에서 direction(길이 1)으로 액터를 뺀 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다.
+        // from에서 direction(길이 1)으로 첫 벽이나 땅까지의 거리. 막히지 않으면 reach다. 액터와 바닥에 떨어진 물건은 지나간다.
         [[nodiscard]] static float WallDistance(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& direction, float reach);
+        // 두 점 사이를 막는 것의 이름. 막는 것이 없으면 빈 문자열
+        [[nodiscard]] static std::string WallBetween(RE::PlayerCharacter* player, const RE::NiPoint3& from, const RE::NiPoint3& to);
         [[nodiscard]] static float GroundZ(RE::PlayerCharacter* player, const RE::NiPoint3& position);
         static bool Install(
             Core::CommandQueue* queue,
@@ -46,6 +49,7 @@ namespace SkyrimPoE::Runtime
         {
             unsigned piercedEnemies = 0;
             double chainHitFactor = 1.0;
+            Core::NativeTempest tempest{};
         };
         [[nodiscard]] static NativeImpact CurrentNativeImpact(const RE::MagicItem* spell) noexcept;
 
@@ -58,6 +62,8 @@ namespace SkyrimPoE::Runtime
         // 설치할 수 없으면 플레이어에게 보일 까닭을, 되면 빈 문자열을 돌려준다. skipLoose가 false이면 바닥에 떨어진 물건도 막힌 것으로 본다.
         [[nodiscard]] static std::string_view TotemGroundProblem(RE::PlayerCharacter* player, const RE::NiPoint3& point,
             RE::FormID replacing, bool skipLoose = true);
+        // 이동 스킬이 내려설 수 있는 자리인가. 사이에 선 적과 바닥에 떨어진 물건은 지나간다. 길 위의 벽은 부르는 쪽이 몸 높이마다 따로 본다.
+        [[nodiscard]] static bool CanLand(RE::PlayerCharacter* player, const RE::NiPoint3& point);
         [[nodiscard]] static RE::NiPoint3 TotemAimPoint(RE::Actor* target);
         [[nodiscard]] static RE::NiPointer<RE::Actor> TraceTotemShot(const RE::NiPoint3& from,
             const RE::NiPoint3& unitDir, float range, RE::NiPoint3& end);
@@ -72,7 +78,13 @@ namespace SkyrimPoE::Runtime
         static void DrawStormCharge(std::uint64_t id, const RE::NiPoint3& at, const Core::StormCharge& charge);
         static void EndStormCharge(std::uint64_t id);
         // at에서 독이 터지고 그 아래 바닥으로 radius(스카이림 단위)까지 퍼진다. 주 갱신 스레드에서만 부른다.
+        // 냉기가 at에 닿은 뒤 그 아래 바닥에 남는 것. 크러스트는 언 땅의 얼음판이 깨져 들리고, 덩어리는 얼어 있던 몸이 깨져 떨어진다.
+        // direction은 날아온 방향이고 없어도 된다. 아래에 바닥이 없으면 그리지 않는다. 주 갱신 스레드에서만 부른다.
+        enum class FrostFloor : std::uint8_t { Crust, Rubble };
+        static void DrawFrostFloor(FrostFloor kind, const RE::NiPoint3& at, const RE::NiPoint3& direction, float radius);
         static void DrawPoisonBurst(const RE::NiPoint3& at, float radius);
+        // 원소와 독 화살이 at에 맞는 순간. 날아온 길의 자취와, 몸에 맞았으면(onBody) 그 자리의 섬광이나 서리를 그린다. 주 갱신 스레드에서만 부른다.
+        static void DrawBowHit(const Core::BowArrowHit& hit, const RE::NiPoint3& at, const RE::NiPoint3& direction, bool onBody);
         // at에서 반경 radius(스카이림 단위)로 터진 뒤에 남는 것을 그린다. 폭발 연출은 부르는 쪽이 따로 그린다.
         // 같은 자리의 앞선 여운이 아직 뚜렷하면 그리지 않는다. 주 갱신 스레드에서만 부른다.
         static void DrawLinger(Core::LingerKind kind, const RE::NiPoint3& at, float radius);
@@ -82,6 +94,7 @@ namespace SkyrimPoE::Runtime
         // 투사체를 하나라도 더 쏠 수 있는지. 추적 한도가 차면 거짓이다.
         [[nodiscard]] static bool HasProjectileRoom() noexcept;
         // Main thread: launch the projectile, nova or chain delivery for a ready spell. False when nothing was launched.
+        [[nodiscard]] static bool HitFieldTarget(const Core::TriggeredSpellCast& cast, RE::Actor* target);
         static bool LaunchSpellDelivery(
             const Core::TriggeredSpellCast& cast,
             const RE::NiPoint3& aimOrigin,
@@ -101,7 +114,8 @@ namespace SkyrimPoE::Runtime
             bool skipCenterShot,
             bool sealRepeat,
             float basePower = 1.0f,
-            bool metaFired = false);
+            bool metaFired = false,
+            Core::NativeTempest tempest = {});
 
         // 주 갱신 스레드: 플레이어가 방금 쏜 이 주문의 엔진 투사체(DLL이 쏜 발 제외) 가운데 가장 어린 발의 power.
         // 없으면 fallback. 이중 시전 power(설계-현황 4장: 2.5)를 추가 발·반복 발에 이어 주는 데 쓴다.
@@ -119,6 +133,7 @@ namespace SkyrimPoE::Runtime
         {
             RE::MagicSystem::CastingSource source;
             bool enabled;
+            Core::NativeTempest tempest{};
         };
         [[nodiscard]] static RecentEngineShot FindRecentEngineSpellShot(
             const RE::SpellItem* spell, float fallback, float scale = 1.0f, float maxAgeSec = kFreshEngineShotSec,
@@ -135,6 +150,9 @@ namespace SkyrimPoE::Runtime
         // 대상 하나를 고르는 스킬이 겨눈 액터. 적은 조준선 둘레에 있어야 하고 벽 뒤는 고르지 않는다.
         // 자신의 소환수는 겨눈 것이 없으면 가장 가까운 것을 고른다. 주 갱신 스레드에서만 부른다.
         enum class AimedAt { Enemy, OwnMinion };
+        [[nodiscard]] static bool IsOfferingTarget(RE::PlayerCharacter* player, RE::Actor* actor, bool choiceRules);
+        // Only a physical ray hit can initiate combat. Aim assistance is hostile-only.
+        [[nodiscard]] static RE::NiPointer<RE::Actor> FindDirectAim(const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
         [[nodiscard]] static RE::NiPointer<RE::Actor> FindAimed(AimedAt kind, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
 
         // 주 갱신 스레드 틱: SpellEcho 예약 반복 시전 + 8초 초과 만료 투사체 정리.

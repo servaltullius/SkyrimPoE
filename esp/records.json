@@ -59,14 +59,7 @@
             "type": "MagicEffectSound",
             "fields": {
               "Type": "SheathDraw",
-              "Sound": "03F208:Skyrim.esm"
-            }
-          },
-          {
-            "type": "MagicEffectSound",
-            "fields": {
-              "Type": "Release",
-              "Sound": "03F206:Skyrim.esm"
+              "Sound": "03F37A:Skyrim.esm"
             }
           }
         ]
@@ -1249,7 +1242,7 @@
     "ops": [
       {
         "field_path": "Name",
-        "value": "스킬 젬: 사이클론"
+        "value": "스킬 젬: 회오리바람"
       },
       {
         "field_path": "Model.File",
@@ -6820,7 +6813,7 @@
       },
       {
         "field_path": "Model.File",
-        "value": "Magic\\FXIceStormProjectile.nif"
+        "value": "SkyrimPoE\\vfx\\frost_bolt.nif"
       },
       {
         "field_path": "Sound",

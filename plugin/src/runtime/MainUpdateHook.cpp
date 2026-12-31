@@ -9,6 +9,7 @@
 #include "runtime/TrueHudBridge.h"
 #include "runtime/SkyUiTooltip.h"
 #include "runtime/UiBridge.h"
+#include "runtime/SkillMotion.h"
 
 #include <REL/Offset2ID.h>
 
@@ -62,6 +63,7 @@ namespace SkyrimPoE::Runtime
                 try {
                     // 회전 도중에 보존 모드로 들어오면 회전 정리를 맡을 갱신이 더는 돌지 않는다.
                     CycloneRuntime::StopNowOnMainThread(RE::PlayerCharacter::GetSingleton());
+                    SkillMotion::Cancel(RE::PlayerCharacter::GetSingleton());
                     TrueHudBridge::SuspendSpecialBarOnMainThread();
                     UiBridge::SuspendHudOnMainThread();
                     g_hudSuspended = true;

@@ -3,13 +3,16 @@
 #include "core/CharmSystem.h"
 #include "core/ContentFeatures.h"
 #include "core/DataPack.h"
+#include "core/EvasiveBuffs.h"
 #include "core/GrantedSkills.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
 #include "core/PassiveStatParser.h"
 #include "core/Rage.h"
+#include "core/SpiritSkills.h"
 #include "core/SkillBuffs.h"
 #include "core/Types.h"
+#include "core/Warcries.h"
 #include "core/WeaponClass.h"
 
 #include <algorithm>
@@ -118,6 +121,7 @@ namespace SkyrimPoE::Core
         bool inActiveMap = false;
         MapModSummary activeMapMods{};
 
+        WindDancerBonus windDancer{};
         SkillBuffs skillBuffs{};  // 순풍, 전쟁 깃발, 영혼 공물, 저격수의 징표
     };
 
@@ -129,7 +133,8 @@ namespace SkyrimPoE::Core
 
     [[nodiscard]] PoeSkillCosts ComputePoe2SkillCosts(double baseManaCost, double flatManaCostDelta,
         const PassiveStatTotals& passives, bool isAttack, bool isSpell, bool bloodMagic,
-        bool phylacteryWithoutEnergyShield = false, bool isMark = false, bool isChannelling = false) noexcept;
+        bool phylacteryWithoutEnergyShield = false, bool isMark = false, bool isChannelling = false,
+        double finalCostFactor = 1.0) noexcept;
 
     // PoB Modules/Common.lua:648-654 round(val) / round(val, dec)
     [[nodiscard]] double PobRound(double value) noexcept;
@@ -148,8 +153,18 @@ namespace SkyrimPoE::Core
         double elementalMult = 1.0;
         double linkedDamageIncPct{}, linkedSpeedIncPct{}, linkedCritIncPct{};
         double frenzyFirePct{}, frenzyColdPct{}, frenzyLightningPct{};
+        double attackSpeedIncPct{}, cooldownRecoveryIncPct{}, closeCombatPct{};
+        double finalCostFactor{ 1.0 };
+        double rageMeleeHit{}, attackSpeedBelowMaxRagePct{}, ancestralStrikeIntervalSec{};
+        double remnantPickupRangeIncPct{}, additionalRemnantChancePct{};
+        double deadlyHeraldMult{ 1.0 };
+        double durationMult = 1.0;
+        // A projected archer stays at the sprint origin even as the player moves.
+        std::optional<std::array<float, 3>> closeCombatOrigin;
+        [[nodiscard]] double CloseCombatMultiplier(double metres) const noexcept;
+        void ApplyCloseCombat(double metres, DamagePacket& hit, DamagePacket& ailments) const noexcept;
         void Include(const GemLevelData& level) noexcept;
-        [[nodiscard]] bool Active() const noexcept { return gainAsPhysicalPct != 0.0 || elementalMult != 1.0 || linkedDamageIncPct != 0.0 ||
+        [[nodiscard]] bool Active() const noexcept { return closeCombatPct != 0.0 || gainAsPhysicalPct != 0.0 || elementalMult != 1.0 || linkedDamageIncPct != 0.0 ||
             linkedSpeedIncPct != 0.0 || linkedCritIncPct != 0.0 || frenzyFirePct != 0.0 || frenzyColdPct != 0.0 || frenzyLightningPct != 0.0; }
         [[nodiscard]] double Factor(DamageType type) const noexcept
         {
@@ -387,9 +402,12 @@ namespace SkyrimPoE::Core
     // 사전 계산된 스킬 1건의 집계 스탯(불변 사본 내부)
     struct ComputedSkillStats
     {
+        // 검의 첫 적중은 엔진 무기 피해를 쓴다. 연결한 보조만 그 피해에 한 번 곱한다.
+        double swordPhysicalMult = 1.0, swordHitMult = 1.0, swordSpeedMult = 1.0;
         double supportPoisonChancePct = 0.0;
         HeavyStunCharges supportHeavyStunCharges;
         SupportDamage supportDamage;
+        WarcryGainBasis warcryGain;
         std::uint64_t gemInstanceId = 0;
         double gloryCost = 0.0;
         std::string gemId;
@@ -399,6 +417,21 @@ namespace SkyrimPoE::Core
 
         DamagePacket baseHitDamage;
         TargetAilmentHitDamage targetAilmentHitDamage;
+        // A single activation selects the packet for every target and both hands.
+        // Keep the three pre-target bases together for late conversion and extra damage.
+        struct AttackPacket
+        {
+            DamagePacket damage;
+            TargetAilmentHitDamage conditions;
+            WarcryGainBasis gain;
+        };
+        std::shared_ptr<const AttackPacket> ancestralHit, avatarHit;
+        [[nodiscard]] AttackPacket AttackDamage(bool ancestral, bool avatarFire) const noexcept
+        {
+            if (avatarFire && avatarHit) return *avatarHit;
+            if (ancestral && ancestralHit) return *ancestralHit;
+            return { baseHitDamage, targetAilmentHitDamage, warcryGain };
+        }
         double attackSpeedMult = 1.0;        // 사이클론 기본 배율(0.5 팩 3.0, 1.0 팩 3.3) × 보조/충전 배율
         double castSpeedMult = 1.0;          // 주문 시전 속도 배율(패시브 시전 속도 + 격분 충전 + 주문 메아리)
         double baseCritChancePct = 5.0;      // 무기 또는 주문 기본 치명타 + 추가 기본 치명타
@@ -412,6 +445,7 @@ namespace SkyrimPoE::Core
         [[nodiscard]] bool CostPerSecond() const noexcept { return channelBaseSpeed > 0.0; }
         double poeManaCost = 0.0;            // PoE 단위 스킬 비용
         double poeLifeCost = 0.0;
+        double manaPercentPerMinute{}, lifePercentPerMinute{};  // each uses its own maximum
         double cooldownSec = 0.0;            // 쿨다운(초)
         bool dealNoElemental = false;
         bool dealNoChaos = false;
@@ -457,6 +491,12 @@ namespace SkyrimPoE::Core
 
         double areaOfEffectMod = 1.0;
         double exactAreaOfEffectMod = 1.0;
+        double ancestralAreaOfEffectMod = 1.0;
+        double aftershockAreaMod = 1.0, ancestralAftershockAreaMod = 1.0;
+        [[nodiscard]] double AftershockAreaMod(bool ancestral) const noexcept
+        {
+            return ancestral ? ancestralAftershockAreaMod : aftershockAreaMod;
+        }
 
         // 스킬별 원소 관통(저항 감소 %, 스냅숏 전역 관통과 별도)
         bool elementalPenetration = false;
@@ -549,6 +589,9 @@ namespace SkyrimPoE::Core
         double piercedEnemies = 0.0;
         SupportDamage supportDamage;
         double totemDamageIncPct{};
+        WarcryEmpowerment warcry;
+        bool shieldAttack{};  // A shield is an off-hand source, not a second weapon.
+        double physicalMore = 1.0;  // Applied to final physical damage after conversions and gains.
     };
 
     // PoE 스킬의 공격·주문 식과 같은 증가 항을 스냅숏마다 한 번 모은 것.
@@ -584,6 +627,7 @@ namespace SkyrimPoE::Core
     // 결정 118, 137(다): 엔진 포인터를 일절 담지 않는 완전 불변 읽기 전용 스탯 사본.
     struct StatSnapshot
     {
+        double localShieldArmour{}, localShieldEvasion{};
         std::uint64_t version = 0;
         SkillLevelBonuses requiredAttributeSkillLevels{};
         int allSkillQuality = 0;
@@ -593,6 +637,9 @@ namespace SkyrimPoE::Core
             return static_cast<std::uint8_t>(std::clamp(gemQuality + allSkillQuality, 0, 255));
         }
         std::vector<GrantedSkillPlan> grantedSkills;
+        std::optional<EvasiveBuff> windDancer, ghostDance;
+        double windEvasionMultiplier = 1.0;
+        double deflectionPerEvasion = 0.0;
         DamagePacket grantedAttackBase;
         double grantedAttackCritChancePct = 0;
         double grantedAttackCritMultiplier = 1.0;
@@ -620,6 +667,7 @@ namespace SkyrimPoE::Core
         bool mainHandAxe = false;
         std::uint16_t rage = 0;
         RageParameters rageParameters;
+        SpiritSkills spirit;
         unsigned nearbyBlades = 0;
         double physicalThorns = 0.0;
         double openingThornsExtra = 0.0;
@@ -678,11 +726,12 @@ namespace SkyrimPoE::Core
         std::array<WeaponLocalStats, static_cast<std::size_t>(AttackHand::Count)> weaponLocal{};
         NativeHitBonuses nativeHits{};
         NativeHitBonuses offHandHits{};  // 쌍수의 왼손 적중. 무기 종류 노드만 다르다
+        NativeHitBonuses shieldHits{};
         [[nodiscard]] const NativeHitBonuses& NativeHits(bool offHand) const noexcept { return offHand ? offHandHits : nativeHits; }
         [[nodiscard]] double RageDamageFactor() const noexcept
         {
             // #60964 scales the inherent Rage bonus, not the count used for thresholds.
-            const double strength = 1.0 + passiveAilments.rageEffectPerBladeIncPct * nearbyBlades / 100.0;
+            const double strength = 1.0 + (passiveAilments.rageEffectPerBladeIncPct * nearbyBlades + spirit.rageEffectPct) / 100.0;
             return 1.0 + (passiveAilments.HasRestraint() ? 0.70 : 1.0) * strength * rage / 100.0;
         }
         std::uint8_t tailwind = 0;
@@ -802,6 +851,16 @@ namespace SkyrimPoE::Core
         std::array<bool, kEquipSlotCount> gearSlotActive{};
         std::array<bool, kEquipSlotCount> gearSlotReqFailed{};
 
+        // An untracked vanilla weapon need not have an active PoE gear slot. Only a
+        // failed requirement on a weapon actually used in this attack disqualifies it.
+        [[nodiscard]] bool AttackHandsReady(bool left, bool paired) const noexcept
+        {
+            const auto main = static_cast<std::size_t>(EquipSlot::MainHand);
+            const auto off = static_cast<std::size_t>(EquipSlot::OffHand);
+            return ((left && !paired) || !gearSlotReqFailed[main]) &&
+                ((!left && !paired) || !gearSlotReqFailed[off]);
+        }
+
         // 9칸 슬롯별 스탯 및 발동 젬 안 주문 젬(instanceId -> ComputedSkillStats)
         std::array<ComputedSkillStats, kSkillSlotCount> slotStats{};
         double bowBaseCritChancePct = 0.0;
@@ -834,6 +893,7 @@ namespace SkyrimPoE::Core
         std::uint64_t requestedSpirit = 0;
         std::uint32_t maxSpirit = 0;
         std::uint32_t reservedSpirit = 0;
+        bool missingLinkedSkill = false;
 
         // P4b 4.4 [잠정 272]: 켠 뒤의 전체 요청 예약(부족으로 꺼져 있던 요청 포함)이 최대 Spirit을 넘으면 켜기를 거절한다.
         [[nodiscard]] constexpr bool RequestFitsSpirit() const noexcept { return requestedSpirit <= maxSpirit; }
@@ -855,6 +915,7 @@ namespace SkyrimPoE::Core
         void SetTotemState(const TotemPresence& presence);
         void SetCharges(const PerCharge<std::uint8_t>& counts);
         void SetRage(std::uint16_t count);
+        void SetWindDancer(const WindDancerBonus& bonus);
         void SetSkillBuffs(const SkillBuffs& buffs);
         void SetPurpleFlames(std::uint8_t count, double extraChaosPct);
         void SetNearbyBlades(unsigned count);

@@ -128,6 +128,15 @@ namespace SkyrimPoE::Core
         }
     };
 
+    enum class NativeSpellPayment : std::uint8_t { Hand, Meta };
+
+    // 손 시전에서 엔진은 기본 매지카를 직접 뺀다. 집중은 초당 소모를 그대로 두고,
+    // 일회성 시전은 기존 차액 예약 기준(1% 초과)을 계산·미리보기에도 같이 쓴다.
+    [[nodiscard]] inline double NativeHandCostMultiplier(double factor, bool fireAndForget) noexcept
+    {
+        return fireAndForget && std::isfinite(factor) && factor > 1.01 ? std::min(factor, 4.0) : 1.0;
+    }
+
     struct NativeSpellAugmentStats
     {
         double poisonChancePct = 0.0;
@@ -167,6 +176,7 @@ namespace SkyrimPoE::Core
         double castSpeedMoreMult = 1.0;
         double areaMult = 1.0;
         double manaCostMult = 1.0;
+        bool manaCostFloor{};  // 원본 기본 비용이나 집중의 연속 소모 때문에 배율을 그대로 쓸 수 없음
         NativeHitKind hitKind{};  // 보조 젬 호환 판정과 같은 태그로 정한 적중의 성격(결정 410)
 
         std::vector<NativeSupportEvalRow> supportRows;
@@ -180,7 +190,7 @@ namespace SkyrimPoE::Core
     [[nodiscard]] std::unordered_set<std::string> InferNativeAttackSkillTypes(NativeAttackKind kind);
     [[nodiscard]] NativeAttackAugmentStats ComputeNativeAttackAugment(
         const SkillSlot& slot, const DataPack& pack, std::uint32_t generation = 1,
-        const GemReadyCheck& readyOverride = {}, const StatSnapshot* requirements = nullptr);
+        const GemReadyCheck& readyOverride = {}, const StatSnapshot* requirements = nullptr, bool usedByClone = false);
     [[nodiscard]] std::string FormatSpellBindingId(std::string_view pluginName, std::uint32_t localFormId);
     [[nodiscard]] std::optional<ParsedSpellKey> ParseSpellBindingId(std::string_view bindingId);
 
@@ -243,5 +253,6 @@ namespace SkyrimPoE::Core
         const DataPack& pack,
         const StatSnapshot* snap,
         bool enforceRequirements,
-        std::uint32_t generation = 1);
+        std::uint32_t generation = 1,
+        NativeSpellPayment payment = NativeSpellPayment::Hand);
 }

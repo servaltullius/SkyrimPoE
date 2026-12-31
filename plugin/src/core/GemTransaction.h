@@ -264,8 +264,15 @@ namespace SkyrimPoE::Core
     struct Gen1JewellerTarget
     {
         GemKind kind = GemKind::Unknown;  // 스카이림 원본 주문은 Spell로 넘긴다
-        bool insideMeta = false;          // 메타 젬 소켓에 담긴 주문 젬·원본 주문
+        bool insideMeta = false;          // 소켓에 담긴 스킬 젬·원본 주문
         bool itemGranted = false;         // 아이템이 주는 스킬(소켓 수가 스킬 레벨로 정해짐)
+
+        // The transaction writes the root count only. A child must always be
+        // removed first, including a mark in a Power rather than a Trigger.
+        [[nodiscard]] static constexpr Gen1JewellerTarget Socketed(GemKind child) noexcept
+        {
+            return { .kind = child, .insideMeta = child != GemKind::Support };
+        }
     };
 
     // 판정 순서: 화폐 값 → 아이템 부여 → 메타에 담김 → 보조 → 모르는 젬 → 이미 그 수 이상. dryRun이면 젬을 바꾸지 않는다.

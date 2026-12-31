@@ -13,6 +13,7 @@ namespace SkyrimPoE::Core
         std::scoped_lock lock(mutex_);
         state_.rechargeDelay = rule.rechargeDelaySeconds *
             ((std::isfinite(rechargeDelayMultiplier) && rechargeDelayMultiplier >= 0.0) ? rechargeDelayMultiplier : 1.0);
+        if (!rechargeEnabled) protectedSeconds_ = 0.0;
         state_.rechargeRate = rechargeEnabled
             ? (rule.rechargePercentPerMinute / (60.0 * 100.0)) *
                 ((std::isfinite(rechargeRateMultiplier) && rechargeRateMultiplier >= 0.0) ? rechargeRateMultiplier : 1.0)
@@ -24,6 +25,7 @@ namespace SkyrimPoE::Core
         const double clamped = (std::isfinite(newMax) && newMax > 0.0) ? newMax : 0.0;
         std::scoped_lock lock(mutex_);
         state_.max = clamped;
+        if (state_.current >= clamped) protectedSeconds_ = 0.0;
         if (!initialized_) {
             // 최초 초기화 시에만 만충전하고, 이후 0 -> >0 장비 착탈 시에는 정상 재충전 규칙을 따른다.
             state_.current = clamped;
@@ -41,6 +43,7 @@ namespace SkyrimPoE::Core
         state_.max = clamped;
         state_.current = clamped;
         recharging_ = false;
+        protectedSeconds_ = 0.0;
         state_.timeSinceLastHit = state_.rechargeDelay;
         initialized_ = true;
     }
@@ -53,6 +56,7 @@ namespace SkyrimPoE::Core
         state_.timeSinceLastHit = 0.0;
         initialized_ = false;
         recharging_ = false;
+        protectedSeconds_ = 0.0;
     }
 
     void EnergyShieldPool::Recover(double amount)
@@ -62,6 +66,29 @@ namespace SkyrimPoE::Core
         }
         std::scoped_lock lock(mutex_);
         state_.current = std::min(state_.max, state_.current + amount);
+        if (state_.current >= state_.max) protectedSeconds_ = 0.0;
+    }
+
+    bool EnergyShieldPool::BeginConvalescence(double seconds)
+    {
+        std::scoped_lock lock(mutex_);
+        if (!std::isfinite(seconds) || seconds <= 0 || protectedSeconds_ > 0 ||
+            !(state_.rechargeRate > 0) || state_.current >= state_.max) return false;
+        state_.timeSinceLastHit = state_.rechargeDelay;
+        protectedSeconds_ = seconds;
+        return true;
+    }
+
+    bool EnergyShieldPool::Convalescing() const
+    {
+        std::scoped_lock lock(mutex_);
+        return protectedSeconds_ > 0.0;
+    }
+
+    void EnergyShieldPool::EndConvalescence()
+    {
+        std::scoped_lock lock(mutex_);
+        protectedSeconds_ = 0.0;
     }
 
     EnergyShieldAbsorbResult EnergyShieldPool::AbsorbDamage(
@@ -77,7 +104,7 @@ namespace SkyrimPoE::Core
             isChaos,
             state_.current,
             ailment);
-        if (res.newEnergyShield < state_.current) {
+        if (res.newEnergyShield < state_.current && protectedSeconds_ <= 0.0) {
             recharging_ = false;
             state_.timeSinceLastHit = 0.0;
         }
@@ -94,6 +121,10 @@ namespace SkyrimPoE::Core
         if (state_.max <= 0.0) {
             return false;
         }
+        if (protectedSeconds_ > 0.0) {
+            state_.timeSinceLastHit = std::max(state_.timeSinceLastHit, state_.rechargeDelay);
+            protectedSeconds_ = std::max(0.0, protectedSeconds_ - deltaSec);
+        }
         state_.timeSinceLastHit += deltaSec;
         if (state_.timeSinceLastHit > state_.rechargeDelay && state_.current < state_.max) {
             const double rechargeSec = std::min(deltaSec, state_.timeSinceLastHit - state_.rechargeDelay);
@@ -101,6 +132,7 @@ namespace SkyrimPoE::Core
             const bool started = gain > 0 && !recharging_;
             state_.current = std::min(state_.max, state_.current + gain);
             recharging_ = gain > 0 && state_.current < state_.max;
+            if (state_.current >= state_.max) protectedSeconds_ = 0.0;
             return started;
         }
         recharging_ = false;

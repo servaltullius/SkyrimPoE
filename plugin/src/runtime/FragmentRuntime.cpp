@@ -5,6 +5,7 @@
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/BowGemRuntime.h"
+#include "runtime/BowExpansionRuntime.h"
 #include "runtime/CameraShake.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModelEffects.h"
@@ -62,6 +63,8 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
         void Aim(RE::PlayerCharacter* player, Core::Fragment& fragment, const Core::ReachPoint& direction)
         {
             fragment.direction = direction;
+            fragment.flight.source.direction = { static_cast<float>(direction.x), static_cast<float>(direction.y),
+                static_cast<float>(direction.z) };
             fragment.reach = ProjectileRuntime::WallDistance(player, ToNi(fragment.at), ToNi(direction),
                 static_cast<float>(RangeLeft(fragment.flight)));
         }
@@ -107,6 +110,7 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             const float radius = static_cast<float>(shot.gemStats->radiusSkyrim * shot.supports.AttackRadiusMultiplier(*shot.stats));
             const auto center = ProjectileGeometry::ActorAimCenter(frozen);
             ModelEffects::Play(ModelEffects::kFragmentShatter, center, radius / ModelEffects::kModelRadius, Core::kFragmentShatterSec);
+            ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Rubble, center, center - player->GetPosition(), radius);
             SoundEffects::Play(Core::SoundCue::FragmentShatter, center);
             const double damage = Core::BowRecordedDamage(burst, critical.damageMult) * shot.supports.areaDamageMult;
             unsigned hits = 0;
@@ -128,6 +132,10 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             const auto& shot = *merged.hit.shot;
             const double travel = merged.hit.flight.travel.Total();
             const auto critical = Core::BowCriticalAt(shot, travel);
+            if (shot.gemStats->effect == Core::BowGemEffect::IncendiaryShot) {
+                BowExpansionRuntime::Incendiary(target.get(), merged, critical);
+                return;
+            }
             const bool frozen = AilmentRuntime::IsFrozen(merged.target);
             if (!BowGemRuntime::SecondaryHit(shot, target.get(), merged.damage * critical.damageMult, critical, pack, *shot.stats,
                     travel, merged.hitDamage / merged.damage, nullptr, merged.aimed, merged.piercedEnemies)) return;
@@ -165,7 +173,8 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
         for (unsigned i = 1; i < shot->fragments; ++i) {
             auto piece = fragment;
             piece.speed = base->data.speed * bolt.source.speedMultiplier * speed(Random());
-            Aim(player, piece, Core::ScatterFragment(fragment.direction, scatter(Random()), scatter(Random())));
+            Aim(player, piece, Core::ScatterFragment(fragment.direction, scatter(Random()), scatter(Random()),
+                shot->gemStats->fragments->yawDeviation));
             launched.push_back(std::move(piece));
         }
         // 모델은 수평으로 앞을 보므로, 위아래로 겨눈 만큼 up을 눕힌다.
@@ -174,7 +183,7 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
             Core::FloorNormal{ -forward.x / flat * forward.z, -forward.y / flat * forward.z, flat } : Core::FloorNormal{};
         ModelEffects::Play(ModelEffects::kFragmentShot, origin, 1.0f, Core::kFragmentShotSec, forward, up);
         SoundEffects::Play(Core::SoundCue::FragmentShot, origin);
-        CameraShake::Play(Core::ShakeKind::CrossbowShot, origin);
+        if (!shot->mirage) CameraShake::Play(Core::ShakeKind::CrossbowShot, origin);
         std::scoped_lock lock(g_mutex);
         g_counts.launched += static_cast<unsigned>(launched.size());
         std::ranges::move(launched, std::back_inserter(g_fragments));
@@ -210,9 +219,11 @@ namespace SkyrimPoE::Runtime::FragmentRuntime
                 contacts.clear();
                 const bool flies = Core::AdvanceFragment(fragment, deltaSec, targets, roll, contacts);
                 for (const auto& contact : contacts) {
-                    Land({ .shotId = fragment.shotId, .shot = fragment.shot, .flight = contact.flight, .applyEffects = true },
-                        contact.target, contact.target == fragment.aimed);
+                    const auto before = next.size();
                     if (contact.branch) Branch(player, fragment, contact, targets, next);
+                    Land({ .shotId = fragment.shotId, .shot = fragment.shot, .flight = contact.flight, .applyEffects = true,
+                            .continued = contact.pierced || next.size() != before },
+                        contact.target, contact.target == fragment.aimed);
                 }
                 if (flies) next.push_back(std::move(fragment));
             }

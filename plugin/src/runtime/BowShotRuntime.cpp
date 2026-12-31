@@ -281,7 +281,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     if (playerWeapon && e.arrow && HooksInstalled()) {
                         const auto* enchant = projectile->As<RE::ArrowProjectile>()->GetArrowRuntimeData().enchantItem;
                         if (!enchant) enchant = data.enchantItem ? data.enchantItem : data.weaponSource->formEnchanting;
-                        if (enchant && (!shot || !shot->rain)) NativeAttackRuntime::NoteBowEnchantedArrow(e.handle,
+                        if (enchant && (!shot || (!shot->rain && !shot->PlacesField()))) NativeAttackRuntime::NoteBowEnchantedArrow(e.handle,
                             Core::ToSkyrimWeaponKind(WeaponType(data.weaponSource)), e.weapon, Id(enchant), epoch,
                             shot && !shot->nativeShot ? std::optional{shot->projectileAilmentChanceIncPct} : std::nullopt);
                     }
@@ -301,7 +301,8 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                             flight.source.speedMultiplier = speedMultiplier;
                             flight.source.range = range;
                             const bool volley = !shot->rain && !g_shot.volleyQueued &&
-                                (shot->supports.additionalProjectiles != 0 || shot->repeats || shot->fragments != 0);
+                                (shot->supports.additionalProjectiles != 0 || shot->repeats || shot->fragments != 0 ||
+                                    shot->CanPrepare());
                             if (BowCombatRuntime::Attach(bound, e.handle, std::move(flight), volley))
                                 g_shot.volleyQueued |= volley;
                         }
@@ -356,6 +357,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                     e.handle = self->GetHandle().native_handle();
                     layer = collidable ? collidable->GetCollisionLayer() : RE::COL_LAYER::kUnidentified;
                     e.hit = ClassifyImpact(target, layer);
+                    if (e.handle && HooksInstalled()) BowCombatRuntime::Intercept(e.handle, point, epoch);
                     auto& rt = self->GetProjectileRuntimeData();
                     engineDistance = rt.distanceMoved;
                     if (e.hit == Hit::Actor) {
@@ -377,15 +379,15 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
                                     child->flight.source.direction);
                                 travel = {d[0], d[1], d[2]};
                             }
-                            if (child && child->shot->rain && !child->suppressed && playerOwned && !selfHit &&
+                            if (child && (child->shot->rain || child->shot->PlacesField()) && !child->suppressed && playerOwned && !selfHit &&
                                 !SkillExecution::IsAllyOfPlayer(player, actor)) {
                                 // Treat the first contact like terrain before the engine applies
                                 // block, armour, poison or enchantment to the targeting arrow.
                                 auto center = point;
                                 center.z = actor->GetPosition().z;
-                                BowCombatRuntime::Terrain(e.handle, center, epoch, engineDistance);
+                                BowCombatRuntime::Terrain(e.handle, center, epoch, engineDistance, true);
                             }
-                            if (child && (child->suppressed || child->shot->rain)) {
+                            if (child && (child->suppressed || child->shot->rain || child->shot->PlacesField())) {
                                 // 엔진이 물리 HitData와 별도로 적용하는 마법부여·독도 이 파생 화살에서 끝낸다.
                                 auto& arrow = self->GetArrowRuntimeData();
                                 arrow.enchantItem = nullptr;
@@ -584,7 +586,7 @@ namespace SkyrimPoE::Runtime::BowShotRuntime
         const auto event = flight.retriedBody ? Kind::RetryLaunch : Kind::ChildLaunch;
         if (!BowCombatRuntime::Attach(shot, handle, std::move(flight), false)) return false;
         if (enchantment) {
-            if (const auto snapshot = BowCombatRuntime::Find(shot); snapshot && !snapshot->nativeShot)
+            if (const auto snapshot = BowCombatRuntime::Find(shot); snapshot && !snapshot->nativeShot && !snapshot->PlacesField())
                 NativeAttackRuntime::NoteBowEnchantedArrow(handle, Core::SkyrimWeaponKind::Bow, snapshot->weaponId,
                     enchantment, epoch, snapshot->projectileAilmentChanceIncPct);
         }

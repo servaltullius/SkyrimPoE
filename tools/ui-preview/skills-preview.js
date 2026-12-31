@@ -19,12 +19,12 @@
       spark: { gemId: "gem.Spark", name: "전기불꽃", kind: "spell", help: "땅을 따라 불규칙하게 퍼지는 전기 불꽃 6발을 뿌립니다.", socketCount: 2, avgDamage: 96, manaCost: 12, projectiles: 6 },
       // 날아가 맞는 피해와 폭발 피해(areaDamage)가 따로인 스킬. 범위 피해 보조는 폭발에만 걸린다.
       fireball: { gemId: "gem.Fireball", name: "화염구", kind: "spell", help: "화염구를 쏩니다. 적이나 벽에 맞으면 터지며 주변에 화염 피해를 줍니다.", socketCount: 2, avgDamage: 11, areaDamage: 120, manaCost: 10 },
-      castOnCrit: { gemId: "gem.CastOnCriticalStrike", name: "치명타 시 시전", kind: "trigger", help: "켜 두면 주문과 사이클론의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.", socketCount: 3 },
+      castOnCrit: { gemId: "gem.CastOnCriticalStrike", name: "치명타 시 시전", kind: "trigger", help: "켜 두면 주문과 회오리바람의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.", socketCount: 3 },
       arcticArmour: { gemId: "gem.ArcticArmour", name: "한기의 방어구", kind: "aura", help: "켜 두면 얼음 방벽이 최대 10단계까지 쌓입니다. 근접 공격을 맞으면 한 단계를 써서 때린 적에게 냉기 피해를 줍니다.", socketCount: 1, spirit: 25 },
       ironWard: { gemId: "gem.IronWard", name: "철의 수호", kind: "guard", help: "켜 두면 방어도가 줄여 준 물리 피해를 저장합니다(방패나 무기로 막은 타격은 제외). 포효 키를 누르면 저장한 피해를 주변에 터뜨립니다.", socketCount: 1, spirit: 30, power: true },
       timeOfNeed: { gemId: "gem.TimeOfNeed", name: "긴요한 시기", kind: "aura", help: "켜 두면 5초마다 생명력을 회복하고 원소 상태 이상을 없앱니다.", socketCount: 1, spirit: 30 },
       heraldIce: { gemId: "gem.HeraldOfIce", name: "얼음의 전령", kind: "herald", help: "켜 둔 동안 얼어붙은 적을 무기로 처치하면, 반경 1.6m에 그 타격 피해의 102%를 냉기로 줍니다. 냉기 마법이 부여된 무기로 계속 때리면 적이 얼어붙습니다.", socketCount: 1, spirit: 30 },
-      cyclone: { gemId: "gem.Cyclone", name: "사이클론", kind: "attack_melee", help: "강공격을 누르고 있는 동안 돌면서 주변 적을 계속 벱니다. 근접 무기가 필요합니다.", socketCount: 2, avgDamage: 231, manaCost: 9 },
+      cyclone: { gemId: "gem.Cyclone", name: "회오리바람", kind: "attack_melee", help: "강공격을 누르고 있는 동안 돌면서 주변 적을 계속 벱니다. 근접 무기가 필요합니다.", socketCount: 2, avgDamage: 231, manaCost: 9 },
       echo: { gemId: "sup.SpellEcho", name: "주문 메아리", kind: "support", help: "주문이 한 번 더 터지고, 그때 범위가 40% 넓습니다. 시전 속도가 느려집니다. 비용 ×1.5.", effect: "한 번 더 터짐, 시전 속도 -30%", costMult: 1.5, repeats: 1 },
       conc: { gemId: "sup.ConcentratedArea", name: "범위 집중", kind: "support", help: "범위 피해가 40% 커집니다. 대신 범위가 50% 좁아집니다. 비용 ×1.2.", effect: "범위 피해 +40%, 범위 -50%", costMult: 1.2, areaDamageMult: 1.4, areaMult: 0.71 },
       pierce: { gemId: "sup.Pierce1", name: "관통 I", kind: "support", gemFamily: "Pierce", help: "투사체가 적 하나를 꿰뚫습니다. 꿰뚫은 뒤에는 피해가 20% 줄어듭니다.", effect: "적 하나 관통, 관통 뒤 피해 -20%", piercedMult: 0.8 },
@@ -66,7 +66,9 @@
     const rewards = [];
     const quickIds = ["sup.Multishot1", "sup.Pierce1"];
     const gems2Scene = GENERATION === 1 && options.get("gems2") === "1";
-    const weapon = options.get("weapon") || (bowScene || comparisonScene || gems2Scene || starterScene ? "bow" : "sword");
+    // 개발용 세 장면은 정식 0.5 팩과 섞지 않는다. 결정 106대로 스킬을 빼도 안에 든 젬은 보존한다.
+    const heldScene = GENERATION === 1 && options.get("held") === "1";
+    const weapon = options.get("weapon") || (bowScene || comparisonScene || gems2Scene || starterScene || heldScene ? "bow" : "sword");
     const magicka = Number(options.get("magicka") ?? 40);
     const health = Number(options.get("health") ?? 100);
     const bloodMagic = options.get("bloodMagic") === "1";
@@ -103,11 +105,12 @@
       const magickaCost = bloodMagic ? 0 : cost;
       const healthCost = bloodMagic ? cost : 0;
       const passiveDamageMult = 1.35;  // 결정 410: 연결한 원본 공격이 받는 노드·장비 배율
-      const weaponDamageMult = bow ? weapon === "bow" ? 1.45 : 1 : weapon === "sword" ? 1.45 : 1;  // 결정 554: 든 무기의 옵션
+      const weaponMatch = weapon === (bow ? g.firesBolts ? "crossbow" : "bow" : "sword");
+      const weaponDamageMult = weaponMatch ? 1.45 : 1;  // 결정 554: 든 무기의 옵션
       return { ...slam, passiveDamageMult, weaponDamageMult,
         hitDamageMult: Math.round((GEMS[g.gemId]?.hitDamageMult || 1) * mult * bowDamage * passiveDamageMult * weaponDamageMult * 100) / 100,
         costMult, input, resolved: resolvedSlot === i, assigned: assigned === i, resolvedSlot, candidates: candidates.length,
-        weaponMismatch: bow ? weapon !== "bow" : weapon !== "sword" && resolvedSlot === i,
+        weaponMismatch: !weaponMatch && (bow || resolvedSlot === i),
         resourceKnown: hooksMissing || options.get("loading") !== "1", hooksMissing,
         magickaCost, healthCost, insufficientMagicka: magicka + 1e-6 < magickaCost, insufficientHealth: healthCost > 0 && health - healthCost < 1,
         pierceCount: g.socketedGems.some(c => c.gemFamily === "Pierce") ? 1 : 0 };
@@ -159,7 +162,11 @@
       slots[1].gem.socketedGems.push(supportChild(GEMS["sup.DeadlyHerald"], 1));
       inputAssignments.bowRelease = 0;
     }
-    const weaponUnmet = (gem) => unarmed && gem.kind === "herald";
+    const weaponUnmet = (gem) => {
+      if (gem.gemId !== "gem.ProjectedMirage") return unarmed && gem.kind === "herald";
+      const child = gem.socketedGems.find(g => g.kind !== "support");
+      return !!child && weapon !== (child.firesBolts ? "crossbow" : "bow");
+    };
 
     const bag = [
       { ...GEMS.spark, level: 7, tracked: true, uniqueId: nextUnique++ },
@@ -193,6 +200,34 @@
       for (const gem of packGems.filter(g => g.kind === "support")) {
         for (let n = 0; n < (gem.gemId === "sup.Brutality1" ? 3 : 1); ++n) bag.push({ ...gem, level: 1, tracked: n === 0, uniqueId: nextUnique++ });
       }
+    }
+    if (heldScene) {
+      slots.fill(null);
+      bag.length = 0;
+      const add = (id, name, kind, help, extra) => {
+        const gemId = "gem." + id;
+        return GEMS[gemId] = { gemId, name, kind, help, socketCount: 2, ...extra };
+      };
+      const parents = [
+        add("Blasphemy", "신성 모독", "trigger", "담은 저주를 주위의 적에게 겁니다. 저주 하나에 정신력 60을 점유합니다."),
+        add("ProjectedMirage", "투사된 신기루", "trigger", "무기를 들고 질주를 시작하면 신기루가 담은 활·석궁 공격을 사용합니다.", { spirit: 60 }),
+        add("Pounce", "급습", "power", "도약해 가장 희귀한 적에게 징표를 겁니다. 징표를 담지 않으면 포식자의 징표를 겁니다."),
+        GEMS.castOnCrit,
+      ];
+      parents.forEach((base, i) => { slots[i] = { gem: gemNode(base, 12), auraRequested: false }; });
+      const carry = (base, level = 1, socketedGems = []) => bag.push({ ...base, level, tracked: true,
+        uniqueId: nextUnique++, instanceId: nextInstance++, socketedGems });
+      GEMS["sup.ProlongedDuration2"] = { gemId: "sup.ProlongedDuration2", name: "지속시간 연장 II",
+        help: "효과 지속시간 35% 증폭", kind: "support", gemFamily: "Prolonged Duration" };
+      const despair = add("Despair", "절망", "spell", "적의 카오스 저항을 낮춥니다.");
+      const gas = add("GasArrow", "가스 화살", "attack_bow", "가스가 적을 중독시킵니다. 점화하면 폭발합니다.");
+      const freezing = add("FreezingMark", "동결의 징표", "power", "징표가 찍힌 적이 얼면 냉기 피해를 얻습니다.");
+      for (const base of [despair, gas, freezing]) carry(base, 12, [supportChild(GEMS["sup.ProlongedDuration2"], 1)]);
+      carry(add("ElementalWeakness", "원소 약화", "spell", "적의 모든 원소 저항을 낮춥니다."));
+      carry(add("IncendiaryShot", "소이 사격", "attack_bow", "날아가면서 갈라지는 화염 볼트를 장전합니다.", { firesBolts: true }));
+      carry(add("SnipersMark", "저격수의 징표", "power", "징표를 소모하면 치명타 피해가 증가합니다."));
+      // 동일한 젬도 안에 보조가 든 개체와 빈 개체를 서로 구분한다.
+      for (const base of [despair, gas, freezing, GEMS.spark, GEMS["sup.MagnifiedArea1"], GEMS.pierce]) carry(base);
     }
     if (options.get("sockets")) slots[0].gem.socketCount = Number(options.get("sockets"));
     if (options.get("empty") === "1") {
@@ -244,7 +279,14 @@
       need: { nextRecoverySec: 4, recoveries: 0 },
     };
 
+    function missingHeld(gem) {
+      const matches = heldFamilies[gem.gemId];
+      return !!matches && reservable(gem) && gem.socketedGems.filter(child => matches(child) && !child.reason).length !== 1;
+    }
+
     function spiritCostOf(gem) {
+      if (missingHeld(gem)) return 0;
+      if (gem.gemId === "gem.Blasphemy" || gem.gemId === "gem.ProjectedMirage") return 60;
       if (gem.kind === "trigger") return 20;
       const base = gemById(gem.gemId);
       if (!base || !base.spirit) return 0;
@@ -255,25 +297,43 @@
       return gem.kind === "aura" || gem.kind === "herald" || gem.kind === "guard" || gem.kind === "trigger";
     }
 
-    // 켜진 칸을 칸 순서대로 정신력에 넣는다. 넘치면 그 칸은 '켜 두었지만 적용 안 됨'이 된다.
+    // StatEngine removes reservations from the end until the prefix fits.
+    // Inserting a gem can restore an earlier request and displace later slots.
     function resolveSpirit() {
       let used = 0;
       const active = new Set();
-      slots.forEach((s, i) => {
-        if (!s || !s.auraRequested || !reservable(s.gem) || weaponUnmet(s.gem)) return;
+      for (const [i, s] of slots.entries()) {
+        if (!s || !s.auraRequested || !reservable(s.gem) || weaponUnmet(s.gem) || missingHeld(s.gem)) continue;
         const cost = spiritCostOf(s.gem);
-        if (used + cost <= SPIRIT_MAX) {
-          used += cost;
-          active.add(i);
-        }
-      });
+        if (used + cost > SPIRIT_MAX) break;
+        used += cost;
+        active.add(i);
+      }
       return { used, active };
     }
 
     // 게임의 PreviewSpiritToggle처럼, 맞지 않는 무기로 꺼진 젬의 몫까지 더해 켤 수 있는지 본다.
     function spiritIfOn(slot, spirit) {
       const requested = slots.reduce((sum, s) => sum + (s && reservable(s.gem) && (s.auraRequested || s === slot) ? spiritCostOf(s.gem) : 0), 0);
-      return { requested, reserved: spirit.used + spiritCostOf(slot.gem), blocked: weaponUnmet(slot.gem) ? "맞는 무기를 들어야 켤 수 있습니다." : "" };
+      const missingLinkedSkill = missingHeld(slot.gem);
+      const blocked = missingLinkedSkill ? (slot.gem.gemId === "gem.Blasphemy"
+        ? "요구치를 충족한 저주 스킬 젬을 하나 끼우세요." : "요구치를 충족한 원거리 공격 젬을 하나 끼우세요.")
+        : weaponUnmet(slot.gem) ? "맞는 무기를 들어야 켤 수 있습니다." : "";
+      return { requested, reserved: spirit.used + (blocked ? 0 : spiritCostOf(slot.gem)),
+        blocked, missingLinkedSkill, weaponBlocked: weaponUnmet(slot.gem) };
+    }
+
+    const heldFamilies = {
+      "gem.Blasphemy": item => ["gem.Despair", "gem.ElementalWeakness"].includes(item.gemId),
+      "gem.Pounce": item => ["gem.FreezingMark", "gem.SnipersMark"].includes(item.gemId),
+      "gem.ProjectedMirage": item => item.kind === "attack_bow",
+    };
+    function heldCheck(item, slot) {
+      const g = slots[slot]?.gem;
+      if (!g || !heldFamilies[g.gemId]?.(item)) return null;
+      const reason = item.socketedGems?.length ? "담을 스킬 젬의 보조를 먼저 빼세요."
+        : g.socketedGems.some(c => c.kind !== "support") ? "담긴 스킬 젬을 먼저 빼세요." : "";
+      return { slot, heldSkill: true, ok: !reason, reason };
     }
 
     function supportCheck(item, slot) {
@@ -286,6 +346,22 @@
         return { ok: false, reason: "같은 계열 보조가 이미 붙어 있습니다." };
       }
       if (item.gemId === "sup.DeadlyHerald") return g.kind === "herald" ? { ok: true } : { ok: false, reason: "전령에만 붙습니다." };
+      // 범위 확대는 저주를 넣기 전에도 신성 모독의 오라 자체에 붙는다.
+      if (g.gemId === "gem.Blasphemy" && item.gemId === "sup.MagnifiedArea1") return { ok: true };
+      // 포식자의 징표와 신기루가 가진 지속시간은 담은 젬과 독립적이다.
+      if (["gem.Pounce", "gem.ProjectedMirage"].includes(g.gemId) &&
+          ["sup.ProlongedDuration2", "sup.CooldownRecovery2"].includes(item.gemId)) return { ok: true };
+      if (g.gemId === "gem.Blasphemy" &&
+          ["sup.ProlongedDuration2", "sup.RapidCasting1", "sup.RapidCasting2", "sup.Efficiency2"].includes(item.gemId))
+        return { ok: false, reason: "오라로 거는 저주에는 적용되지 않습니다." };
+      if (g.kind === "trigger" && heldFamilies[g.gemId]) {
+        const child = g.socketedGems.find(c => c.kind !== "support");
+        if (!child) return { ok: false, reason: "보조 젬을 장착할 수 없습니다(적용 대상 없음)." };
+        return supportCheck(item, { gem: child });
+      }
+      if (["gem.GasArrow", "gem.OilGrenade"].includes(g.gemId) &&
+          ["sup.Pierce1", "sup.Pierce2", "sup.Fork", "sup.Chain1"].includes(item.gemId))
+        return { ok: false, reason: "착탄 지점에 효과가 남는 공격입니다." };
       const boundSpell = nativeSpells.find(sp => sp.bindingId === g.gemId);
       const projectile = inputFor(g) === "bowRelease" || g.gemId === "gem.Spark" || boundSpell?.isProjectile;
       if ((["Pierce", "Additional Projectiles"].includes(item.gemFamily) || ["sup.Chain1", "sup.Fork"].includes(item.gemId)) && !projectile) {
@@ -307,7 +383,7 @@
 
     function nativeMetaCheck(sp, slotIndex) {
       const s = slots[slotIndex];
-      if (!s || s.gem.kind !== "trigger") return { slot: slotIndex, ok: false, reason: "메타 칸이 아닙니다." };
+      if (!s || s.gem.kind !== "trigger" || heldFamilies[s.gem.gemId]) return { slot: slotIndex, ok: false, reason: "메타 칸이 아닙니다." };
       if (sp.nonDamage) return { slot: slotIndex, ok: false, reason: "피해가 없는 주문은 담을 수 없습니다." };
       if (sp.channel) return { slot: slotIndex, ok: false, reason: "집중형 주문은 발동할 수 없습니다." };
       return { slot: slotIndex, ok: true };
@@ -350,12 +426,26 @@
           ? { ...g, socketedGems: g.kind === "trigger" ? [] : g.socketedGems.filter((c) => c.kind !== "nativeSpell") }
           : g,
         reservable: reservable(g),
-        powerSlot: g.gemId === "gem.IronWard",
+        powerSlot: g.gemId === "gem.IronWard" || g.kind === "power",
         auraRequested: s.auraRequested,
         auraActive: spirit.active.has(i),
         auraWeaponUnmet: s.auraRequested && weaponUnmet(g),
         computed: { spiritCost: spiritCostOf(g), requirementMet: true },
       };
+      // The linked-skill scene uses a level 12 Pounce, with the level's 5.5 s recharge.
+      if (g.gemId === "gem.Pounce" && g.level === 12) {
+        const isMark = heldFamilies[g.gemId];
+        const hasMark = g.socketedGems.some(isMark);
+        const longer = g.socketedGems.some(c => c.gemId === "sup.ProlongedDuration2");
+        Object.assign(view.computed, { manaCost: !hasMark && longer ? 62 : 52, lifeCost: 0, cooldownSec: 5.5 });
+        view.gem = { ...g, socketedGems: g.socketedGems.map(c => {
+          if (isMark(c)) {
+            const manaCost = Math.floor((c.level === 12 ? 49 : 18) * (longer ? 1.2 : 1));
+            return { ...c, computed: { manaCost, lifeCost: 0 } };
+          }
+          return c;
+        }) };
+      }
       if (view.reservable && !s.auraRequested) view.ifOn = spiritIfOn(s, spirit);
       const effects = g.socketedGems.map(c => gemById(c.gemId)).filter(Boolean);
       if (g.kind === "nativeAttack" || g.kind === "attack_bow") {
@@ -395,7 +485,7 @@
           pierceCount: effects.some(e => e.gemFamily === "Pierce") ? 1 : 0,
           spellRepeatCount: effects.reduce((v, e) => v + (e.repeats || 0), 0) });
       }
-      if (g.kind === "trigger") {
+      if (g.kind === "trigger" && !heldFamilies[g.gemId]) {
         view.meta = {
           ...runtime.meta, active: view.auraActive, valuesLoaded: true, pending: false,
           children: g.socketedGems.map((c, idx) => c.kind === "nativeSpell"
@@ -452,7 +542,7 @@
 
     function build() {
       const spirit = resolveSpirit();
-      const metaSlots = slots.map((s, i) => (s && s.gem.kind === "trigger" ? i : -1)).filter((i) => i >= 0);
+      const metaSlots = slots.map((s, i) => (s && s.gem.kind === "trigger" && !heldFamilies[s.gem.gemId] ? i : -1)).filter((i) => i >= 0);
       return {
         grantedSkills: grantedSkills.slice(0, Number(options.get("grants")) || 0),
         activeTab: currentTab, gemGeneration: GENERATION, exileLevel: starterScene ? starterLevel : 34,
@@ -471,11 +561,11 @@
         inventory: bag.map((item) => ({
           gemId: item.gemId, name: item.name, kind: item.kind, help: item.help, effect: item.effect, level: item.level, tracked: item.tracked,
           uniqueId: item.uniqueId, ownerFormId: 0, count: 1,
-          socketCount: item.socketCount || 0, socketedCount: 0,
+          socketCount: item.socketCount || 0, socketedCount: item.socketedGems?.length || 0, firesBolts: item.firesBolts,
           metaBlock: item.kind === "support" && item.gemId === "sup.Brutality1" ? "메타 젬에는 공격 보조를 담을 수 없습니다." : undefined,
           slotChecks: item.kind === "support"
             ? slots.map((s, i) => (s ? slotCheck(item, s, i, spirit) : null)).filter(Boolean)
-            : undefined,
+            : heldScene ? slots.map((_, i) => heldCheck(item, i)).filter(Boolean) : undefined,
         })),
         nativeAttacks: GENERATION === 1 ? nativeAttacks.map(({ input, ...a }) => ({
           ...a, boundSlots: slots.map((s, i) => (s && s.gem.gemId === a.bindingId ? i : -1)).filter((i) => i >= 0),
@@ -543,9 +633,9 @@
           if (s) return fail("이미 젬이 있는 칸입니다.");
           const at = findBag(cmd);
           if (at < 0) return fail("가방에서 그 젬을 찾지 못했습니다.");
+          if (bag[at].kind === "support") return fail("스킬 젬을 고르세요.");
           const [item] = bag.splice(at, 1);
-          const base = gemById(item.gemId);
-          slots[cmd.slot] = { gem: gemNode(base, item.level), auraRequested: false };
+          slots[cmd.slot] = { gem: heldScene ? item : gemNode(gemById(item.gemId), item.level), auraRequested: false };
           return done(`칸 ${cmd.slot + 1}에 ${item.name}을(를) 넣었습니다.`);
         }
         case "bindNativeSpell": {
@@ -601,17 +691,22 @@
         case "socket": {
           const at = findBag(cmd);
           if (!s || at < 0) return fail("대상을 찾지 못했습니다.");
-          const check = supportCheck(bag[at], s);
-          if (check && !check.ok) return fail(check.reason);
+          const check = supportCheck(bag[at], s) || heldCheck(bag[at], cmd.slot);
+          if (!check) return fail("이 스킬 젬은 담을 수 없습니다.");
+          if (!check.ok) return fail(check.reason);
           if (s.gem.socketedGems.length >= s.gem.socketCount) return fail("빈 소켓이 없습니다.");
           const [item] = bag.splice(at, 1);
-          s.gem.socketedGems.push(supportChild(item, item.level));
+          s.gem.socketedGems.push(check.heldSkill ? item : supportChild(item, item.level));
           return done(`${s.gem.name}에 ${item.name}을(를) 붙였습니다.`);
         }
         case "unsocket": {
           const at = s ? cmd.gemInstanceId ? s.gem.socketedGems.findIndex((c) => c.instanceId === cmd.gemInstanceId) : cmd.socketIdx : -1;
           if (!s?.gem.socketedGems[at]) return fail(cmd.gemInstanceId ? "이미 뺀 젬입니다." : "빈 소켓입니다.");
           const [child] = s.gem.socketedGems.splice(at, 1);
+          if (heldFamilies[s.gem.gemId]?.(child)) {
+            bag.push(child);
+            return done(`${child.name}을(를) 가방으로 돌려보냈습니다.`);
+          }
           if (child.kind === "support") {
             const base = gemById(child.gemId);
             bag.push({ ...base, level: child.level, tracked: true, uniqueId: child.uniqueId });
@@ -621,13 +716,16 @@
         }
         case "unequip": {
           if (!s) return fail("빈 칸입니다.");
+          const keepSockets = heldScene && !["nativeSpell", "nativeAttack"].includes(s.gem.kind);
           for (const child of s.gem.socketedGems) {
-            if (child.kind !== "support") continue;
+            if (keepSockets || child.kind !== "support") continue;
             const base = gemById(child.gemId);
             bag.push({ ...base, level: child.level, tracked: true, uniqueId: child.uniqueId });
           }
           for (const key of Object.keys(inputAssignments)) if (inputAssignments[key] === cmd.slot) inputAssignments[key] = -1;
-          if (s.gem.kind !== "nativeSpell" && s.gem.kind !== "nativeAttack") {
+          if (keepSockets) {
+            bag.push({ ...s.gem, tracked: true, uniqueId: s.gem.uniqueId ?? nextUnique++ });
+          } else if (s.gem.kind !== "nativeSpell" && s.gem.kind !== "nativeAttack") {
             const base = gemById(s.gem.gemId);
             bag.push({ ...base, level: s.gem.level, tracked: true, uniqueId: nextUnique++ });
           }

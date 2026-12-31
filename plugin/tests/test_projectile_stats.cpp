@@ -44,6 +44,15 @@ POE_TEST("Projectile pierce keeps guarantees separate from random pierce and lea
     POE_CHECK(draws == 2);
 }
 
+POE_TEST("Arc strikes one enemy after another and always ends within 0.6 seconds")
+{
+    POE_CHECK_NEAR(ArcHopInterval(0), 0.075, 1e-9);
+    POE_CHECK_NEAR(ArcHopInterval(7), 0.075, 1e-9);
+    for (unsigned chains = 8; chains <= kMaxCastChains; ++chains) {
+        POE_CHECK(ArcHopInterval(chains) > 0.0 && ArcHopInterval(chains) * chains <= 0.6 + 1e-9);
+    }
+}
+
 POE_TEST("A successful projectile passive roll adds one chain or one fragment when forking")
 {
     auto roll = [] { return 0.5; };

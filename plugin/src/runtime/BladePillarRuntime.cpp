@@ -1,5 +1,8 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
 
 #include "core/BladePillar.h"
 #include "core/StatEngine.h"
@@ -11,6 +14,7 @@
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/WarcryRuntime.h"
 
 #include <numbers>
 
@@ -45,6 +49,7 @@ namespace SkyrimPoE::Runtime
             std::uint64_t generation, run;
             std::shared_ptr<const Core::StatSnapshot> attack;
             Rules rules;
+            Core::WarcryEmpowerment bonus;
             Core::BladePillarTime time{};
             bool pendingEruption = true;
         };
@@ -109,7 +114,9 @@ namespace SkyrimPoE::Runtime
                 if (!SkillExecution::CanDamageTarget(player, target.get(), false)) continue;
                 if (zap) ProjectileRuntime::DrawArcBolt(Tip(p), ProjectileGeometry::ActorAimCenter(target.get()));
                 const auto dealt = DealGrantedAttack(zap ? GrantedHit::BladeZap : GrantedHit::BladeEruption,
-                    target.get(), *p.attack, *g_pack, *g_config, p.generation, zap ? p.rules.zapMultiplier : p.rules.eruptionMultiplier);
+                    target.get(), *p.attack, *g_pack, *g_config, p.generation,
+                    zap ? p.rules.zapMultiplier : p.rules.eruptionMultiplier, p.bonus);
+                if (dealt > 0 && !zap) RallyRuntime::OnMeleeHit(target.get(), p.bonus, false);
                 if (dealt > 0 && SaveLoad::IsTestSessionOpen()) {
                     std::scoped_lock lock(g_mutex);
                     if (epoch == g_epoch.load() && g_probe.target == target->GetFormID()) {
@@ -159,6 +166,9 @@ namespace SkyrimPoE::Runtime
         std::scoped_lock lock(g_mutex);
         if (g_epoch.load() != epoch || generation != CombatHooks::CombatGeneration()) return;
         const auto count = g_uses.Spend(radius);
+        if (!count) return;
+        // One trigger can create several blades. Only the eruption is a melee hit.
+        const auto bonus = WarcryRuntime::TakeAttack(true, generation);
         for (unsigned i = 0; i < count; ++i) {
             // The first blade erupts on the contact. Space the rest within the slam.
             auto pos = center;
@@ -169,13 +179,14 @@ namespace SkyrimPoE::Runtime
                 pos.y += static_cast<float>(std::sin(angle) * offset);
             }
             TrimBlades(rules->activeLimit - 1);
-            g_pillars.push_back({ pos, world, generation, run, snapshot, *rules });
+            g_pillars.push_back({ pos, world, generation, run, snapshot, *rules, bonus });
             if (g_probe.target) ++g_probe.created;
         }
     }
 
     void BladePillarRuntime::OnLightningBeam(const RE::NiPoint3& from, const RE::NiPoint3& to)
     {
+        SwordSkillRuntime::OnLightningBeam(from, to);
         const auto generation = CombatHooks::CombatGeneration();
         const auto run = MapDeviceRuntime::GetActiveRunId();
         const auto world = Place(RE::PlayerCharacter::GetSingleton());
@@ -203,7 +214,7 @@ namespace SkyrimPoE::Runtime
         const auto gen = CombatHooks::CombatGeneration();
         const auto run = MapDeviceRuntime::GetActiveRunId();
         const auto position = player->GetPosition();
-        const double presence = Core::PassiveRadius(Core::kPresenceRadiusBase,
+        const double presence = DaggerSkillRuntime::Hidden() ? -1.0 : Core::PassiveRadius(Core::kPresenceRadiusBase,
             snapshot->passiveAilments.presenceAreaIncPct, Core::kPoe2ToSkyrimDistanceScale);
         unsigned nearby = 0;
         std::vector<std::pair<Pillar, bool>> pending;

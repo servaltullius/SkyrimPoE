@@ -116,6 +116,20 @@ add_library(skyrimpoe_core STATIC
     src/core/ReachGeometry.cpp
     src/core/FragmentShot.cpp
     src/core/PowerSkills.cpp
+    src/core/ColdBow.cpp
+    src/core/EvasiveBuffs.cpp
+    src/core/ElementalFields.cpp
+    src/core/PopularSupports.cpp
+    src/core/SwordSkills.cpp
+    src/core/SwordActions.cpp
+    src/core/SpiritSkills.cpp
+    src/core/RallySkills.cpp
+    src/core/RetinueSkills.cpp
+    src/core/BowExpansion.cpp
+    src/core/CrushSkills.cpp
+    src/core/DaggerSkills.cpp
+    src/core/FieldSpells.cpp
+    src/core/Warcries.cpp
     src/core/PassiveTree.cpp
     src/core/PassiveStatParser.cpp
     src/core/Totems.cpp
@@ -153,6 +167,7 @@ add_library(skyrimpoe_core STATIC
     src/core/MapTravel.cpp
     src/core/EnemyEsHud.cpp
     src/core/HitReaction.cpp
+    src/core/HitImpact.cpp
     src/core/UserSettings.cpp
 )
 option(POE_TOOLTIP_TEST_HOOKS "AutoTest 툴팁 뷰 실패 주입" OFF)
@@ -199,10 +214,13 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/SaveLoad.cpp
         src/runtime/TotemRuntime.cpp
         src/runtime/TotemWorld.cpp
+        src/runtime/CompanionActors.cpp
         src/runtime/MigrationRuntime.cpp
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
         src/runtime/HitReaction.cpp
+        src/runtime/BodyBend.cpp
+        src/runtime/HitImpact.cpp
         src/runtime/MapDeviceRuntime.cpp
         src/runtime/MapPackRuntime.cpp
         src/runtime/MonsterRuntime.cpp
@@ -216,6 +234,20 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/SandDiskRuntime.cpp
         src/runtime/BladePillarRuntime.cpp
         src/runtime/SkillBuffRuntime.cpp
+        src/runtime/ColdBowRuntime.cpp
+        src/runtime/EvasiveBuffRuntime.cpp
+        src/runtime/ElementalFieldRuntime.cpp
+        src/runtime/WarcryRuntime.cpp
+        src/runtime/SwordSkillRuntime.cpp
+        src/runtime/SwordActionRuntime.cpp
+        src/runtime/SpiritRuntime.cpp
+        src/runtime/RetinueRuntime.cpp
+        src/runtime/RallyRuntime.cpp
+        src/runtime/DaggerSkillRuntime.cpp
+        src/runtime/CrushRuntime.cpp
+        src/runtime/BowExpansionRuntime.cpp
+        src/runtime/BowMirageRuntime.cpp
+        src/runtime/FieldSpellRuntime.cpp
         src/runtime/MeleeReachRuntime.cpp
         src/runtime/SummonLimitRuntime.cpp
         src/runtime/GrantedAttack.cpp
@@ -223,12 +255,17 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/RunicWardRuntime.cpp
         src/runtime/InfusionRuntime.cpp
         src/runtime/ModelEffects.cpp
+        src/runtime/BodyLook.cpp
         src/runtime/CameraShake.cpp
+        src/runtime/CameraHold.cpp
+        src/runtime/SlowMoment.cpp
         src/runtime/HeadTracking.cpp
         src/runtime/SoundEffects.cpp
+        src/runtime/SkillCues.cpp
         src/runtime/BreachRuntime.cpp
         src/runtime/CombatHooks.cpp
         src/runtime/CycloneClip.cpp
+        src/runtime/SkillMotion.cpp
         src/runtime/CycloneRuntime.cpp
         src/runtime/MeleeProbe.cpp
         src/runtime/BowShotRuntime.cpp
@@ -319,6 +356,24 @@ add_executable(skyrimpoe_tests
     tests/test_projectile_stats.cpp
     tests/test_sound_cues.cpp
     tests/test_skill_buffs.cpp
+    tests/test_cold_bow.cpp
+    tests/test_evasive_buffs.cpp
+    tests/test_elemental_fields.cpp
+    tests/test_popular_supports.cpp
+    tests/test_sword_skills.cpp
+    tests/test_field_spells.cpp
+    tests/test_spirit_skills.cpp
+    tests/test_popular_showcase.cpp
+    tests/test_retinue_skills.cpp
+    tests/test_gem_help30.cpp
+    tests/test_extra_banners.cpp
+    tests/test_mana_overflow.cpp
+    tests/test_sword_actions.cpp
+    tests/test_crush_skills.cpp
+    tests/test_dagger_skills.cpp
+    tests/test_bow_expansion.cpp
+    tests/test_rally_skills.cpp
+    tests/test_warcries.cpp
     tests/test_fragment_shot.cpp
     tests/test_spirit_breakdown.cpp
     tests/test_socket_preview.cpp
@@ -341,9 +396,12 @@ add_executable(skyrimpoe_tests
     tests/test_stage5.cpp
     tests/test_world_stamp_link.cpp
     tests/test_hit_reaction.cpp
+    tests/test_hit_impact.cpp
     tests/test_camera_shake.cpp
+    tests/test_camera_hold.cpp
     tests/test_buff_cyclone_show.cpp
     tests/test_cyclone_spin.cpp
+    tests/test_skill_motion.cpp
     tests/test_head_tracking_hold.cpp
     tests/test_content_features.cpp
     tests/test_stage6.cpp
@@ -543,6 +601,20 @@ add_custom_target(package_mod
         "${POE_VFX_DIR}/shock_burst.nif"
         "${POE_VFX_DIR}/slam_burst.nif"
         "${POE_VFX_DIR}/arc_bolt.nif"
+        "${POE_VFX_DIR}/arc_bolt_b.nif"
+        "${POE_VFX_DIR}/arc_bolt_c.nif"
+        "${POE_VFX_DIR}/arc_hit.nif"
+        "${POE_VFX_DIR}/hit_cut.nif"
+        "${POE_VFX_DIR}/hit_crush.nif"
+        "${POE_VFX_DIR}/hit_hard.nif"
+        "${POE_VFX_DIR}/hit_fire.nif"
+        "${POE_VFX_DIR}/hit_cold.nif"
+        "${POE_VFX_DIR}/hit_lightning.nif"
+        "${POE_VFX_DIR}/hit_chaos.nif"
+        "${POE_VFX_DIR}/frost_bolt.nif"
+        "${POE_VFX_DIR}/frost_burst.nif"
+        "${POE_VFX_DIR}/frost_crust.nif"
+        "${POE_VFX_DIR}/dart_puff.nif"
         "${POE_VFX_DIR}/frost_dart.nif"
         "${POE_VFX_DIR}/remnant_fire.nif"
         "${POE_VFX_DIR}/remnant_cold.nif"

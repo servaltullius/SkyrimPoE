@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/BowGemStats.h"
+#include "core/CrossbowMagazine.h"
+#include "core/Warcries.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
 #include "core/ProjectileStats.h"
@@ -53,8 +55,59 @@ namespace SkyrimPoE::Core
         double extraForkChancePct = 0.0;
         unsigned fragments = 0;  // 이 볼트가 흩어지는 파편 수. 엔진이 쏜 볼트까지 센다
         std::shared_ptr<RainRelease> rain;
+        std::optional<WarcryEmpowerment> empowerment;
+        bool perfectSnipe = false;
+        std::uint64_t snipeGeneration{}, snipeRun{};
+        bool repeatedShot = false;
+        std::shared_ptr<BowUse> prepared;
+        std::uint64_t releaseGeneration{}, releaseRun{};
+        bool mirage{}, tornadoCopy{};
+        bool unlinkedBow{}; // A basic arrow, never a failed release converted to a native fallback.
+        [[nodiscard]] bool CanPrepare() const noexcept
+        {
+            if (repeatedShot || rain) return false;
+            if (gemStats) return gemStats->repeatable && !gemStats->UsesCrossbow();
+            return nativeShot ? unlinkedBow : ParseAttackBindingId(input.gemId) == NativeAttackKind::BowShot;
+        }
+        bool ApplyPrepared(BowPreparation& power)
+        {
+            if (!CanPrepare()) return false;
+            auto use = power.Take(true, gemStats && gemStats->sustained);
+            if (!use.ice && !use.repeats) return false;
+            if (use.ice && gemStats) gemStats->extraColdConversion = use.ice->convert;
+            prepared = std::make_shared<BowUse>(std::move(use));
+            return true;
+        }
+        [[nodiscard]] double IceConversion() const noexcept
+        {
+            if (supports.dealNoElemental) return 0;
+            if (gemStats) return gemStats->extraColdConversion;
+            return prepared && prepared->ice ? prepared->ice->convert : 0.0;
+        }
+        // Decision 402 restores the skill's own conversion on direct hits. Retain Ice-Tipped
+        // Arrows' share of the physical damage that was left after the skill conversion.
+        [[nodiscard]] DamagePacket WeaponPacket(const WeaponHitScale& scale, double damage) const noexcept
+        {
+            auto packet = scale.Split(damage);
+            const auto remaining = 1.0 - (gemStats ? std::clamp(gemStats->primaryElementFraction, 0.0, 1.0) : 0.0);
+            const auto ratio = remaining * std::clamp(IceConversion(), 0.0, 1.0);
+            auto& physical = packet.byType[static_cast<std::size_t>(DamageType::Physical)];
+            auto& cold = packet.byType[static_cast<std::size_t>(DamageType::Cold)];
+            cold.min += physical.min * ratio;
+            cold.max += physical.max * ratio;
+            physical.min *= 1 - ratio;
+            physical.max *= 1 - ratio;
+            return packet;
+        }
+        std::uint64_t magazineWeapon{};
+        [[nodiscard]] double ReloadSeconds() const noexcept
+        {
+            // Same fallback as HailSourceFor for unmapped vanilla crossbows.
+            return (weapon.reloadMs ? weapon.reloadMs : 800u) / 1000.0;
+        }
+        [[nodiscard]] bool PlacesField() const noexcept { return gemStats && gemStats->field.has_value(); }
         // 엔진 화살은 맞은 자리와 상대만 알려 주고, 피해는 우리가 따로 준다.
-        [[nodiscard]] bool MarksOnly() const noexcept { return rain || fragments != 0; }
+        [[nodiscard]] bool MarksOnly() const noexcept { return rain || fragments != 0 || PlacesField(); }
 
         // The physical bolt and all of its fragments inherit this one launch roll.
         template <class Roll>
@@ -177,7 +230,17 @@ namespace SkyrimPoE::Core
         BowCriticalHit criticalHit;
         bool suppressed = false;
         bool retryPastActor = false;
+        bool canConsumeFreeze = false;
+        bool consumedFreeze = false;
+        bool continued = false;  // An actual pierce, fork or chain. A chance or an unused chain count is insufficient.
     };
+
+    struct SnipeExplosion
+    {
+        double damage{}, radiusSkyrim{}, coldFraction{};
+    };
+    [[nodiscard]] std::optional<SnipeExplosion> PlanSnipeExplosion(const BowArrowHit& hit, double directDamage,
+        double radiusMultiplier) noexcept;
 
     // 스킬 칸을 다시 읽지 않고 발사 시점의 연결과 엔진에서 확인한 결과만 보관한다.
     struct BowShotReport
@@ -210,17 +273,21 @@ namespace SkyrimPoE::Core
         static constexpr double kLifetimeSec = 60.0;
 
         void PublishResources(double magicka, double health) noexcept;
-        [[nodiscard]] SkillResourceCost AvailableResources() const noexcept;
+        [[nodiscard]] SkillResourceCost AvailableResources(std::uint64_t exclude = 0) const noexcept;
+        // The clone's first projectile must settle immediately or be destroyed, before launching siblings.
+        [[nodiscard]] std::optional<SkillResourceCost> PayMirage(std::uint64_t shotId) noexcept;
         [[nodiscard]] std::uint64_t Epoch() const noexcept { return epoch_; }
         void ForgetUnbound(std::uint32_t handle, std::uint64_t epoch) noexcept;
         // A에서 1회. 0이면 이번에는 엔진 화살만 나간다.
         [[nodiscard]] std::uint64_t Begin(BowShotSnapshot snapshot, double now);
         [[nodiscard]] std::uint64_t BeginNative(std::uint32_t weapon, std::uint32_t ammo,
-            std::shared_ptr<const StatSnapshot> stats, double now);
+            std::shared_ptr<const StatSnapshot> stats, double now, bool matchedWeapon = true,
+            bool basicBow = false, std::uint64_t generation = 0, std::uint64_t run = 0);
         [[nodiscard]] std::shared_ptr<const BowShotSnapshot> FindShot(std::uint64_t shotId, double now) const noexcept;
 
         // B가 유효한 화살 핸들을 돌려줘야 차감할 비용이 된다. 같은 발사의 추가 화살은 무료다.
-        bool AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now);
+        bool AttachArrow(std::uint64_t shotId, std::uint32_t handle, BowArrowFlight flight, double now,
+            WarcryEmpowerment (*takeAttack)() = nullptr, bool (*prepare)(BowShotSnapshot&) = nullptr);
         [[nodiscard]] bool TracksArrow(std::uint32_t handle, double now) const noexcept;
         [[nodiscard]] bool OwnsChild(std::uint64_t shotId, std::uint32_t handle, double now) const noexcept;
         void CancelUnpaid(std::uint64_t shotId) noexcept;
@@ -230,7 +297,8 @@ namespace SkyrimPoE::Core
         // 주 틱에서 실제 잔액을 알린 뒤 정산한다. 이미 적중한 발사는 남은 자원까지 지불한다.
         // 비용을 못 낸 발사는 젬의 효과를 잃고, 쏜 무기의 옵션만 따라가는 평범한 화살이 된다.
         [[nodiscard]] SkillResourceCost TakeCommittedCost(
-            std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases = nullptr);
+            std::vector<std::shared_ptr<const BowShotSnapshot>>* rainReleases = nullptr,
+            bool (*commitGrenade)(BowShotSnapshot&) = nullptr);
 
         // 모든 화살의 피해·액터 효과는 실제 HitData에서만 확정한다.
         [[nodiscard]] std::optional<BowArrowHit> TakeActorHit(std::uint32_t handle, double now,
@@ -238,6 +306,12 @@ namespace SkyrimPoE::Core
         [[nodiscard]] std::optional<BowArrowHit> InspectContact(std::uint32_t handle, double now,
             std::uint32_t targetId, bool targetIsPlayer, bool isHostile, bool playerOwned = true);
         [[nodiscard]] std::optional<BowArrowHit> TakeTerrainImpact(std::uint32_t handle, double now);
+        using Interceptor = bool (*)(std::uint64_t, const BowShotSnapshot&, const BowArrowFlight&, const std::array<float, 3>&);
+        // A flight absorbed by a tornado is already spent when HitData arrives.
+        [[nodiscard]] bool Intercept(std::uint32_t handle, double now, const std::array<float, 3>& at, Interceptor capture);
+        void AdvanceReload(double seconds) noexcept { magazine_.Advance(seconds); }
+        [[nodiscard]] CrossbowMagazine::Status MagazineStatus(std::uint64_t weapon, std::uint64_t instance,
+            unsigned capacity, bool& pending) const noexcept;
         void Expire(double now);
         void Reset() noexcept;
 
@@ -254,6 +328,9 @@ namespace SkyrimPoE::Core
             double expiresAt;
             Payment payment = Payment::Reserved;
             bool applied = false;
+            std::vector<std::uint32_t> snipeTargets;
+            // CaptureFirst가 원본 스냅숏의 수명으로 사수 원인을 추적한다.
+            std::shared_ptr<const BowShotSnapshot> launchOwner;
         };
         struct Arrow
         {
@@ -273,5 +350,7 @@ namespace SkyrimPoE::Core
         std::unordered_map<std::uint32_t, Arrow> arrows_;
         std::uint64_t epoch_ = 0;
         SkillResourceCost pools_;
+        CrossbowMagazine magazine_;
+        std::uint64_t pendingMagazine_{};
     };
 }

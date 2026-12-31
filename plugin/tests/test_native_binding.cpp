@@ -3,12 +3,17 @@
 #include "core/DataPack.h"
 #include "core/GemTransaction.h"
 #include "core/NativeBinding.h"
+#include "core/NativeStrikeBoost.h"
+#include "core/WeaponPassives.h"
 #include "core/SaveRecordFormat.h"
 
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <initializer_list>
+#include <limits>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -224,6 +229,28 @@ POE_TEST("NativeBinding: Auto-tag inference and support compatibility")
     POE_CHECK(pack.CanSupportApplyToTypes("sup.PinpointCritical", flTypes, nullptr, 1));
     POE_CHECK(pack.CanSupportApplyToTypes("sup.FirePenetration1", flTypes, nullptr, 1));
     POE_CHECK(pack.CanSupportApplyToTypes("sup.RapidCasting1", flTypes, nullptr, 1));
+}
+
+POE_TEST("NativeBinding: hand casts reserve a surcharge while concentration keeps the engine's rate")
+{
+    const auto pack = LoadGen1Pack();
+    const auto check = [&](const NativeSpellDescriptor& desc) {
+        SkillSlot slot;
+        slot.occupied = true;
+        slot.gem = { .instanceId = 21, .gemId = desc.bindingId, .socketCount = 1 };
+        slot.gem.socketedGems.push_back({ .instanceId = 22, .gemId = "sup.FirePenetration1" });
+        const auto aug = ComputeNativeSpellAugment(slot, desc, pack, nullptr, false);
+        POE_CHECK(aug.valid && aug.supportRows.size() == 1 && aug.supportRows.front().applied);
+        POE_CHECK(aug.penetrationPct[static_cast<std::size_t>(DamageType::Fire)] > 0);
+        return aug;
+    };
+    const auto direct = check(MakeFireballDescriptor());
+    const auto channel = check(MakeFlamesConcentrationDescriptor());
+    POE_CHECK_NEAR(direct.manaCostMult, 1.2, 1e-8);
+    POE_CHECK(!direct.manaCostFloor && channel.manaCostFloor && channel.manaCostMult == 1.0);
+    POE_CHECK(NativeHandCostMultiplier(0.60, true) == 1 && NativeHandCostMultiplier(1.01, true) == 1);
+    POE_CHECK(NativeHandCostMultiplier(1.02, true) == 1.02 && NativeHandCostMultiplier(5, true) == 4);
+    POE_CHECK(NativeHandCostMultiplier(1.5, false) == 1);
 }
 
 POE_TEST("NativeBinding: ComputeAugment and duplicate support rejection")
@@ -562,4 +589,180 @@ POE_TEST("NativeBinding: per-shot damage scale for forked, pierced and seal-repe
     NativeSpellAugmentStats invalid{};
     POE_CHECK_NEAR(NativeShotDamageScale(invalid, true, true, true), 1.0, 1e-9);
     POE_CHECK(!NativeAreaSizeSupportIgnored(invalid));
+}
+
+namespace
+{
+    SkillSlot NativeMeleeSlot(const char* root, std::initializer_list<const char*> supports)
+    {
+        SkillSlot slot{ .occupied = true, .gem = { .instanceId = 1, .gemId = root, .socketCount = 5 } };
+        std::uint64_t next = 2;
+        for (const auto* id : supports)
+            slot.gem.socketedGems.push_back({ .instanceId = next++, .gemId = id, .level = 1, .socketCount = 0 });
+        return slot;
+    }
+}
+
+POE_TEST("Native melee keeps pre-1.0 speed and physical effects without introducing new supports")
+{
+    const auto pack = LoadGen1Pack();
+    for (const auto* id : { "attack:MeleeStrike", "attack:MeleeSlam" }) {
+        const auto slot = NativeMeleeSlot(id, { "sup.HeavySwing", "sup.Rage3", "sup.AncestralCall2", "sup.Efficiency2" });
+        const auto aug = ComputeNativeAttackAugment(slot, pack);
+        POE_CHECK(aug.supportRows.size() == 4 && aug.supportRows.front().applied);
+        for (std::size_t index = 1; index < 4; ++index) POE_CHECK(!aug.supportRows[index].applied);
+        POE_CHECK_NEAR(aug.physicalDamageMult, 1.35, 1e-9);
+        POE_CHECK_NEAR(aug.attackSpeedMult, 0.90, 1e-9);
+        POE_CHECK(aug.costMult == 1 && !aug.supportDamage.ancestralStrikeIntervalSec && !aug.supportDamage.rageMeleeHit);
+        POE_CHECK(ComputeNativeAttackAugment(slot, pack, 0).supportRows.empty());
+    }
+}
+
+POE_TEST("Native strike waits for the primary, paired contact and enchantment without any sword skill")
+{
+    StrikeSplash swing(18, true);
+    POE_CHECK(swing.Observe(11, 18));
+    const auto launch = swing.Order();
+    auto main = launch.WaitForAilments();
+    POE_CHECK(launch.Tracked() && !launch.Ready());
+    POE_CHECK(swing.Queue(11, 18) && !swing.Observe(12, 18));
+    auto other = swing.Order().WaitForAilments();
+    auto element = swing.Order().WaitForAilments();
+    main.reset();
+    POE_CHECK(!launch.Ready());
+    other.reset();
+    POE_CHECK(!launch.Ready() && !swing.Order().Ready());
+    StrikeSplash next(18, true);
+    auto separate = next.Order().WaitForAilments();
+    element.reset();
+    POE_CHECK(launch.Ready() && !next.Order().Ready());
+    POE_CHECK(swing.Finish(false) && !swing.Finish(false));
+    POE_CHECK(!swing.TakeSecondary(11) && !swing.TakeSecondary(12));
+    POE_CHECK(!StrikeSplash(18).Order().Tracked() && !StrikeSplash(18, false).Order().Tracked());
+}
+
+POE_TEST("Native strike grants one pair per swing and does not spend a second source during Ancestral Cry")
+{
+    NativeStrikeBoost boost;
+    POE_CHECK(!boost.Take(7, 0, 3, true));
+    POE_CHECK(boost.Take(7, 1, 3, true));
+    POE_CHECK(boost.Take(7, 1, 3, false));
+    POE_CHECK_NEAR(boost.Remaining(7, 1), 3, 1e-8);
+    POE_CHECK(boost.Remaining(8, 1) == 0 && boost.Remaining(7, 0) == 0 && boost.Remaining(7, 2) == 0);
+    boost.gate.Advance(2.99);
+    POE_CHECK_NEAR(boost.Remaining(7, 1), 0.01, 1e-8);
+    POE_CHECK(!boost.Take(7, 1, 3, false));
+    POE_CHECK(boost.Take(7, 1, 3, true));
+    boost.gate.Advance(0.01);
+    POE_CHECK(boost.Take(7, 1, 3, false));
+    POE_CHECK(boost.Take(7, 2, 3, false));
+    POE_CHECK(!boost.Take(7, 1, 3, false));  // swapping the two bound attacks does not refill either
+    POE_CHECK(!boost.Take(7, 2, 3, false));
+    POE_CHECK(boost.Take(8, 2, 3, false));
+    POE_CHECK(!boost.Take(8, 3, 0, false));
+    POE_CHECK(boost.Take(8, 3, 0, true));
+    StrikeSplash swing(8);
+    POE_CHECK(!swing.Observe(12, 7) && swing.Observe(12, 8));
+    POE_CHECK(!swing.Observe(12, 8) && !swing.Observe(13, 8));
+    POE_CHECK(!swing.Queue(13, 8) && swing.Queue(12, 8) && !swing.Queue(12, 8));
+    POE_CHECK(!swing.Finish(true) && swing.Finish(false) && !swing.Finish(false));
+    POE_CHECK(!swing.TakeSecondary(12) && !swing.TakeSecondary(13) && swing.TakeSecondary(14));
+    static_assert(NativeStrikeBoost::echoCount == 2 && NativeStrikeBoost::echoDamage == 0.5);
+}
+
+POE_TEST("Only the matching second hand of a 1.0 simultaneous swing shares the native action")
+{
+    NativePair pair{ 42, 11 };
+    POE_CHECK(pair.SharesMain(true, true, 42, 11, true));
+    POE_CHECK(!pair.SharesMain(false, true, 42, 11, true));
+    POE_CHECK(!pair.SharesMain(true, false, 42, 11, true));
+    POE_CHECK(!pair.SharesMain(true, true, 41, 11, true));
+    POE_CHECK(!pair.SharesMain(true, true, 42, 12, true));
+    POE_CHECK(!pair.SharesMain(true, true, 42, 11, false));
+    pair = {};
+    POE_CHECK(!pair.SharesMain(true, true, 0, 0, true));
+}
+
+POE_TEST("Efficiency refunds only an observed power attack debit and bounds clipped stamina")
+{
+    NativePowerRefund refund;
+    POE_CHECK(refund.AtContact(100, 60, 0.6, 0, true) == 0);
+    refund.swing = true;
+    POE_CHECK_NEAR(refund.AtContact(100, 60, 0.6, 0, true), 16, 1e-9);
+    POE_CHECK(refund.AtContact(100, 60, 0.6, 0, false) == 0);
+    POE_CHECK(refund.AtContact(60, 60, 0.6, 0, true) == 0);
+    POE_CHECK(refund.AtContact(60, 59.9, 0.6, 0, true) == 0);
+    POE_CHECK(refund.AtContact(35, 0, 0.6, 0, true) == 0);
+    POE_CHECK(refund.AtContact(10, 0, 0.6, 40, true) == 0);
+    POE_CHECK_NEAR(refund.AtContact(35, 0, 0.6, 40, true), 11, 1e-9);
+    POE_CHECK(refund.AtContact(100, 60, 1.3, 40, true) == 0);
+    POE_CHECK(refund.AtContact(100, 60, std::numeric_limits<double>::quiet_NaN(), 40, true) == 0);
+}
+
+// The development rules tests supply the generated 1.0 client pack.
+void CheckDevNativeMelee(const SkyrimPoE::Core::DataPack& pack)
+{
+    auto strike = NativeMeleeSlot("attack:MeleeStrike", {});
+    auto slam = NativeMeleeSlot("attack:MeleeSlam", {});
+    for (const auto* zeroCost : { "attack:Bow", "attack:MeleeStrike" }) {
+        const auto slot = NativeMeleeSlot(zeroCost, {});
+        const auto check = GemTransaction::EvaluateSupportForSlot(slot, "sup.Efficiency2", pack, 1, true);
+        POE_CHECK(!check.ok && !check.reason.empty());
+        const auto saved = NativeMeleeSlot(zeroCost, { "sup.Efficiency2" });
+        const auto result = ComputeNativeAttackAugment(saved, pack);
+        POE_CHECK(result.supportRows.size() == 1 && !result.supportRows.front().applied);
+        POE_CHECK(result.supportRows.front().reason == check.reason && result.supportDamage.finalCostFactor == 1);
+    }
+    POE_CHECK(GemTransaction::EvaluateSupportForSlot(slam, "sup.Efficiency2", pack, 1, true).ok);
+    const auto ice = NativeMeleeSlot("gem.IceShot", {});
+    POE_CHECK(GemTransaction::EvaluateSupportForSlot(ice, "sup.Efficiency2", pack, 1, true).ok);
+    const auto paid = ComputeNativeAttackAugment(NativeMeleeSlot("gem.IceShot", { "sup.Efficiency2" }), pack);
+    POE_CHECK(paid.supportRows.size() == 1 && paid.supportRows.front().applied);
+    POE_CHECK_NEAR(paid.supportDamage.finalCostFactor, 0.6, 1e-9);
+    POE_CHECK(GemTransaction::EvaluateSupportForSlot(strike, "sup.AncestralCall2", pack, 1, true).ok);
+    POE_CHECK(!GemTransaction::EvaluateSupportForSlot(slam, "sup.AncestralCall2", pack, 1, true).ok);
+    POE_CHECK(!pack.CanSupportApplyToTypes("sup.AncestralCall2", { "Attack", "MeleeSingleTarget" }, nullptr, 1));
+    POE_CHECK(!pack.CanSupportApplyToTypes("sup.AncestralCall2", { "Attack", "Melee" }, nullptr, 1));
+    strike = NativeMeleeSlot("attack:MeleeStrike", { "sup.AncestralCall2", "sup.Rage3", "sup.Efficiency2" });
+    slam = NativeMeleeSlot("attack:MeleeSlam", { "sup.AncestralCall2", "sup.Rage3", "sup.Efficiency2" });
+    const auto hit = ComputeNativeAttackAugment(strike, pack);
+    const auto power = ComputeNativeAttackAugment(slam, pack);
+    POE_CHECK(hit.supportRows.size() == 3 && hit.supportRows[0].applied && hit.supportRows[1].applied &&
+        !hit.supportRows[2].applied && !hit.supportRows[2].reason.empty());
+    POE_CHECK(power.supportRows.size() == 3 && !power.supportRows[0].applied && power.supportRows[1].applied &&
+        power.supportRows[2].applied);
+    POE_CHECK(hit.supportDamage.ancestralStrikeIntervalSec == 3 && power.supportDamage.ancestralStrikeIntervalSec == 0);
+    POE_CHECK_NEAR(hit.costMult, 1.2, 1e-9);
+    POE_CHECK_NEAR(power.costMult, 0.6, 1e-9);
+    const auto duplicate = ComputeNativeAttackAugment(NativeMeleeSlot("attack:MeleeSlam",
+        { "sup.Rage3", "sup.Rage3", "sup.Efficiency2", "sup.Efficiency2" }), pack);
+    POE_CHECK(duplicate.supportRows.size() == 4 && !duplicate.supportRows[1].applied && !duplicate.supportRows[3].applied);
+    POE_CHECK(duplicate.supportDamage.rageMeleeHit == 5);
+    POE_CHECK_NEAR(duplicate.costMult, 0.6, 1e-9);
+    auto snap = std::make_unique<StatSnapshot>();
+    snap->nativeHits.attackSpeedIncPct = 30;
+    snap->nativeHits.meleeSpeedIncPct = 20;
+    snap->rageParameters.maximum = 30;
+    auto combined = NativeMeleeSlot("attack:MeleeStrike", { "sup.Rage3", "sup.RapidAttacks2" });
+    auto speed = ComputeNativeAttackAugment(combined, pack);
+    ApplyLinkedAttackBonuses(speed, combined, pack, *snap, true);
+    POE_CHECK_NEAR(speed.attackSpeedMult * snap->nativeHits.AttackSpeedFactor(true), 1.80, 1e-9);
+    for (auto slot : { strike, slam }) {
+        auto base = ComputeNativeAttackAugment(slot, pack);
+        POE_CHECK(base.supportDamage.rageMeleeHit == 5 && base.supportDamage.attackSpeedBelowMaxRagePct == 10);
+        snap->rage = 29;
+        auto below = base;
+        ApplyLinkedAttackBonuses(below, slot, pack, *snap, true);
+        POE_CHECK_NEAR(below.attackSpeedMult * snap->nativeHits.AttackSpeedFactor(true), 1.6, 1e-9);
+        snap->rage = 30;
+        ApplyLinkedAttackBonuses(base, slot, pack, *snap, true);
+        POE_CHECK_NEAR(base.attackSpeedMult * snap->nativeHits.AttackSpeedFactor(true), 1.5, 1e-9);
+        snap->exileLevel = 0;
+        const auto blocked = ComputeNativeAttackAugment(slot, pack, 1, {}, snap.get());
+        POE_CHECK(blocked.costMult == 1 && !blocked.supportDamage.rageMeleeHit && !blocked.supportDamage.ancestralStrikeIntervalSec);
+        snap->exileLevel = 1;
+        slot.gem.socketedGems[1].level = 2;
+        const auto invalid = ComputeNativeAttackAugment(slot, pack, 1, {}, snap.get());
+        POE_CHECK(!invalid.supportRows[1].applied && !invalid.supportDamage.rageMeleeHit);
+    }
 }

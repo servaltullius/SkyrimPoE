@@ -6,6 +6,53 @@
 
 namespace SkyrimPoE::Core
 {
+    std::optional<SkillSlot> MirageAttackSlot(const GemInstance& parent, std::uint8_t index,
+        const DataPack& pack, const StatSnapshot& stats, bool enforceRequirements)
+    {
+        if (stats.gemGeneration != 1 || index >= stats.slotStats.size() || !parent.instanceId ||
+            parent.gemId != "gem.ProjectedMirage" || parent.socketedGems.size() > parent.socketCount) return {};
+        const auto& live = stats.slotStats[index];
+        if (!live.auraActive || live.gemInstanceId != parent.instanceId || live.gemId != parent.gemId) return {};
+        SkillSlot attack{.slotIndex = index};
+        for (const auto& gem : parent.socketedGems) {
+            const auto* def = pack.FindGem(gem.gemId, 1);
+            if (!def || !gem.instanceId || !gem.socketedGems.empty()) return {};
+            if (def->isSupport) continue;
+            const auto found = stats.triggeredSpellStats.find(gem.instanceId);
+            if (attack.occupied || found == stats.triggeredSpellStats.end() || found->second.gemId != gem.gemId ||
+                (enforceRequirements && !found->second.requirementMet) ||
+                !pack.CanTriggerSocketSpell(parent.gemId, gem.gemId, 1)) return {};
+            attack.gem = gem;
+            attack.occupied = true;
+        }
+        if (!attack.occupied) return {};
+        attack.gem.socketCount = parent.socketCount;
+        for (const auto& gem : parent.socketedGems) {
+            if (gem.instanceId != attack.gem.instanceId) attack.gem.socketedGems.push_back(gem);
+            else if (gem.gemId != attack.gem.gemId) return {};
+        }
+        return attack;
+    }
+
+    NativeAttackAugmentStats MirageAttackSupports(const SkillSlot& attack, const DataPack& pack,
+        const StatSnapshot& stats, bool enforceRequirements, double* intervalSpeed)
+    {
+        auto result = ComputeNativeAttackAugment(attack, pack, 1, {}, enforceRequirements ? &stats : nullptr, true);
+        ApplyLinkedAttackBonuses(result, attack, pack, stats, false);
+        // Snipe pays for its minimum draw. The support's attack speed has already shortened the firing interval.
+        if (intervalSpeed) *intervalSpeed = result.attackSpeedMult;
+        result.attackSpeedMult = 1.0;
+        return result;
+    }
+
+    double CloseCombatDistanceMetres(const SupportDamage& support,
+        const std::array<float, 3>& player, const std::array<float, 3>& target) noexcept
+    {
+        const auto& from = support.closeCombatOrigin ? *support.closeCombatOrigin : player;
+        return std::hypot(from[0] - target[0], from[1] - target[1], from[2] - target[2]) /
+            (10.0 * kPoe2ToSkyrimDistanceScale);
+    }
+
     std::optional<BowGemStats> ResolveBowGemStats(const DataPack& pack, const std::string& gemId, std::uint8_t level,
         const SkillLevelBonuses& bonuses, std::uint8_t quality)
     {
@@ -23,8 +70,8 @@ namespace SkyrimPoE::Core
             secondary = attack->FindStatSet(2);
         }
         const SkillStatSetDefinition* shatter = nullptr;
-        if (gemId == "gem.FragmentationRounds") {
-            const auto* attack = def->FindAdditionalEffect("FragmentationRoundsPlayer");
+        if (gemId == "gem.FragmentationRounds" || gemId == "gem.IncendiaryShot") {
+            const auto* attack = def->FindAdditionalEffect(gemId == "gem.IncendiaryShot" ? "IncendiaryShotPlayer" : "FragmentationRoundsPlayer");
             if (!attack || !attack->levels.contains(level)) return std::nullopt;
             row = &attack->levels.at(level);
             secondary = attack->FindStatSet(2);
@@ -33,12 +80,97 @@ namespace SkyrimPoE::Core
         if (!row || !primary || (!secondary && gemId != "gem.RainOfArrows")) return std::nullopt;
 
         BowGemStats stats{};
+        stats.repeatable = def->repeatable || def->skillTypes.contains("Barrageable");
+        stats.sustained = def->skillTypes.contains("Sustained");
         stats.attackDamageMult = row->baseMultiplier;
         stats.attackSpeedMult = 1.0 + row->attackSpeedMultiplier / 100.0;
         stats.manaCost = row->manaCost;
         const auto first = [&](const std::string& key) { return primary->GetEffectiveStat(level, key); };
         const auto second = [&](const std::string& key) { return secondary->GetEffectiveStat(level, key); };
-        if (gemId == "gem.HailstormRounds") {
+        if (gemId == "gem.GasArrow" || gemId == "gem.TornadoShot" || gemId == "gem.OilGrenade") {
+            auto& field = stats.field.emplace();
+            stats.radiusSkyrim = first("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
+            stats.arrowCannotChain = true;
+            if (!(stats.radiusSkyrim > 0 && stats.attackDamageMult > 0 && stats.attackSpeedMult > 0 && stats.manaCost > 0)) return {};
+            if (gemId == "gem.GasArrow") {
+                const auto* blast = def->FindStatSet(3);
+                const auto* burn = blast ? blast->GetLevel(level) : nullptr;
+                const auto* gas = secondary->GetLevel(level);
+                if (!gas || !burn || blast->GetEffectiveStat(level, "active_skill_base_physical_damage_%_to_convert_to_fire") != 100) return {};
+                stats.effect = BowGemEffect::GasArrow;
+                field.duration = second("base_skill_effect_duration") / 1000.0;
+                field.growth = second("active_skill_ground_effect_radius_+%_final_per_second") / 100.0;
+                field.maxGrowth = second("active_skill_ground_effect_radius_+%_final_per_second_max") / 100.0;
+                field.gasDamage = gas->baseMultiplier.value_or(0);
+                field.explosionDamage = burn->baseMultiplier.value_or(0) *
+                    (1.0 + blast->GetEffectiveStat(level, "active_skill_fire_damage_+%_final") / 100.0);
+                if (!(field.gasDamage > 0 && field.explosionDamage > 0 && field.growth > 0 && field.maxGrowth > 0)) return {};
+            } else if (gemId == "gem.OilGrenade") {
+                stats.effect = BowGemEffect::OilGrenade;
+                field.duration = first("base_secondary_skill_effect_duration") / 1000.0;
+                field.fuse = first("base_skill_detonation_time") / 1000.0;
+                field.cooldown = row->cooldown;
+                field.recoveryPct = first("base_cooldown_speed_+%");
+                field.exposure = first("skill_base_oil_exposure_-_to_total_elemental_resistance");
+                field.slow = -first("skill_base_oil_movement_speed_+%_final_to_apply") / 100.0;
+                field.igniteMult = second("skill_main_hand_total_attack_fire_damage_permyriad_to_add_as_unscalable_damage_to_oil_ground_ignite") / 10000.0;
+                if (!(field.cooldown > 0 && field.fuse > 0 && field.igniteMult > 0 && field.slow > 0 && field.exposure > 0) ||
+                    second("active_skill_base_physical_damage_%_to_convert_to_fire") != 100) return {};
+            } else {
+                stats.effect = BowGemEffect::TornadoShot;
+                field.duration = second("base_skill_effect_duration") / 1000.0;
+                field.captureRadius = first("active_skill_base_secondary_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
+                field.maxCaptures = static_cast<unsigned>(std::clamp(first("tornado_shot_number_of_hits_allowed"), 0.0, 64.0));
+                field.limit = static_cast<unsigned>(std::clamp(first("base_number_of_tornado_shots_allowed"), 0.0, 8.0));
+                field.copies = static_cast<unsigned>(std::clamp(second("base_number_of_projectiles"), 0.0, 16.0));
+                field.novaRange = second("tornado_shot_projectile_range") * kPoe2ToSkyrimDistanceScale;
+                field.copyMult = 1.0 + second("tornado_shot_projectile_damage_+%_final") / 100.0;
+                field.physicalPerSecond = second("base_physical_damage_to_deal_per_minute") / 60.0;
+                field.slow = 0.30; // Hinder
+                if (!field.maxCaptures || !field.copies || !field.limit || !(field.captureRadius > 0 && field.novaRange > 0 &&
+                    field.copyMult > 0 && field.physicalPerSecond > 0)) return {};
+            }
+            if (!(field.duration > 0)) return {};
+        } else if (gemId == "gem.IncendiaryShot") {
+            const auto* attack = def->FindAdditionalEffect("IncendiaryShotPlayer");
+            const auto* pellets = attack ? attack->FindStatSet(2) : nullptr;
+            if (!pellets || first("base_number_of_crossbow_bolts") != 1) return {};
+            const auto stat = [&](const char* key) { return pellets->GetEffectiveStat(level, key); };
+            stats.effect = BowGemEffect::IncendiaryShot;
+            stats.count = static_cast<unsigned>(std::clamp(stat("base_number_of_projectiles"), 0.0, 64.0));
+            stats.fragments = FragmentStats{ .speedVariation = stat("active_skill_projectile_speed_+%_variation_final") / 100.0,
+                .yawDeviation = stat("projectiles_normal_distribution_spread_standard_deviation") };
+            stats.effectElementFraction = stat("active_skill_base_physical_damage_%_to_convert_to_fire") / 100.0;
+            stats.coneAngle = stat("burst_shot_cone_angle") * std::numbers::pi / 1800.0;
+            stats.radiusSkyrim = stat("active_skill_base_area_of_effect_radius") * kPoe2ToSkyrimDistanceScale;
+            stats.pelletDurationMore = stat("incendiary_shot_ignite_duration_+%_final_per_shotgun_pellet_hit");
+            stats.pelletDurationInc = stat("ignite_duration_+%_per_shotgun_pellet_hit");
+            stats.effectAilments.igniteChanceMorePct = stat("active_skill_ignite_chance_+%_final");
+            stats.effectAilments.igniteFasterMult = 1.0 + stat("active_skill_faster_burn_%_final") / 100.0;
+            if (!stats.count || !(stats.fragments->yawDeviation > 0 && stats.attackDamageMult > 0 && stats.manaCost > 0 && stats.radiusSkyrim > 0 &&
+                stats.coneAngle > 0 && stats.effectElementFraction > 0 && stats.effectAilments.igniteFasterMult > 0)) return {};
+        } else if (gemId == "gem.Snipe") {
+            const auto* icy = def->FindStatSet(3);
+            const auto* normalRow = secondary->GetLevel(level);
+            const auto* icyRow = icy ? icy->GetLevel(level) : nullptr;
+            if (!normalRow || !icyRow || !(normalRow->baseMultiplier.value_or(0) > 0.0) ||
+                !(icyRow->baseMultiplier.value_or(0) > 0.0) || !row->manaCostPerMinute ||
+                !(stats.attackDamageMult > 0) || !(stats.attackSpeedMult > 0) ||
+                first("base_minimum_channel_time_ms") != 300 || first("perfect_strike_timing_window_base_ms") != 300 ||
+                icy->GetEffectiveStat(level, "active_skill_base_physical_damage_%_to_convert_to_cold") != 100) return {};
+            const auto radius = second("active_skill_base_area_of_effect_radius");
+            const auto frozenRadius = icy->GetEffectiveStat(level, "active_skill_base_area_of_effect_radius");
+            if (!(radius > 0) || !(frozenRadius > radius)) return {};
+            stats.effect = BowGemEffect::Snipe;
+            stats.manaPerMinute = row->manaCostPerMinute;
+            stats.manaCost = stats.manaPerMinute / 60.0;
+            stats.primaryAilments.neverFreeze = true;  // SnipePlayer implicit. 두 폭발에는 이 제한이 없다.
+            stats.radiusSkyrim = radius * kPoe2ToSkyrimDistanceScale;
+            stats.snipe = SnipeStats{
+                first("base_minimum_channel_time_ms") / 1000.0, first("perfect_strike_timing_window_base_ms") / 1000.0,
+                {*normalRow->baseMultiplier, stats.radiusSkyrim, 0.0},
+                {*icyRow->baseMultiplier, frozenRadius * kPoe2ToSkyrimDistanceScale, 1.0} };
+        } else if (gemId == "gem.HailstormRounds") {
             const auto cap = first("base_number_of_crossbow_bolts");
             if (cap < 32 || cap > 78 + def->QualityStat("base_number_of_crossbow_bolts", quality) || cap != std::floor(cap) || first("active_skill_reload_speed_+%_final") != 150 ||
                 second("base_number_of_projectiles") != 1 || second("siege_cascade_fall_time_ms") != 300 ||
@@ -131,12 +263,32 @@ namespace SkyrimPoE::Core
         return stats;
     }
 
+    double SnipeChannelSpeedRatio(const NativeAttackAugmentStats& supports, const StatSnapshot& stats) noexcept
+    {
+        const auto& local = supports.supportDamage;
+        const double increased = stats.NativeHits(false).attackSpeedIncPct + local.linkedSpeedIncPct + local.attackSpeedIncPct;
+        return std::max(0.1, 1.0 + (increased + stats.passiveAilments.channellingSpeedIncPct) / 100.0) /
+            std::max(0.1, 1.0 + increased / 100.0);
+    }
+
     SkillResourceCost BowSkillResourceCost(const BowGemStats& gem, const NativeAttackAugmentStats& supports,
-        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth) noexcept
+        const StatSnapshot& stats, double baseMaxMagicka, double maxHealth, double channelSeconds) noexcept
     {
         const double supportMult = PobFloorSupportManaMultiplier(supports.costMult);
+        if (gem.snipe) {
+            // ManaPerMinute: 분당 단위에서 반올림한 뒤, 실제로 당긴 시간만 한 번 계산한다.
+            auto rate = ComputePoe2SkillCosts(gem.manaPerMinute * supportMult, stats.flatManaCostDelta * 60.0,
+                stats.passiveAilments, true, false, stats.bloodMagic, stats.phylacteryWithoutEnergyShield, false, true,
+                supports.supportDamage.finalCostFactor);
+            // attack_speed_modifiers_apply_to_over_time_cost. 젬 자체의 기본 속도(-55%)는 제외한다.
+            const auto speed = supports.attackSpeedMult * stats.NativeHits(false).AttackSpeedFactor(false) *
+                SnipeChannelSpeedRatio(supports, stats);
+            const auto time = std::max(gem.snipe->minimumSec, channelSeconds) * speed / 60.0;
+            return ConvertSkillResourceCost({rate.mana * time, rate.life * time}, stats, baseMaxMagicka, maxHealth);
+        }
         const auto poe = ComputePoe2SkillCosts(gem.manaCost * supportMult, stats.flatManaCostDelta,
-            stats.passiveAilments, true, false, stats.bloodMagic, stats.phylacteryWithoutEnergyShield);
+            stats.passiveAilments, true, false, stats.bloodMagic, stats.phylacteryWithoutEnergyShield, false, false,
+            supports.supportDamage.finalCostFactor);
         return ConvertSkillResourceCost(poe, stats, baseMaxMagicka, maxHealth);
     }
 
@@ -149,12 +301,16 @@ namespace SkyrimPoE::Core
             const auto set = [&](DamageType type, double value) { packet.byType[static_cast<std::size_t>(type)] = { value, value }; };
             const double whole = packet.byType[static_cast<std::size_t>(DamageType::Physical)].Average();
             const double elemental = whole * std::clamp(fraction, 0.0, 1.0);
-            set(DamageType::Physical, whole - elemental);
+            const double cold = (whole - elemental) * std::clamp(stats.extraColdConversion, 0.0, 1.0);
+            set(DamageType::Physical, whole - elemental - cold);
+            if (cold > 0) set(DamageType::Cold, packet.byType[static_cast<std::size_t>(DamageType::Cold)].Average() + cold);
             if (!allowElement) {
                 for (const auto type : { DamageType::Fire, DamageType::Cold, DamageType::Lightning }) set(type, 0.0);
             } else if (elemental > 0.0) {
-                const auto element = stats.IsHail() || stats.effect == BowGemEffect::IceShards ||
-                    stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
+                const auto element = stats.effect == BowGemEffect::IncendiaryShot || stats.effect == BowGemEffect::GasArrow ||
+                    stats.effect == BowGemEffect::OilGrenade ? DamageType::Fire :
+                    stats.IsHail() || stats.effect == BowGemEffect::IceShards ||
+                    stats.effect == BowGemEffect::Snipe || stats.effect == BowGemEffect::FreezeShatter ? DamageType::Cold : DamageType::Lightning;
                 set(element, packet.byType[static_cast<std::size_t>(element)].Average() + elemental);
             }
             return packet;
@@ -164,7 +320,8 @@ namespace SkyrimPoE::Core
     DamagePacket BowPrimaryAilmentPacket(const BowGemStats& stats, double damage, const NativeAttackAugmentStats& supports,
         const WeaponHitScale& weapon) noexcept
     {
-        return BowDamage(stats, damage, supports.dealNoElemental ? 0.0 : stats.primaryElementFraction, true, weapon);
+        if (supports.dealNoElemental) return weapon.Split(damage);
+        return BowDamage(stats, damage, stats.primaryElementFraction, true, weapon);
     }
 
     DamagePacket BowPrimaryHitPacket(DamagePacket hit, const DamagePacket& base, const DamagePacket& weapon) noexcept

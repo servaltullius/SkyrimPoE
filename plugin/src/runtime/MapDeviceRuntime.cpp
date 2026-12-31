@@ -2345,7 +2345,7 @@ namespace SkyrimPoE::Runtime
             }
 
             AilmentRuntime::ClearPlayerAilments();
-            if (Core::ActiveContentGeneration() != 0) PassiveRuntime::ClearCombatResources(g_statEngine);
+            if (Core::ActiveContentGeneration() != 0) PassiveRuntime::ClearCombatResources(g_statEngine, true);
             if (auto* av = player->AsActorValueOwner()) {
                 // 막은 타격이 예약한 매지카를 먼저 빼야 다음 갱신이 채운 몫을 다시 깎지 않는다.
                 CombatHooks::SettleAbsorbedMagicka(*av);

@@ -1,9 +1,12 @@
 #include "PCH.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/DeathListener.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/FormIds.h"
 #include "runtime/TotemRuntime.h"
 #include "runtime/AilmentRuntime.h"
@@ -16,6 +19,9 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
 #include "runtime/UiBridge.h"
 #include "runtime/WorldDropTracker.h"
 
@@ -197,8 +203,17 @@ namespace SkyrimPoE::Runtime
                 auto* killer = event->actorKiller ? event->actorKiller->As<RE::Actor>() : nullptr;
                 // A grace shot can outlive its turret. In that case DoDamage has a null
                 // source, and the damage scope is the only evidence remaining at death start.
-                const bool byTotem = TotemRuntime::IsDealingDamage() || (killer && TotemRuntime::IsTotem(killer));
+                const bool byTotem = RetinueRuntime::IsDealingDamage() || TotemRuntime::IsDealingDamage() || (killer && TotemRuntime::IsTotem(killer));
                 const bool killedByPlayer = !byTotem && killer && killer->IsPlayerRef();
+                const auto notifyDeath = [&] {
+                    if (generation != CombatHooks::CombatGeneration() || SaveLoad::WorldGemGeneration() != 1) return;
+                    SpiritRuntime::OnDeath(actor, killedByPlayer, generation);
+                    RetinueRuntime::OnDeath(actor, generation);
+                    ElementalFieldRuntime::OnDeath(actor, generation);
+                    WarcryRuntime::OnDeath(actor, generation);
+                    DaggerSkillRuntime::OnDeath(actor, killedByPlayer, generation);
+                    if (killedByPlayer) SwordSkillRuntime::OnKill(actorId, generation, actor);
+                };
                 if (!event->dead) {
                     // 결정 179 개정: 지도·결투장 보스의 처치 판정은 치명타(사망 시작) 시점 기준이다.
                     {
@@ -217,6 +232,7 @@ namespace SkyrimPoE::Runtime
                     // 세대 1 전령은 죽는 동작을 기다리지 않고 결정타 순간에 발동한다. 자격은 처치 보상과 같은 기록(첫 적중 때 적대, 소환·되살림
                     // 제외)과 회차 상태로 본다.
                     // 결정타를 플레이어가 넣었을 때만(동료·환경이 마무리한 처치는 아님, 결정 323).
+                    if (firstDeath) notifyDeath();
                     auto effects = NativeAttackRuntime::PrepareKillEffects(actor, firstDeath && killedByPlayer);
                     const auto record = g_killTracker->GetActorRecordSnapshot(actorId);
                     if (firstDeath && byTotem && !record.rewardClaimed) {
@@ -282,6 +298,7 @@ namespace SkyrimPoE::Runtime
                 // 지도 보스는 보상 자격 판정의 입력을 진단 로그로 남긴다. 청구 표시가 바뀌기 전에 기록을 떠 둔다.
                 const bool logMapBossEligibility = mapKill.runId != 0 && mapKill.isBoss;
                 const auto recordBeforeClaim = g_killTracker->GetActorRecordSnapshot(actorId);
+                if (!recordBeforeClaim.deathStarted && !recordBeforeClaim.rewardClaimed) notifyDeath();
                 const bool fromExplosion = directKill.fromExplosion && directKill.generation == generation;
                 if (directKill.life != recordBeforeClaim.lifeGeneration || directKill.generation != generation)
                     directKill = {};

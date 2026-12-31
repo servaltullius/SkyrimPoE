@@ -99,15 +99,18 @@ namespace SkyrimPoE::Core
             return recipients;
         }
 
-        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0)
+        [[nodiscard]] bool TrySpend(const StatSnapshot& stats, std::uint64_t gemInstanceId, double rollPct = 100.0,
+            bool beginEffect = false, bool retainFortyPercent = false)
         {
             Refresh(stats);
             if (!gemInstanceId) return false;
             const auto entry = std::ranges::find(entries_, gemInstanceId, &Entry::id);
             if (entry == entries_.end() || entry->current < entry->cost) return false;
             const auto& a = stats.passiveAilments.allies;
-            const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 : entry->cost;
+            const double spent = rollPct >= 0.0 && rollPct < a.keepGloryPct ? 0.0 :
+                entry->cost * (retainFortyPercent ? 0.60 : 1.0);
             entry->current -= spent;
+            if (beginEffect) activeSkills_.insert_or_assign(gemInstanceId, ActiveSkill{ entry->skill, entry->banner });
             if (a.rageAfterGlory > 0.0) rageRemaining_ = 20.0;
             if (a.penetrationPerUsePct > 0.0 || a.attackPerGloryPct > 0.0)
                 uses_.push_back({ 6.0, spent });
@@ -131,13 +134,20 @@ namespace SkyrimPoE::Core
             Refresh(stats);
             if (!gemInstanceId) return;
             if (!active) {
-                activeSkills_.erase(gemInstanceId);
+                EndEffect(gemInstanceId);
                 return;
             }
             const auto entry = std::ranges::find(entries_, gemInstanceId, &Entry::id);
             if (entry != entries_.end())
                 activeSkills_.insert_or_assign(gemInstanceId, ActiveSkill{ entry->skill, isBanner });
         }
+
+        // The launching snapshot may no longer be equipped. Ending a disk must not
+        // use that snapshot to replace the current inventory or its Glory balances.
+        void EndEffect(std::uint64_t gemInstanceId) { activeSkills_.erase(gemInstanceId); }
+
+        // 지난번 뒤로 어떤 스킬이 한 번 더 쓸 수 있을 만큼 찼는가. 알리면 지운다.
+        [[nodiscard]] bool TakeReady() noexcept { return std::exchange(ready_, false); }
 
         [[nodiscard]] double Current(std::uint64_t id) const noexcept
         {
@@ -191,7 +201,7 @@ namespace SkyrimPoE::Core
                     entry.skill = skill.gemId;
                 }
                 entry.cost = skill.gloryCost;
-                entry.banner = skill.gemId == kWarBannerGemId;
+                entry.banner = PowerKindOf(skill.gemId) == PowerKind::Banner;
                 entry.capacity = Capacity(stats, entry.cost);
                 entry.current = std::min(entry.current, entry.capacity);
             }
@@ -213,10 +223,12 @@ namespace SkyrimPoE::Core
             });
         }
 
-        static void Credit(Entry& entry, double amount) noexcept
+        void Credit(Entry& entry, double amount) noexcept
         {
             // A valid generation event keeps a full balance from decaying.
+            const double uses = std::floor(entry.current / entry.cost);
             entry.current = std::min(entry.capacity, entry.current + amount);
+            ready_ |= std::floor(entry.current / entry.cost) > uses;
             entry.sinceGain = 0.0;
         }
 
@@ -230,6 +242,7 @@ namespace SkyrimPoE::Core
         struct Use { double remaining, spent; };
         std::deque<Use> uses_;
         double rageRemaining_{};
+        bool ready_{};
         std::array<Entry, kSkillSlotCount> entries_{};
         std::unordered_map<std::uint64_t, ActiveSkill> activeSkills_;
     };

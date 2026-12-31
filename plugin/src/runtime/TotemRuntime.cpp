@@ -9,6 +9,7 @@
 #include "runtime/BowShotRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/HitImpact.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/ModState.h"
 #include "runtime/NativeSpellRuntime.h"
@@ -411,8 +412,7 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 return;
             }
             if (plan.mana > 0.0)
-                player->AsActorValueOwner()->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
-                    RE::ActorValue::kMagicka, -static_cast<float>(plan.mana));
+                CombatHooks::SpendMagicka(*player->AsActorValueOwner(), plan.mana);
             if (p.rageOnPlace > 0) PassiveRuntime::GainRage(stats, p.rageOnPlace, generation);
             Cleanup();
         }
@@ -582,6 +582,8 @@ namespace SkyrimPoE::Runtime::TotemRuntime
                 Deal(player, actor.get(), target, *shot, *source, stats, generation);
             };
             if (shot->radiusMetres <= 0.0) {
+                std::optional<HitImpact::Contact> contact;
+                if (aim->target) contact.emplace(*aim->target, aim->impact);
                 damage(aim->target.get());
                 return;
             }

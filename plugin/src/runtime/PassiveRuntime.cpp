@@ -3,6 +3,7 @@
 #include "core/RulesPack.h"
 #include "core/DefensiveLife.h"
 #include "core/PeriodicGlory.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CombatHooks.h"
@@ -15,8 +16,17 @@
 #include "runtime/NativeAttackRuntime.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCues.h"
 #include "runtime/TotemRuntime.h"
+#include "runtime/SkillMotion.h"
 
 #include <random>
 
@@ -69,7 +79,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         bool observedAllies{};
         double untilScan = 0.0;
 
-        // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다.
+        // historyMutex를 쥔 채 부른다. 소모로 얻는 회복은 주 갱신에서 준다. 충전을 쓰는 길은 모두 여기를 지난다.
         void QueueConsumptionRecovery(const Core::StatSnapshot& stats, const Core::PerCharge<unsigned>& consumed)
         {
             const auto& p = stats.passiveAilments;
@@ -77,6 +87,9 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             pendingInstantRecovery[0] += stats.poeMaxLife * p.lifePerEnduranceConsumedPct / 100.0 * consumed[Index(ChargeKind::Endurance)];
             if (!stats.bloodMagic)
                 pendingInstantRecovery[1] += stats.poeMaxMana * p.manaOnPowerConsumedPct / 100.0 * consumed[Index(ChargeKind::Power)];
+            if (consumed[Index(ChargeKind::Endurance)]) SkillCues::Spend(SkillCues::Spent::Endurance);
+            if (consumed[Index(ChargeKind::Frenzy)]) SkillCues::Spend(SkillCues::Spent::Frenzy);
+            if (consumed[Index(ChargeKind::Power)]) SkillCues::Spend(SkillCues::Spent::Power);
         }
 
         class AttackEvents final : public RE::BSTEventSink<SKSE::ActionEvent>
@@ -87,12 +100,18 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 const auto generation = CombatHooks::CombatGeneration();
                 using Type = SKSE::ActionEvent::Type;
                 if (event && event->actor && event->actor->IsPlayerRef() &&
-                    (event->type == Type::kWeaponSwing || event->type == Type::kBowRelease) && ModState::AllowsGameplay())
+                    (event->type == Type::kWeaponSwing || event->type == Type::kBowRelease) && ModState::AllowsGameplay()) {
+                    DaggerSkillRuntime::OnWeaponUse(generation, event->type == Type::kBowRelease);
                     Record(PC::Attacked, generation);
+                }
                 // 함성은 스카이림의 용언이다. 포효 키로 쓰는 파워(우리 대리 파워 포함)는 주문이라 여기에 들지 않는다.
                 if (event && event->actor && event->actor->IsPlayerRef() && event->type == Type::kVoiceFire &&
-                    event->sourceForm && event->sourceForm->Is(RE::FormType::Shout) && ModState::AllowsGameplay())
+                    event->sourceForm && event->sourceForm->Is(RE::FormType::Shout) && ModState::AllowsGameplay()) {
+                    DaggerSkillRuntime::OnOtherSkill(generation);
                     SkillBuffRuntime::OnWarcry(generation);
+                    // Ordinary voice powers have no PoE gem radius. Use the four-metre warcry radius.
+                    CrushRuntime::OnWarcry(40.0 * Core::kPoe2ToSkyrimDistanceScale);
+                }
                 return RE::BSEventNotifyControl::kContinue;
             }
         };
@@ -121,6 +140,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::unordered_set<RE::FormID> enemiesInWitherPresence;
         double PresenceRadius(const Core::PassiveStatTotals& stats)
         {
+            // No target, even one at distance zero. Surrounded still uses its separate radius.
+            if (DaggerSkillRuntime::Hidden()) return -1.0;
             return Core::PassiveRadius(Core::kPresenceRadiusBase, stats.presenceAreaIncPct, Core::kPoe2ToSkyrimDistanceScale);
         }
 
@@ -195,11 +216,21 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation == CombatHooks::CombatGeneration()) (void)glory.Gain(stats, gemInstanceId, amount, enemy, source, atEvent);
     }
 
-    bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation)
+    bool SpendGlory(const Core::StatSnapshot& stats, std::uint64_t gemInstanceId, std::uint64_t generation,
+        bool beginEffect, double retain40ChancePct)
     {
         std::scoped_lock lock(historyMutex);
-        return generation == CombatHooks::CombatGeneration() &&
-            glory.TrySpend(stats, gemInstanceId, stats.passiveAilments.allies.keepGloryPct > 0.0 ? RollPercent() : 100.0);
+        if (generation != CombatHooks::CombatGeneration()) return false;
+        const auto keep = stats.passiveAilments.allies.keepGloryPct;
+        const double roll = keep > 0.0 ? RollPercent() : 100.0;
+        const bool partial = roll >= keep && retain40ChancePct > 0.0 && RollPercent() < retain40ChancePct;
+        return glory.TrySpend(stats, gemInstanceId, roll, beginEffect, partial);
+    }
+
+    void EndGloryEffect(std::uint64_t gemInstanceId)
+    {
+        std::scoped_lock lock(historyMutex);
+        glory.EndEffect(gemInstanceId);
     }
 
     TotemResources ReadTotemResources(std::uint64_t generation)
@@ -207,7 +238,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return {};
         const auto counts = charges.Counts();
-        return { counts[Core::Index(Core::ChargeKind::Endurance)], counts[Core::Index(Core::ChargeKind::Power)], rage.Current() };
+        return { counts[Core::Index(Core::ChargeKind::Endurance)], counts[Core::Index(Core::ChargeKind::Power)],
+            rage.Current(), counts[Core::Index(Core::ChargeKind::Frenzy)] };
     }
 
     bool SpendTotemCharges(const Core::StatSnapshot& stats, unsigned endurance, unsigned power, std::uint64_t generation)
@@ -229,6 +261,12 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         return true;
     }
 
+    void LimitRageForDarkness(unsigned maxRage, std::uint64_t generation)
+    {
+        std::scoped_lock lock(historyMutex);
+        if (generation == CombatHooks::CombatGeneration()) rage.LimitForDarkness(maxRage);
+    }
+
     void GainRage(const Core::StatSnapshot& stats, double amount, std::uint64_t generation)
     {
         if (!stats.passiveAilments.choiceRules || MapDeviceRuntime::IsUninstallCleanupActive()) return;
@@ -243,12 +281,25 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (!planted && expiredCost > 0.0) glory.RefundBanner(stats, gemInstanceId, expiredCost);
     }
 
+    unsigned ConsumeSwordFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation)
+    {
+        if (stats.gemGeneration != 1 || MapDeviceRuntime::IsUninstallCleanupActive()) return 0;
+        std::scoped_lock lock(historyMutex);
+        if (generation != CombatHooks::CombatGeneration()) return 0;
+        const unsigned n = charges.ConsumeAll(Core::ChargeKind::Frenzy, stats.chargeRules, RollPercent);
+        if (n) {
+            history.Record(PC::ConsumedFrenzy);
+            QueueConsumptionRecovery(stats, { 0, n, 0 });
+        }
+        return n;
+    }
+
     void GainCharge(const Core::StatSnapshot& stats, Core::ChargeKind kind, unsigned amount, std::uint64_t generation)
     {
         if (amount == 0) return;
         std::scoped_lock lock(historyMutex);
         if (generation == CombatHooks::CombatGeneration())
-            NoteGained(charges.Gain(kind, amount, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(kind, amount, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     void TryGrantOnslaught(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -305,6 +356,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
                 activate = Core::GetPlayerLifeConditions(current, maximum, maximum, stats).lowLife;
             }
         }
+        DaggerSkillRuntime::OnIncoming(generation);
         SkillBuffRuntime::OnIncomingHit(stats, attacker, generation);
         std::scoped_lock lock(historyMutex);
         if (generation == CombatHooks::CombatGeneration()) history.RecordIncomingHit(activate);
@@ -340,7 +392,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (amount == 0) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
-        NoteGained(charges.Gain(Core::ChargeKind::Endurance, amount, stats.chargeRules, RollPercent));
+        NoteGained(charges.Gain(Core::ChargeKind::Endurance, amount, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     bool ResolveDeflection(const Core::StatSnapshot& stats, bool natural, std::uint64_t generation)
@@ -352,7 +404,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation != CombatHooks::CombatGeneration()) return natural;
         const auto result = history.ResolveDeflection(natural, passives.HasFeint());
         if (result.grantFrenzy)
-            NoteGained(charges.Gain(Core::ChargeKind::Frenzy, 1, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(Core::ChargeKind::Frenzy, 1, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
         return result.deflected;
     }
 
@@ -361,7 +413,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (stats.chargeRules.combatFrenzySeconds <= 0.0 || MapDeviceRuntime::IsUninstallCleanupActive()) return;
         std::scoped_lock lock(historyMutex);
         if (generation != CombatHooks::CombatGeneration()) return;
-        NoteGained(charges.GainFromCombatFrenzy(stats.chargeRules, RollPercent));
+        NoteGained(charges.GainFromCombatFrenzy(stats.chargeRules, RollPercent, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     bool ConsumeRainFrenzy(const Core::StatSnapshot& stats, std::uint64_t generation)
@@ -380,7 +432,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         if (generation != CombatHooks::CombatGeneration()) return;
         history.Record(PC::ConsumedInfusion);
         if (stats.infusionRules.powerChargeOnConsume)
-            NoteGained(charges.Gain(Core::ChargeKind::Power, 1, stats.chargeRules, RollPercent));
+            NoteGained(charges.Gain(Core::ChargeKind::Power, 1, stats.chargeRules, RollPercent, 0.0, SwordSkillRuntime::BlocksFrenzy(generation)));
     }
 
     double ConsumePowerForSpell(const Core::StatSnapshot& stats, SpellSource source)
@@ -444,16 +496,10 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         return delayedLoss.Split(raw * difficulty, stats.rage, isHit) / difficulty;
     }
 
-    void TickDelayedLifeLoss(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, double dt)
+    static void ApplyLifeLoss(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, double loss,
+        std::uint64_t generation)
     {
-        if (!player || !stats.passiveAilments.choiceRules || !(dt > 0.0) || player->IsInKillMove()) return;
-        const auto generation = CombatHooks::CombatGeneration();
-        double loss;
-        {
-            std::scoped_lock lock(historyMutex);
-            if (!delayedLoss.Active() || generation != CombatHooks::CombatGeneration()) return;
-            loss = delayedLoss.Advance(dt);
-        }
+        if (!player || player->IsDead() || player->IsInKillMove() || !(loss > 0.0)) return;
         // This can be lethal. It is not another hit, spell or DoT. Do not roll
         // deflection, reapply difficulty, trigger recoup, or feed it back to ES.
         loss = SpendOverflow(stats, player, loss, generation);
@@ -465,11 +511,33 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
         values->DamageActorValue(RE::ActorValue::kHealth, static_cast<float>(loss));
     }
 
-    void ClearCombatResources(Core::StatEngine* engine)
+    void TickDelayedLifeLoss(RE::PlayerCharacter* player, const Core::StatSnapshot& stats, double dt)
+    {
+        if (!player || !stats.passiveAilments.choiceRules || !(dt > 0.0) || player->IsInKillMove()) return;
+        const auto generation = CombatHooks::CombatGeneration();
+        double loss;
+        {
+            std::scoped_lock lock(historyMutex);
+            if (!delayedLoss.Active() || generation != CombatHooks::CombatGeneration()) return;
+            loss = delayedLoss.Advance(dt);
+        }
+        ApplyLifeLoss(player, stats, loss, generation);
+    }
+
+    void ClearCombatResources(Core::StatEngine* engine, bool playerDied)
     {
         NativeAttackRuntime::ClearReckoning();
         InfusionRuntime::Reset();
         SkillBuffRuntime::Reset();
+        ElementalFieldRuntime::Reset();
+        WarcryRuntime::Reset();
+        SwordSkillRuntime::Reset();
+        CrushRuntime::Reset();
+        DaggerSkillRuntime::Reset();
+        SpiritRuntime::Reset(playerDied);
+        RallyRuntime::Reset();
+        RetinueRuntime::Reset();
+        SkillMotion::Reset();
         {
             std::scoped_lock lock(historyMutex);
             history = {};
@@ -643,7 +711,7 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             target == player || TotemRuntime::IsTotem(target) || !SkillExecution::IsAllyOfPlayer(player, target) ||
             !SamePlace(player, target) || target->GetPosition().GetDistance(player->GetPosition()) > PresenceRadius(p))
             return 0.0;
-        return p.allyPresenceArmour;
+        return p.allyPresenceArmour * SkillBuffRuntime::AllyBannerDefences(target, snapshot);
     }
 
     double AllyDamageFactor(RE::PlayerCharacter* player, RE::Actor* actor, RE::Actor* target, const Core::StatSnapshot& snapshot, bool attack)
@@ -672,6 +740,8 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
     {
         Core::PassiveObservations obs;
         std::uint16_t rageCount;
+        const auto rageGeneration = CombatHooks::CombatGeneration();
+        double rageLossFraction = 0.0;
         bool rageChanged;
         Core::PerCharge<std::uint8_t> chargeCounts;
         bool hasRecovery;
@@ -708,19 +778,29 @@ namespace SkyrimPoE::Runtime::PassiveRuntime
             chargeCounts = charges.Counts();
             obs = history.Advance(dt, snapshot.passiveAilments.buffExpirySlowerPct,
                 snapshot.passiveAilments.HasPainAttunementOnHit(), consumed);
+            if (snapshot.spirit.lifeLossPerMinutePerRagePct > 0.0) {
+                rageLossFraction = rage.ProtectedStackSeconds(dt, snapshot.rageParameters) *
+                    snapshot.spirit.lifeLossPerMinutePerRagePct / 6000.0;
+            }
             rageCount = rage.Advance(dt, snapshot.rageParameters);
             rageChanged = std::exchange(publishedRage, rageCount) != rageCount;
             if (!snapshot.passiveAilments.HasAbundance()) overflow = {};
             glory.Advance(snapshot, dt, rareWithinPresence);
             glory.Observe(obs.allies);
+            if (glory.TakeReady()) SkillCues::GloryReady();
             hasRecovery = recovery.Active() || overflow.Active();
             instant = std::exchange(pendingInstantRecovery, {});
         }
+        if (rageLossFraction > 0.0) {
+            ApplyLifeLoss(player, snapshot, player->GetActorValueMax(RE::ActorValue::kHealth) * rageLossFraction, rageGeneration);
+            if (player->IsDead() || CombatHooks::CombatGeneration() != rageGeneration) return;
+        }
         if (rageChanged) engine.SetRage(rageCount);
+        SkillCues::WearRage(rageCount, snapshot.rageParameters.maximum);
         engine.SetCharges(chargeCounts);
         const bool watchAllies = p.choiceRules && p.allies.UsesObservations();
         if (watchAllies) {
-            obs.allies.nearbyMinions = nearby.allies.nearbyMinions;
+            obs.allies.nearbyMinions = nearby.allies.nearbyMinions + RetinueRuntime::NearbyMinions();
             obs.allies.hitRecently = p.allies.minionDamageOnRecentHitPct && obs.Matches({ PC::Hit, Core::kRecentlySeconds });
             SkillBuffRuntime::ObserveAllyBuffs(obs.allies);
         }

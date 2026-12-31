@@ -20,7 +20,14 @@ namespace SkyrimPoE::Core
         AuraSilver, AuraBlue, AuraCold, AuraFire, AuraLightning, AuraGreen, AuraPlague, AuraGold, AuraElemental,
         MetaTrigger, IronNova, IronNovaStrong, ArcticShield, TimeOfNeed,
         CycloneWhoosh, CycloneWhooshSlow, CycloneLoop, CycloneFire, CycloneCold, CycloneLightning,
-        BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter, Count
+        BannerPlant, BannerLoop, MarkCast, MarkActivate, OfferingRaise, OfferingBreak, Tailwind, FragmentShot, FragmentShatter,
+        Eviscerate, EngageRiposte, SandBurst, SandLoop, ShockAwe, RendDash, BloodBurst, SmokeScreen,
+        Eclipse, WhirlingDaggers, LeapLaunch, LeapLand, Intimidate, BarrageReady, GasBurst, SnipeReady,
+        SnipeBurst, IceMarkBurst, FrostPulse, FrostBomb, CurseWeakness, CurseDespair, WindDance, GhostDance,
+        EvisOpen, EvisFinish, ChargeSpend, InfuseSpend, GloryReady, ParryOpen, ShadowStrike, EchoStrike, ArmourBreak,
+        VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, FrostHit, EvisEnd, KnifeThrow,
+        FrostNock, FireBurst, ForgeSlam, OilIgnite, FireSpray, FirestormHit, BombBurst, Contagion, ShadowBurst,
+        GroundBreak, TornadoStart, TornadoLoop, BladeSwing, DaggerSlash, WallRise, WallBreak, EvisDash, EvisBurst, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -31,7 +38,7 @@ namespace SkyrimPoE::Core
     };
     inline constexpr std::array<SoundCueRule, kSoundCueCount> kSoundCueRules{ {
         { "cast_lightning", 0.06 }, { "cast_fire", 0.06 }, { "cast_cold", 0.06 }, { "cast_darts", 0.06 },
-        { "nova_cold", 0.10 }, { "snap", 0.06 }, { "beam", 0.05 }, { "thunder", 0.12 },
+        { "nova_cold", 0.10 }, { "snap", 0.06 }, { "beam", 0.22 }, { "thunder", 0.12 },
         { "volley_arrows", 0.06 }, { "arrow_fall", 0.05 }, { "arrow_hit", 0.05 },
         { "volley_hail", 0.06 }, { "hail_fall", 0.05 }, { "hail_hit", 0.05 },
         { "remnant_fire", 0.15 }, { "remnant_cold", 0.15 }, { "remnant_lightning", 0.15 },
@@ -45,7 +52,25 @@ namespace SkyrimPoE::Core
         { "cyclone_loop" }, { "cyclone_fire" }, { "cyclone_cold" }, { "cyclone_lightning" },
         { "banner_plant", 0.20 }, { "banner_loop" }, { "mark_cast", 0.10 }, { "mark_activate", 0.08 },
         { "offering_raise", 0.20 }, { "offering_break", 0.20 }, { "tailwind", 0.20 }, { "fragment_shot", 0.06 }, { "fragment_shatter", 0.08 },
+        { "eviscerate", 0.05 }, { "engage_riposte", 0.10 }, { "sand_burst", 0.20 }, { "sand_loop" }, { "shock_awe", 0.20 },
+        { "rend_dash", 0.08 }, { "blood_burst", 0.08 }, { "smoke_screen", 0.20 }, { "eclipse", 0.30 }, { "whirling_daggers", 0.10 },
+        { "leap_launch", 0.15 }, { "leap_land", 0.10 }, { "intimidate", 0.30 }, { "barrage_ready", 0.15 }, { "gas_burst", 0.08 },
+        { "snipe_ready", 0.15 }, { "snipe_burst", 0.08 }, { "ice_mark_burst", 0.08 }, { "frost_pulse", 0.08 }, { "frost_bomb", 0.08 },
+        { "curse_weakness", 0.15 }, { "curse_despair", 0.15 }, { "wind_dance", 0.15 }, { "ghost_dance", 0.20 },
+        { "evis_open", 0.10 }, { "evis_finish", 0.12 }, { "charge_spend", 0.25 }, { "infuse_spend", 0.25 }, { "glory_ready", 0.50 },
+        { "parry_open", 0.15 }, { "shadow_strike", 0.12 }, { "echo_strike", 0.10 }, { "armour_break", 0.12 }, { "vine_bind", 0.15 },
+        { "infernal_cry", 0.30 }, { "comet_fall", 0.15 }, { "collect_mana", 0.10 }, { "mana_tempest", 0.30 }, { "avatar_rise", 0.30 },
+        { "blade_burst", 0.10 }, { "frost_hit", 0.15 }, { "evis_end", 0.30 }, { "knife_throw", 0.08 },
+        { "frost_nock", 0.15 }, { "fire_burst", 0.08 }, { "forge_slam", 0.15 }, { "oil_ignite", 0.15 }, { "fire_spray", 0.10 },
+        { "firestorm_hit", 0.18 }, { "bomb_burst", 0.12 }, { "contagion", 0.15 }, { "shadow_burst", 0.12 }, { "ground_break", 0.10 },
+        { "tornado_start", 0.20 }, { "tornado_loop" }, { "blade_swing", 0.10 }, { "dagger_slash", 0.06 }, { "wall_rise", 0.30 }, { "wall_break", 0.12 }, { "evis_dash", 0.05 }, { "evis_burst", 0.30 },
     } };
+
+    // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.
+    [[nodiscard]] constexpr bool IsLoop(SoundCue cue) noexcept
+    {
+        return cue < SoundCue::Count && !(kSoundCueRules[static_cast<std::size_t>(cue)].minGapSec > 0.0);
+    }
 
     struct SoundPoint
     {
@@ -77,13 +102,13 @@ namespace SkyrimPoE::Core
 
         void Play(SoundCue cue, const SoundPoint& at, double delaySec = 0.0)
         {
-            if (cue < SoundCue::Count && m_pending.size() < kMaxPending) m_pending.push_back({ { cue, at }, delaySec });
+            if (cue < SoundCue::Count && !IsLoop(cue) && m_pending.size() < kMaxPending) m_pending.push_back({ { cue, at }, delaySec });
         }
 
         // 반복음. 갱신마다 부르는 동안만 이어진다.
         void Hold(SoundCue cue, const SoundPoint& at)
         {
-            if (cue < SoundCue::Count) m_holds.push_back({ cue, at });
+            if (IsLoop(cue)) m_holds.push_back({ cue, at });
         }
 
         [[nodiscard]] Frame Advance(double seconds, const SoundPoint& listener)

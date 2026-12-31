@@ -133,6 +133,29 @@ POE_TEST("Native damage multiplies connected attacks by rage and onslaught")
     POE_CHECK_NEAR(stats->NativeAttackFactor(true), 1.3 * 1.2, 1e-9);
 }
 
+POE_TEST("Heavy Swing follows conversion and only scales final physical damage including extra physical")
+{
+    const auto stats = Build({ "50% increased Damage with Hits against Chilled Enemies" });
+    constexpr auto physical = static_cast<std::size_t>(DamageType::Physical);
+    constexpr auto fire = static_cast<std::size_t>(DamageType::Fire);
+    for (bool avatar : { false, true }) for (double extra : { 0.0, 25.0 }) for (double more : { 1.0, 1.35 }) {
+        NativeHitKind kind{ .attack = true, .melee = true, .physicalMore = more };
+        kind.supportDamage.gainAsPhysicalPct = extra;
+        DamagePacket input;
+        input.byType[physical] = { 100, 100 };
+        if (avatar) ConvertCombust(input, 0.0, 0);
+        auto damage = input;
+        TargetAilmentHitDamage target;
+        ApplyNativeHitBonuses(damage, *stats, kind, false, false, target);
+        const double expectedPhysical = ((avatar ? 0.0 : 100.0) + extra) * more;
+        for (const auto* packet : { &damage, &target.basis }) {
+            POE_CHECK_NEAR(packet->byType[physical].Average(), expectedPhysical, 1e-9);
+            POE_CHECK_NEAR(packet->byType[fire].Average(), avatar ? 100.0 : 0.0, 1e-9);
+        }
+        POE_CHECK_NEAR(NativeIncreaseMult(input, stats.get(), kind), damage.TotalAverage() / 100.0, 1e-9);
+    }
+}
+
 POE_TEST("Native damage adds target conditions to the same sum and keeps hit-only damage out of ailments")
 {
     const auto stats = Build({ "100% increased Attack Damage", "50% increased Damage with Hits against Chilled Enemies" });

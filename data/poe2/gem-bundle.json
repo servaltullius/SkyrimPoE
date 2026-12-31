@@ -560,7 +560,7 @@
   {
     "contentId": "gem.CastOnCriticalStrike",
     "nameKo": "치명타 시 시전",
-    "helpKo": "켜 두면 주문과 사이클론의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.",
+    "helpKo": "켜 두면 주문과 회오리바람의 치명타로 에너지를 모으고, 가득 차면 담아 둔 주문을 저절로 시전합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemCastOnCriticalStrike",
     "gameId": "Metadata/Items/Gems/SkillGemCastOnCritical",
     "variantId": "CastOnCriticalStrike",
@@ -611,7 +611,7 @@
   },
   {
     "contentId": "gem.Cyclone",
-    "nameKo": "사이클론",
+    "nameKo": "회오리바람",
     "helpKo": "강공격을 누르고 있는 동안 돌면서 주변 적을 계속 벱니다. 근접 무기가 필요합니다.",
     "sourceKey": "Metadata/Items/Gems/SkillGemCyclone",
     "gameId": "Metadata/Items/Gems/SkillGemCyclone",

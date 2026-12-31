@@ -11,6 +11,7 @@ import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import package_oar
+import skill_motions
 import stamp
 import check_client_ids as ids
 import client_trial
@@ -93,12 +94,48 @@ DEV_TEMPLATES = {ids.RAIN: ("gem.StormcallerArrow", "개발판 498"), ids.HAIL: 
                  ids.SIPHON: ("gem.ChargeRegulation", "개발판 504"), ids.SNAP: ("gem.IceNova", "개발판 508"),
                  ids.BANNER: ("gem.IronWard", "개발판 549"), ids.MARK: ("gem.StormcallerArrow", "개발판 549"),
                  ids.OFFERING: ("gem.ChargeRegulation", "개발판 549"), ids.FRAGMENTS: ("gem.StormcallerArrow", "개발판 549")}
+BATCH_DECISION = "개발판 젬 17종"
+DEV_TEMPLATES.update({
+    "gem.FreezingMark": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.Snipe": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.Engage": ("gem.IronWard", BATCH_DECISION),
+    "gem.Eviscerate": ("gem.IronWard", BATCH_DECISION),
+    "gem.Sandblast": ("gem.IronWard", BATCH_DECISION),
+    "gem.FrostBomb": ("gem.ChargeRegulation", BATCH_DECISION),
+    "gem.ElementalWeakness": ("gem.ChargeRegulation", BATCH_DECISION),
+    "gem.WindDancer": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.GhostDance": ("gem.StormcallerArrow", BATCH_DECISION),
+    "gem.InfernalCry": ("gem.IronWard", BATCH_DECISION),
+    "gem.WhispersOfTheDamned": ("gem.ChargeRegulation", BATCH_DECISION),
+    "sup.MagnifiedArea2": ("sup.MagnifiedArea1", BATCH_DECISION),
+    "sup.ProlongedDuration2": ("sup.HeavySwing", BATCH_DECISION),
+    "sup.CooldownRecovery2": ("sup.Fork", BATCH_DECISION),
+    "sup.RapidAttacks2": ("sup.Fork", BATCH_DECISION),
+    "sup.ElementalArmament2": ("sup.HeavySwing", BATCH_DECISION),
+    "sup.CloseCombat2": ("sup.Fork", BATCH_DECISION),
+})
+BUILD_GEMS_DECISION = "개발판 빌드 젬 64종"
+# Derive the physical template only from the fixed client identity table. A hybrid gem
+# uses a primary-colour model, as in the first development batch. The pack retains colour 4.
+GEM_MODELS = {1: "gem.IronWard", 2: "gem.StormcallerArrow", 3: "gem.ChargeRegulation", 4: "gem.StormcallerArrow"}
+SUPPORT_MODELS = {1: "sup.HeavySwing", 2: "sup.Fork", 3: "sup.MagnifiedArea1"}
+for _id, (_form, _, _, _shape, _, _color) in ids.DEVELOPMENT_GEMS.items():
+    if 0x964 <= int(_form["formId"], 16) <= 0x9A3:
+        _models = SUPPORT_MODELS if _shape == "S11" else GEM_MODELS
+        DEV_TEMPLATES[_id] = (_models[_color], BUILD_GEMS_DECISION)
 DEV_FORMS = tuple((key, row[0], row[2]) for key, row in ids.DEVELOPMENT_GEMS.items())
 MOTION_GATE = {"formId": "0x00094A", "editorId": "SPOE_RainMotion"}
 TOTEM_POWER = {"formId": "0x000951", "editorId": "SPOE_TotemPlacement"}
 TOTEM_ACTOR = {"formId": "0x000952", "editorId": "SPOE_TotemTurret"}
 TOTEM_NAME = "토템 설치"
 TURRET_NAME = "토템 포대"
+# Bodies for the skills that summon. Each row: form, name, Skyrim.esm race, skin, class, voice and outfit, height, bounds.
+COMPANIONS = (
+    ({"formId": "0x0009A4", "editorId": "SPOE_StormMage"}, "해골 폭풍 마법사",
+     0x0B7998, 0x0B799A, 0x023C0E, 0x0BFB2B, 0x103B08, 1.0, (-22, -14, 0, 22, 14, 128)),
+    ({"formId": "0x0009A5", "editorId": "SPOE_PounceWolf"}, "급습 늑대",
+     0x01320A, 0x04E886, 0x0131E6, 0x01F6A7, None, 1.1, (-16, -66, 0, 16, 66, 77)),
+)
 BASE_RECORD_COUNT = 336
 
 SOUND_SOURCE = stamp.ROOT / "data/sound"
@@ -165,11 +202,26 @@ def install_sounds(package, rows):
 
 def add_development_forms(raw):
     """Append every development record in FormID order."""
-    records = [(form, name, DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS] + [(MOTION_GATE, None, None)]
-    for i, (form, name, template) in enumerate(sorted(records, key=lambda row: row[0]["formId"])):
-        raw = append_form(raw, form, name, BASE_RECORD_COUNT + i, template)
-    raw = append_form(raw, TOTEM_POWER, TOTEM_NAME, BASE_RECORD_COUNT + len(records), None)
-    return append_turret(raw, BASE_RECORD_COUNT + len(records) + 1)
+    records = [(form, gem_label(key, name), DEV_TEMPLATES[key][0]) for key, form, name in DEV_FORMS]
+    records.extend([(MOTION_GATE, None, None), (TOTEM_POWER, TOTEM_NAME, None), (TOTEM_ACTOR, None, None)])
+    bodies = {row[0]["formId"]: row for row in COMPANIONS}
+    records.extend((row[0], None, None) for row in COMPANIONS)
+    count = BASE_RECORD_COUNT
+    for form, name, template in sorted(records, key=lambda row: row[0]["formId"]):
+        if form == TOTEM_ACTOR:
+            raw = append_turret(raw, count)
+            count += 2  # NPC_ and its new group
+        elif form["formId"] in bodies:
+            raw = append_companion(raw, bodies[form["formId"]], count)
+            count += 1
+        else:
+            raw = append_form(raw, form, name, count, template)
+            count += 1
+    return raw
+
+
+def gem_label(key, name):
+    return ("보조 젬: " if key.startswith("sup.") else "스킬 젬: ") + name
 
 
 def append_turret(raw, expected_count):
@@ -211,6 +263,54 @@ def append_turret(raw, expected_count):
     output = bytearray(raw)
     struct.pack_into("<II", output, 34, count + 2, local + 1)
     return bytes(output) + group
+
+
+def append_companion(raw, row, expected_count):
+    """The body of a summoned skeleton or wolf, in the group the turret opened. The retinue owns its life and damage."""
+    form, name, race, skin, job, voice, outfit, height, bounds = row
+    count, next_id = struct.unpack_from("<II", raw, 34)
+    local = int(form["formId"], 16)
+    groups = []
+    offset = 24 + struct.unpack_from("<I", raw, 4)[0]
+    while offset < len(raw):
+        tag, size, label = struct.unpack_from("<4sI4s", raw, offset)
+        if tag != b"GRUP" or size < 24 or offset + size > len(raw):
+            raise ValueError("Malformed group")
+        if label == b"NPC_":
+            groups.append((offset, size))
+        offset += size
+    if next_id != local or count != expected_count or local > 0xFFF or len(groups) != 1:
+        raise ValueError("Review development companion allocation")
+    # The ghost flag keeps enemies from choosing or striking it. No template, loot, perk, spell or package to inherit.
+    acbs = struct.pack("<Ihh6Hhh", 0x20010040, 0, 0, 1, 0, 0, 100, 35, 0, 30000, 0)
+    skills = bytes([15] * 18) + bytes(18) + struct.pack("<4HfB3x", 30150, 50, 50, 0, 0.0, 1)
+    fields = [
+        (b"EDID", form["editorId"].encode() + b"\0"),
+        (b"OBND", struct.pack("<6h", *bounds)),
+        (b"ACBS", acbs),
+        (b"SNAM", struct.pack("<Ib3x", 0xDB1, 0)),  # PlayerFaction
+        (b"VTCK", struct.pack("<I", voice)),
+        (b"RNAM", struct.pack("<I", race)),
+        (b"WNAM", struct.pack("<I", skin)),
+        (b"AIDT", bytes([0, 4, 50]) + bytes(17)),  # the turret's: unaggressive, foolhardy, helps nobody
+        (b"CNAM", struct.pack("<I", job)),
+        (b"FULL", name.encode() + b"\0"),
+        (b"DATA", b""),
+        (b"DNAM", skills),
+        (b"NAM5", struct.pack("<H", 255)),
+        (b"NAM6", struct.pack("<f", height)),
+        (b"NAM7", struct.pack("<f", 50.0)),
+        (b"NAM8", struct.pack("<I", 1)),
+        *([(b"DOFT", struct.pack("<I", outfit))] if outfit else []),
+    ]
+    body = b"".join(struct.pack("<4sH", key, len(value)) + value for key, value in fields)
+    npc = struct.pack("<4sIIIIHH", b"NPC_", len(body), 0, 0x01000000 | local, 0, 44, 0) + body
+    start, size = groups[0]
+    output = bytearray(raw)
+    struct.pack_into("<II", output, 34, count + 1, local + 1)
+    struct.pack_into("<I", output, start + 4, size + len(npc))
+    output[start + size:start + size] = npc
+    return bytes(output)
 
 
 def template_entry(key):
@@ -283,7 +383,7 @@ def append_form(raw, form, name, expected_count, template_key):
                 elif gate and key == b"FLTV":
                     value = bytes(4)
                 elif key == b"FULL":
-                    value = (name if power else "스킬 젬: " + name).encode() + bytes(1)
+                    value = name.encode() + bytes(1)
                 body += struct.pack("<4sH", key, len(value)) + value
             header = bytearray(raw[offset:offset+24])
             struct.pack_into("<I", header, 4, len(body))
@@ -317,7 +417,7 @@ def compile_esp(work, package, report, sounds):
         template = template_entry(source_key)
         dev_ledger["entries"].append(development_entry(template, form, contentId=key, decidedIn=decided))
         records.append({"record_type": "MiscItem", "editorid": form["editorId"],
-                        "ops": [dict(op, value="스킬 젬: " + name) if op["field_path"] == "Name" else op
+                        "ops": [dict(op, value=gem_label(key, name)) if op["field_path"] == "Name" else op
                                 for op in by_editor[template["editorId"]]["ops"]]})
         bundle.append({"contentId": key, "nameKo": name, "form": dict(form, plan="new"),
                        "ready": True, "shape": ids.DEVELOPMENT_GEMS[key][3]})
@@ -334,6 +434,10 @@ def compile_esp(work, package, report, sounds):
                             for op in by_editor["SPOE_ProxyPower_1"]["ops"]]})
     records.append({"record_type": "Npc", "editorid": TOTEM_ACTOR["editorId"],
                     "ops": [{"field_path": "Name", "value": TURRET_NAME}]})
+    for form, name, *_ in COMPANIONS:
+        dev_ledger["entries"].append(development_entry(template, form, type="NPC_", category="effect",
+                                                      contentId=None, decidedIn="개발판 581"))
+        records.append({"record_type": "Npc", "editorid": form["editorId"], "ops": [{"field_path": "Name", "value": name}]})
     for row in sounds:
         dev_ledger["entries"].append(development_entry(template, row["form"], type="SNDR", category="effect", contentId=None, decidedIn="개발판 517"))
         records.append({"record_type": "SoundDescriptor", "editorid": row["form"]["editorId"], "ops": []})
@@ -353,6 +457,7 @@ def compile_esp(work, package, report, sounds):
     extra.add((0x0100094A, "GLOB", MOTION_GATE["editorId"], 0))
     extra.add((0x01000951, "SPEL", TOTEM_POWER["editorId"], 0))
     extra.add((0x01000952, "NPC_", TOTEM_ACTOR["editorId"], 0))
+    extra |= {(0x01000000 | int(row[0]["formId"], 16), "NPC_", row[0]["editorId"], 0) for row in COMPANIONS}
     extra |= {(0x01000000 | int(row["form"]["formId"], 16), "SNDR", row["form"]["editorId"], 0) for row in sounds}
     if any(rows.count(e) != 1 for e in extra) or (flags, masters, [r for r in rows if r not in extra]) != inventory(BASE / ESP):
         raise ValueError("ESP identity or masters changed")
@@ -411,8 +516,33 @@ def verify_cyclone_poses(package, clips=stamp.ROOT / "prototypes/03-cyclone-clip
 
 # Models that only the development skills and items show.
 DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volley.nif", "banner_plant.nif", "banner_pole.nif",
-              "banner_ground.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
-              "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif")
+              "banner_ground.nif", "banner_plant_defiance.nif", "banner_pole_defiance.nif", "banner_ground_defiance.nif",
+              "banner_plant_dread.nif", "banner_pole_dread.nif", "banner_ground_dread.nif", "mark_sigil.nif", "mark_burst.nif", "offering_raise.nif", "offering_spike.nif", "offering_break.nif",
+              "offering_aura.nif", "tailwind.nif", "fragment_shot.nif", "fragment_shatter.nif",
+              "ravenous_swarm.nif", "skeletal_storm_mage.nif", "pounce_wolf.nif", "pounce_spirit.nif", "wolf_rise.nif", "pain_offering_spike.nif",
+              "forge_hammer.nif", "earthen_pillar.nif",
+              "eviscerate.nif", "engage_riposte.nif", "sand_disc.nif", "sand_burst.nif", "shock_awe.nif", "rend_dash.nif",
+              "herald_blood.nif", "smoke_screen.nif", "smoke_cloak.nif", "eclipse_on.nif", "eclipse_sun.nif",
+              "whirling_daggers.nif", "dagger_dash.nif", "leap_launch.nif", "leap_land.nif", "intimidate.nif",
+              "barrage_ready.nif", "gas_cloud.nif", "gas_burst.nif", "snipe_ready.nif", "snipe_burst.nif", "ice_mark.nif",
+              "ice_mark_burst.nif", "frost_bomb.nif", "frost_pulse.nif", "frost_bomb_burst.nif", "weakness_circle.nif",
+              "despair_circle.nif", "weakness_hit.nif", "despair_hit.nif", "wind_dance.nif", "ghost_dance.nif",
+              "comet_fall.nif", "comet_burst.nif", "storm_orb.nif", "storm_ground.nif", "vine.nif", "vine_bind.nif", "vine_bind_b.nif", "vine_bind_c.nif",
+              "rend_blades.nif", "buried_blade.nif", "rend_crack.nif", "mana_tempest.nif", "tornado.nif", "contagion.nif",
+              "earth_burst.nif", "shock_ring.nif", "fire_cry.nif", "ember_rock.nif", "fire_streak.nif", "snipe_draw.nif",
+              "breaker_hit.nif", "armour_shatter.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
+              "conflux_fire.nif", "conflux_cold.nif", "conflux_lightning.nif", "ice_wall_a.nif", "ice_wall_b.nif",
+              "ice_wall_c.nif",
+              "evis_open.nif", "evis_mark.nif", "evis_glint.nif", "evis_finish.nif", "evis_pool.nif", "evis_gore.nif", "evis_bloom.nif", "evis_dash.nif", "evis_dust.nif", "evis_step.nif", "evis_zone.nif", "evis_burst.nif",
+              "evis_ghost_one_0.nif", "evis_ghost_one_1.nif", "evis_ghost_one_2.nif", "evis_ghost_one_3.nif", "evis_ghost_dual_0.nif", "evis_ghost_dual_1.nif", "evis_ghost_dual_2.nif", "evis_ghost_dual_3.nif", "evis_ghost_two_0.nif", "evis_ghost_two_1.nif", "evis_ghost_two_2.nif", "evis_ghost_two_3.nif",
+              "knife_shadow.nif", "knife_hit.nif", "knife_hit_shadow.nif", "knife_throw.nif", "knife_throw_shadow.nif", "shadow_burst.nif", "shade_rise.nif", "shade_dash.nif", "blade_cut.nif", "dagger_cut.nif", "decay_coat.nif",
+              "glory_ready.nif", "shadow_slash.nif", "echo_slash.nif", "remnant_mana.nif",
+              "remnant_night.nif", "scrap_plates.nif", "rage_aura.nif", "avatar_flame.nif", "avatar_rise.nif", "ember_coat.nif", "drenched.nif",
+              "vine_over.nif", "wind_stage.nif", "ghost_stage.nif", "living_bomb.nif", "mirage_archer.nif", "mirage_shot.nif", "oil_pool.nif", "oil_coat.nif",
+              "whisper_link.nif", "stance_ring.nif", "stance_ring_blood.nif", "vortex_blade.nif", "aura_blood.nif", "frost_nock.nif", "spend_frenzy.nif", "spend_endurance.nif", "spend_power.nif", "spend_fire.nif",
+              "spend_cold.nif", "spend_lightning.nif", "sign_parry.nif", "sign_cull.nif", "sign_sense.nif", "sign_grasp.nif", "sign_prey.nif",
+              "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif", "bolt_streak.nif", "bolt_launch.nif",
+              "ice_puff.nif", "ice_rubble.nif", "wall_break.nif", "oil_splash.nif")
 
 
 def install_rain_assets(package):
@@ -453,6 +583,7 @@ def materialize(work, tests, raw):
     verify_binaries(package, tests)
     verify_cyclone_poses(package)
     install_rain_assets(package)
+    skill_motions.install(package / "meshes/actors/character/animations/OpenAnimationReplacer/SkyrimPoE")
     sounds = sound_records()
     install_sounds(package, sounds)
     esp_sha = compile_esp(work, package, report["gemForms"], sounds)

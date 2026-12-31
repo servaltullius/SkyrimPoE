@@ -8,7 +8,7 @@ Outputs under data/vfx/:
   - fire_burst.nif     : blink of light + boiling ball of fire + torn flames + ground wave + 46 sparks, all inside radius 170
   - shock_burst.nif    : 14 branched 3D lightning arcs + shockwave ring + filament halo + 36 sparks + light rays
   - slam_burst.nif     : ground cracks + low shockwave ring + dust wall + grit + impact flash (P4b-4 aftershock)
-  - arc_bolt.nif       : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
+  - arc_bolt*.nif      : oriented multi-branch chain-lightning bolt (+Y 0..200u) with fine sub-branches & filaments
   - frost_dart.nif     : sharp 6-sided crystal ice lance + speed rays + frost wisp trail + trailing ice sparkles
   - arrow_rain.nif     : one slanting arrow of Rain of Arrows, its dust, and the arrow left standing in the ground
   - hailstorm.nif      : one ice bolt of Hailstorm Rounds with its frost trail, burst and leftover ice
@@ -40,10 +40,19 @@ Outputs under data/vfx/:
   - banner_plant.nif   : War Banner being driven into the ground, radius 100
   - banner_pole.nif    : the banner standing there, its cloth rippling (looping)
   - banner_ground.nif  : the edge of its reach, radius 100 (looping)
+  - banner_*_defiance.nif, banner_*_dread.nif : the same three for the other two banners, each with its own cloth, emblem and light
   - mark_sigil.nif     : Sniper's Mark over an enemy's head (looping)
   - mark_burst.nif     : a critical hit spending that mark
   - offering_raise.nif : the bones of Soul Offering breaking out of the ground
   - offering_spike.nif : the bones standing through the minion (looping)
+  - ravenous_swarm.nif : three banks of flying insects, origin at mid-height (looping)
+  - skeletal_storm_mage.nif : storm caster, feet at the origin (looping)
+  - pounce_wolf.nif    : crouching companion, facing +Y (looping)
+  - pounce_spirit.nif  : the spirit of a wolf in mid-leap, facing +Y (looping)
+  - wolf_rise.nif      : cold mist where a wolf steps out of the ground
+  - pain_offering_spike.nif : inward hooks and a pulsing core (looping)
+  - forge_hammer.nif   : hot steel hammer, impact face at ground level (looping)
+  - earthen_pillar.nif : broken strata left by Earthshatter (looping)
   - offering_break.nif : the bones giving way
   - offering_aura.nif  : the buff on the caster (looping)
   - tailwind.nif       : gaining a stack of Tailwind
@@ -64,6 +73,8 @@ import math
 import random
 import re
 import struct
+from collections import defaultdict
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Sequence
 
@@ -86,11 +97,21 @@ SLSF2_ZBUFFER_WRITE = 1 << 0
 SLSF2_DOUBLE_SIDED = 1 << 4
 SLSF2_VERTEX_COLORS = 1 << 5
 SLSF2_EFFECT_LIGHTING = 1 << 30
+# BSLightingShaderProperty: the sets that the rocks, the steel and the spell ice of the game carry.
+LIT1_CASTS = 1 << 9
+LIT1_BASE = 1 << 0 | 1 << 8 | LIT1_CASTS | 1 << 25  # specular, receive and cast shadows, remappable textures
+LIT1_VERTEX_ALPHA = 1 << 3
+LIT1_ENV_MAP = 1 << 7
+LIT1_OWN_EMIT = 1 << 22
+LIT2_ENV_FADE = 1 << 15
+LIT2_RIM_AND_BACK = 1 << 26 | 1 << 27
 
 # NiAlphaProperty: EnableBlend(1) | SrcAlpha(6<<1) | One(0<<5) | TestOff(0) | bit12(0x1000) -> additive
 ALPHA_FLAGS_ADDITIVE = 0x100D
 # EnableBlend(1) | SrcAlpha(6<<1) | InvSrcAlpha(7<<5) | bit12(0x1000), as the base game's dust uses
 ALPHA_FLAGS_BLEND = 0x10ED
+# Drawn like any other object, but only where the alpha is above the threshold: a body that crumbles away still takes light and shadow.
+ALPHA_FLAGS_TEST = 0x12EC
 
 # NiTimeController flags (RE::NiTimeController::Flag):
 #   - Looping projectile meshes: AppTime(0) | Loop(0) | Active(0x08) | ComputeScaledTime(0x40) = 0x0048
@@ -103,6 +124,7 @@ SHADER_VAR_EMISSIVE_MULT = 0
 SHADER_VAR_U_OFFSET = 6
 SHADER_VAR_V_OFFSET = 8
 SHADER_VAR_ALPHA_MULT = 5
+LIT_VAR_ALPHA = 12  # LightingShaderControlledVariable, the counterpart for BSLightingShaderProperty
 
 
 def pack_half(val: float) -> int:
@@ -253,6 +275,24 @@ class NifBuilder:
     def add_effect_shader(self, **kwargs) -> int:
         return self.add_block("BSEffectShaderProperty", self.pack_effect_shader(**kwargs))
 
+    def add_texture_set(self, textures: Sequence[str]) -> int:
+        return self.add_block("BSShaderTextureSet", struct.pack("<I", 9) + b"".join(pack_sized_string(t) for t in (*textures, *[""] * (9 - len(textures)))))
+
+    def pack_lit_shader(self, matter: "Matter", texture_set: int, controller: int, *, vertex_alpha: bool) -> bytes:
+        """A BSLightingShaderProperty: the material of ordinary objects. The layout and the flag sets are those of the ice, rock and steel of the game."""
+        shiny = bool(matter.env)
+        slsf1 = SLSF1_ZBUFFER_TEST | (LIT1_BASE if matter.casts else LIT1_BASE & ~LIT1_CASTS) | (LIT1_ENV_MAP if shiny else 0) | (LIT1_OWN_EMIT if matter.glow[3] else 0) | (LIT1_VERTEX_ALPHA if vertex_alpha else 0)
+        slsf2 = SLSF2_ZBUFFER_WRITE | SLSF2_VERTEX_COLORS | (LIT2_ENV_FADE if shiny else 0) | (LIT2_RIM_AND_BACK if matter.through else 0)
+        return b"".join([
+            struct.pack("<Iiii", 1 if shiny else 0, -1, 0, controller),
+            struct.pack("<II4f", slsf1, slsf2, 0.0, 0.0, 1.0, 1.0),
+            struct.pack("<i4fI", texture_set, *matter.glow, 3),
+            struct.pack("<3f", 1.0, 0.0, matter.gloss),
+            struct.pack("<4f", *matter.shine),
+            struct.pack("<2f", 0.3, matter.rim),
+            struct.pack("<f", matter.mirror) if shiny else b"",
+        ])
+
     def add_trishape(
         self,
         name: str,
@@ -265,7 +305,9 @@ class NifBuilder:
         translation: tuple[float, float, float] = (0.0, 0.0, 0.0),
         rotation: tuple[float, ...] = IDENTITY_MAT,
         scale: float = 1.0,
+        frames: Sequence[tuple[Sequence[float], Sequence[float], Sequence[float]]] = (),
     ) -> int:
+        """frames gives the normal, tangent (along V) and bitangent (along U) of each vertex; without it the normals follow from the triangles."""
         xs = [v[0][0] for v in vertices]
         ys = [v[0][1] for v in vertices]
         zs = [v[0][2] for v in vertices]
@@ -295,6 +337,8 @@ class NifBuilder:
             up = (0.0, 0.0, 1.0) if abs(nz) < 0.9 else (1.0, 0.0, 0.0)
             tx, ty, tz = normalize3(cross3(up, (nx, ny, nz)))
             bx, by, bz = cross3((nx, ny, nz), (tx, ty, tz))
+            if frames:
+                (nx, ny, nz), (tx, ty, tz), (bx, by, bz) = frames[idx]
             vbuf.extend(struct.pack("<4f", pos[0], pos[1], pos[2], bx))
             vbuf.extend(struct.pack("<2H", pack_half(uv[0]), pack_half(uv[1])))
             vbuf.extend(struct.pack("<4B", pack_u8_norm(nx), pack_u8_norm(ny), pack_u8_norm(nz), pack_u8_norm(by)))
@@ -383,6 +427,7 @@ class NifBuilder:
         keys: Sequence[tuple[float, float]],
         loop: bool = False,
         next_controller: int = -1,
+        lit: bool = False,
     ) -> int:
         parts = [struct.pack("<II", len(keys), 1)]
         for t, v in keys:
@@ -394,7 +439,7 @@ class NifBuilder:
             "<iHffffiiI",
             next_controller, flags, 1.0, 0.0, 0.0, duration, target_shader_idx, interp_idx, variable
         )
-        return self.add_block("BSEffectShaderPropertyFloatController", ctrl_payload)
+        return self.add_block("BSLightingShaderPropertyFloatController" if lit else "BSEffectShaderPropertyFloatController", ctrl_payload)
 
     def add_one_shot_transform(
         self,
@@ -674,114 +719,6 @@ def make_impact_disc(
     return verts, tris
 
 
-def make_starburst_rays(
-    radius: float = 140.0,
-    height: float = 65.0,
-    segments: int = 36,
-    z_center: float = 28.0,
-    color_in: tuple[int, int, int, int] = (255, 255, 255, 255),
-    color_out: tuple[int, int, int, int] = (255, 220, 160, 0),
-):
-    """Conical/flared 360-degree light-ray burst mapped to fxlightrays.dds (rays run vertically across V, repeat across U)."""
-    verts = []
-    tris = []
-    for i in range(segments + 1):
-        t = i / segments
-        ang = t * 2.0 * math.pi
-        ca, sa = math.cos(ang), math.sin(ang)
-        u = t * 2.5
-        # Inner bright spine (V=0.5 is peak brightness of fxlightrays.dds!) -> outer faded edge (V=0.05)
-        verts.append(((radius * 0.10 * ca, radius * 0.10 * sa, z_center), (u, 0.50), color_in))
-        verts.append(((radius * ca, radius * sa, z_center + height * (0.4 + 0.6 * math.sin(ang * 7.0) ** 2)), (u, 0.04), color_out))
-    for i in range(segments):
-        b0 = i * 2
-        b1 = (i + 1) * 2
-        tris.append((b0, b1, b0 + 1))
-        tris.append((b0 + 1, b1, b1 + 1))
-    return verts, tris
-
-
-def make_radial_ice_shards(
-    count: int = 20,
-    r_min: float = 95.0,
-    r_max: float = 215.0,
-    base_radius: float = 7.5,
-    length_min: float = 58.0,
-    length_max: float = 98.0,
-    tilt_deg_min: float = 28.0,
-    tilt_deg_max: float = 52.0,
-    z_base: float = 2.0,
-    phase_offset: float = 0.0,
-    seed: int = 11,
-):
-    """360-degree crown of slender 3D faceted crystalline icicle spires bursting outward from the frost ring."""
-    atlas_cells = [(0, 0), (1, 0), (3, 1), (0, 2), (1, 2), (2, 3), (3, 3)]
-    verts = []
-    tris = []
-    for i in range(count):
-        h1 = math.sin((i + 1) * 12.9898 + seed * 78.233) * 43758.5453
-        h2 = math.sin((i + 1) * 39.3468 + seed * 11.135) * 24634.6345
-        h3 = math.sin((i + 1) * 73.1563 + seed * 51.721) * 19283.7465
-        f1 = h1 - math.floor(h1)
-        f2 = h2 - math.floor(h2)
-        f3 = h3 - math.floor(h3)
-
-        ang = (i / count) * 2.0 * math.pi + phase_offset + (f1 - 0.5) * (1.1 / max(count, 1))
-        ca, sa = math.cos(ang), math.sin(ang)
-        r_anchor = r_min + (r_max - r_min) * (0.25 + 0.75 * ((i % 3) / 2.0 * 0.65 + f2 * 0.35))
-        spire_len = length_min + (length_max - length_min) * (0.3 + 0.7 * f3)
-        bw = base_radius * (0.78 + 0.42 * f1)
-        mw = bw * 0.58
-        tilt = math.radians(tilt_deg_min + (tilt_deg_max - tilt_deg_min) * f2)
-        st, ct = math.sin(tilt), math.cos(tilt)
-
-        # Spire axis pointing outward & upward, plus orthogonal diamond cross-section axes
-        ax, ay, az = st * ca, st * sa, ct
-        ux, uy, uz = ct * ca, ct * sa, -st
-        vx, vy, vz = -sa, ca, 0.0
-
-        ox, oy, oz = r_anchor * ca, r_anchor * sa, z_base
-        mx, my, mz = ox + ax * (spire_len * 0.42), oy + ay * (spire_len * 0.42), oz + az * (spire_len * 0.42)
-        tx, ty, tz = ox + ax * spire_len, oy + ay * spire_len, oz + az * spire_len
-
-        col, row = atlas_cells[i % len(atlas_cells)]
-        u0, u1 = col * 0.25 + 0.03, (col + 1) * 0.25 - 0.03
-        v0, v1 = row * 0.25 + 0.03, (row + 1) * 0.25 - 0.03
-        um, vm = 0.5 * (u0 + u1), 0.5 * (v0 + v1)
-
-        base_idx = len(verts)
-        # 4 base ring vertices (faded base so spire emerges cleanly out of frost mist)
-        ring_dirs = [
-            (ux, uy, uz, u0, (145, 215, 255, 80)),
-            (vx, vy, vz, um, (115, 195, 250, 65)),
-            (-ux, -uy, -uz, u1, (165, 230, 255, 95)),
-            (-vx, -vy, -vz, um, (125, 200, 250, 65)),
-        ]
-        for dx, dy, dz, uu, col4 in ring_dirs:
-            verts.append(((ox + dx * bw, oy + dy * bw, oz + dz * bw), (uu, v0), col4))
-        # 4 mid-bevel vertices (bright faceted ice crystal ridge)
-        mid_cols = [
-            (220, 246, 255, 230),
-            (150, 222, 255, 195),
-            (245, 252, 255, 245),
-            (160, 226, 255, 195),
-        ]
-        for k, (dx, dy, dz, uu, _) in enumerate(ring_dirs):
-            verts.append(((mx + dx * mw, my + dy * mw, mz + dz * mw), (uu, vm), mid_cols[k]))
-        # 1 razor-sharp glowing crystal tip
-        verts.append(((tx, ty, tz), (um, v1), (255, 255, 255, 255)))
-
-        tip_idx = base_idx + 8
-        for k in range(4):
-            kn = (k + 1) % 4
-            b0, b1 = base_idx + k, base_idx + kn
-            m0, m1 = base_idx + 4 + k, base_idx + 4 + kn
-            tris.append((b0, b1, m1))
-            tris.append((b0, m1, m0))
-            tris.append((m0, m1, tip_idx))
-    return verts, tris
-
-
 def make_wisp_cards_ring(
     count: int = 8,
     radius: float = 165.0,
@@ -908,36 +845,6 @@ def make_radial_shock_bolts(
     return verts, tris
 
 
-def make_ice_lance(
-    y_back: float = -16.0,
-    y_mid: float = 4.0,
-    y_tip: float = 36.0,
-    radius: float = 4.6,
-    sides: int = 6,
-    color_tip: tuple[int, int, int, int] = (255, 255, 255, 255),
-    color_mid: tuple[int, int, int, int] = (205, 245, 255, 255),
-    color_back: tuple[int, int, int, int] = (120, 210, 255, 165),
-):
-    """Sleek 6-sided faceted crystalline ice lance along +Y using IceShards01.dds cell (0,0)."""
-    u0, u1 = 0.02, 0.23
-    v0, v1 = 0.02, 0.23
-    um, vm = 0.125, 0.125
-    verts = [((0.0, y_tip, 0.0), (um, v0), color_tip)]
-    for i in range(sides):
-        ang = (i / sides) * 2.0 * math.pi
-        ca, sa = math.cos(ang), math.sin(ang)
-        u = u0 + (u1 - u0) * (0.5 + 0.5 * ca)
-        verts.append(((radius * ca, y_mid, radius * sa), (u, vm), color_mid))
-    verts.append(((0.0, y_back, 0.0), (um, v1), color_back))
-    back_idx = sides + 1
-    tris = []
-    for i in range(sides):
-        nxt = (i + 1) % sides
-        tris.append((0, 1 + i, 1 + nxt))
-        tris.append((back_idx, 1 + nxt, 1 + i))
-    return verts, tris
-
-
 def make_tapered_trail_ribbon(
     y_tail: float = -54.0,
     y_head: float = 24.0,
@@ -1024,824 +931,6 @@ def make_orbiting_sparks(
 # ---------------------------------------------------------------------------
 # High-detail VFX NIF builders
 # ---------------------------------------------------------------------------
-
-def build_ball_lightning() -> bytes:
-    """High-detail PoE2 Ball Lightning: swirling plasma core + 3 branched lightning shells + filament corona + 18 sparks."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    # 1. Compact bright blue-white plasma heart
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.78, 0.94, 1.0, 1.0),
-        base_color_scale=2.4,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    cv, ct = make_uv_sphere(7.5, stacks=8, slices=12, color=(240, 250, 255, 255))
-    core_shape = nb.add_trishape("BallLightningCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha)
-
-    # 2. Luminous Fresnel swirling plasma sphere (PoE2 ball_lightning core silhouette: crisp glowing orb inside outer ribbons)
-    plasma_shader = nb.reserve("BSEffectShaderProperty")
-    p_uv = nb.add_shader_float_controller(
-        target_shader_idx=plasma_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.80, keys=[(0.0, 0.0), (0.80, 1.0)], loop=True,
-    )
-    nb.set_block(
-        plasma_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.42, 0.78, 1.0, 0.85),
-            base_color_scale=2.2,
-            slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE | SLSF1_SOFT_EFFECT | SLSF1_USE_FALLOFF,
-            controller=p_uv,
-        ),
-    )
-    pv, pt = make_uv_sphere(13.8, stacks=10, slices=16, color=(185, 232, 255, 215), uv_scale=(2.0, 2.0), perturbed=0.9)
-    plasma_shape = nb.add_trishape("BallLightningPlasma", pv, pt, shader_idx=plasma_shader, alpha_idx=alpha)
-    plasma_node = nb.reserve("NiNode")
-    p_rot = nb.add_xyz_rotation_controller(
-        target_idx=plasma_node, duration=1.0,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi)), loop=True,
-    )
-    nb.set_block(plasma_node, "NiNode", nb.pack_node("PlasmaNode", flags=0x0000000E, controller=p_rot, children=[plasma_shape]))
-
-    # 3. Three sleek orthogonal orbiting lightning ribbons outside the plasma sphere (fxlightningbolt01.dds)
-    arc_nodes = []
-    configs = [
-        ("ArcShellA", 19.0, 9.5, 1, 0.50, (0.02, 0.48), (0.0, 0.0, 0.0), ((0.0, 2.0 * math.pi), (0.0, 0.0), (0.0, 2.0 * math.pi))),
-        ("ArcShellB", 21.5, 9.0, 2, 0.64, (0.52, 0.98), (1.05, 0.35, 0.2), ((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi))),
-        ("ArcShellC", 17.4, 8.5, 3, 0.44, (0.02, 0.48), (0.4, 1.2, 0.8), ((0.0, -2.0 * math.pi), (0.0, 2.0 * math.pi), (0.0, 0.0))),
-    ]
-    for name, rad, width, seed, dur, u_rng, init_rot, spin_axes in configs:
-        arc_shader = nb.reserve("BSEffectShaderProperty")
-        uv_ctrl = nb.add_shader_float_controller(
-            target_shader_idx=arc_shader, variable=SHADER_VAR_V_OFFSET,
-            duration=dur, keys=[(0.0, 0.0), (dur, 2.0)], loop=True,
-        )
-        nb.set_block(
-            arc_shader, "BSEffectShaderProperty",
-            nb.pack_effect_shader(
-                source_texture=r"textures\effects\fxlightningbolt01.dds",
-                greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-                base_color=(0.56, 0.86, 1.0, 1.0),
-                base_color_scale=2.9,
-                controller=uv_ctrl,
-            ),
-        )
-        av, at = make_jagged_ring(rad, width, segments=36, jagged_amp=3.4, seed=seed, uv_repeats=3.0, u_range=u_rng)
-        shape_idx = nb.add_trishape(f"{name}Mesh", av, at, shader_idx=arc_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(*init_rot))
-        node_idx = nb.reserve("NiNode")
-        ctrl_idx = nb.add_xyz_rotation_controller(target_idx=node_idx, duration=dur, axis_angles=spin_axes, loop=True)
-        nb.set_block(node_idx, "NiNode", nb.pack_node(name, flags=0x0000000E, controller=ctrl_idx, children=[shape_idx]))
-        arc_nodes.append(node_idx)
-
-    # 4. Outer razor-thin filament corona (shockarcs01.dds) + 18 orbiting spark motes
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    f_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.38, keys=[(0.0, 0.0), (0.38, 1.0)], loop=True,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=2.6,
-            controller=f_uv,
-        ),
-    )
-    fv, ft = make_jagged_ring(22.5, 9.0, segments=32, jagged_amp=4.2, seed=7, uv_repeats=2.0, u_range=(0.01, 0.24))
-    fil_shape = nb.add_trishape("CoronaFilaments", fv, ft, shader_idx=fil_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(0.7, 0.5, 0.0))
-
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.72, 0.92, 1.0, 1.0),
-        base_color_scale=2.8,
-    )
-    mv, mt = make_orbiting_sparks(count=18, r_min=15.0, r_max=24.0, size=4.0, seed=3)
-    mote_shape = nb.add_trishape("OrbitSparks", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-    corona_node = nb.reserve("NiNode")
-    c_rot = nb.add_xyz_rotation_controller(
-        target_idx=corona_node, duration=0.62,
-        axis_angles=((0.0, 2.0 * math.pi), (0.0, -2.0 * math.pi), (0.0, 2.0 * math.pi)), loop=True,
-    )
-    nb.set_block(corona_node, "NiNode", nb.pack_node("CoronaNode", flags=0x0000000E, controller=c_rot, children=[fil_shape, mote_shape]))
-
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("BallLightningRoot", extra_data=[bsx], children=[core_shape, plasma_node, *arc_nodes, corona_node]),
-    )
-    return nb.build()
-
-
-def build_spark_proj() -> bytes:
-    """High-detail sleek PoE2 ground-skimming Spark: branched fxlightningbolt01 + shockarcs01 filaments + 12 sparks."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    bolt_shader = nb.reserve("BSEffectShaderProperty")
-    uv_ctrl = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.18, keys=[(0.0, 0.0), (0.18, 2.0)], loop=True,
-    )
-    nb.set_block(
-        bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=uv_ctrl,
-        ),
-    )
-
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    f_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.16, keys=[(0.0, 0.0), (0.16, 1.5)], loop=True,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.54, 0.84, 1.0, 1.0),
-            base_color_scale=3.1,
-            controller=f_uv,
-        ),
-    )
-
-    # 1b. Crisp bright inner core ribbon (ShockBoltTile01.dds) so ground-skimming Spark reads boldly in daylight
-    core_bolt_shader = nb.reserve("BSEffectShaderProperty")
-    cb_uv = nb.add_shader_float_controller(
-        target_shader_idx=core_bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.16, keys=[(0.0, 0.0), (0.16, 2.0)], loop=True,
-    )
-    nb.set_block(
-        core_bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\ShockBoltTile01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.76, 0.94, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=cb_uv,
-        ),
-    )
-
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.82, 0.95, 1.0, 1.0),
-        base_color_scale=2.7,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-        base_color=(0.76, 0.94, 1.0, 1.0),
-        base_color_scale=3.2,
-    )
-
-    # 2 crossed branched main lightning ribbons + 1 bold inner spine + 2 outer wild filaments (44u for daylight readability)
-    rv0, rt0 = make_zigzag_bolt_ribbon(length=44.0, width=12.0, segments=8, jagged_amp=5.8, roll_rad=0.0, phase=0.3, u_range=(0.02, 0.48))
-    rv1, rt1 = make_zigzag_bolt_ribbon(length=44.0, width=12.0, segments=8, jagged_amp=5.8, roll_rad=math.pi * 0.5, phase=2.1, u_range=(0.52, 0.98))
-    cbv, cbt = make_zigzag_bolt_ribbon(length=42.0, width=6.2, segments=8, jagged_amp=5.2, roll_rad=0.4, phase=0.3, u_range=(0.0, 1.0))
-    fv0, ft0 = make_zigzag_bolt_ribbon(length=42.0, width=8.5, segments=8, jagged_amp=9.5, roll_rad=math.pi * 0.25, phase=3.7, u_range=(0.01, 0.24), v_range=(0.02, 0.54))
-    fv1, ft1 = make_zigzag_bolt_ribbon(length=42.0, width=8.5, segments=8, jagged_amp=9.5, roll_rad=math.pi * 0.75, phase=5.2, u_range=(0.51, 0.74), v_range=(0.02, 0.54))
-
-    s0 = nb.add_trishape("SparkBoltA", rv0, rt0, shader_idx=bolt_shader, alpha_idx=alpha)
-    s1 = nb.add_trishape("SparkBoltB", rv1, rt1, shader_idx=bolt_shader, alpha_idx=alpha)
-    sc_bolt = nb.add_trishape("SparkCoreBolt", cbv, cbt, shader_idx=core_bolt_shader, alpha_idx=alpha)
-    f0 = nb.add_trishape("SparkFilA", fv0, ft0, shader_idx=fil_shader, alpha_idx=alpha)
-    f1 = nb.add_trishape("SparkFilB", fv1, ft1, shader_idx=fil_shader, alpha_idx=alpha)
-
-    cv, ct = make_uv_sphere(3.8, stacks=6, slices=10, color=(240, 250, 255, 255))
-    core_shape = nb.add_trishape("SparkCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha, translation=(0.0, 8.0, 0.0))
-
-    mv, mt = make_orbiting_sparks(count=12, r_min=4.0, r_max=10.5, y_span=(-16.0, 18.0), size=3.4, seed=5)
-    mote_shape = nb.add_trishape("SparkMotes", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-
-    spin_node = nb.reserve("NiNode")
-    spin_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=spin_node, duration=0.26,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, 0.0)), loop=True,
-    )
-    nb.set_block(spin_node, "NiNode", nb.pack_node("SparkSpinNode", flags=0x0000000E, controller=spin_ctrl, children=[s0, s1, sc_bolt, f0, f1, core_shape, mote_shape]))
-    nb.set_block(root, "BSFadeNode", nb.pack_node("SparkProjRoot", extra_data=[bsx], children=[spin_node]))
-    return nb.build()
-
-
-def build_ice_nova() -> bytes:
-    """High-detail PoE2 Ice Nova: shockwave disc + swirling frost ring + 2-tier 30 shards + ice wisps + 52 flying sparks + light rays (0.65s AppInit)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.65
-
-    # 1. Fast leading ground frost shockwave ring (PoE2 staggered dual-ring: fast 0.40s outer pulse)
-    pulse_dur = 0.40
-    pulse_shader = nb.reserve("BSEffectShaderProperty")
-    pulse_a = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=pulse_dur, keys=[(0.0, 1.0), (0.12, 0.94), (0.28, 0.36), (pulse_dur, 0.0)], loop=False,
-    )
-    pulse_uv = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=pulse_dur, keys=[(0.0, 0.0), (pulse_dur, 1.4)], loop=False, next_controller=pulse_a,
-    )
-    nb.set_block(
-        pulse_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.74, 0.96, 1.0, 1.0),
-            base_color_scale=3.4,
-            controller=pulse_uv,
-        ),
-    )
-    pv, pt = make_expanding_ring(
-        inner_r=218.0, outer_r=292.0, segments=64, z_height=10.0, jagged_outer=14.0, uv_repeats=6.0,
-        c_in=(165, 232, 255, 0), c_mid=(245, 253, 255, 255), c_out=(150, 225, 255, 0),
-    )
-    pulse_shape = nb.add_trishape("IceNovaPulseRing", pv, pt, shader_idx=pulse_shader, alpha_idx=alpha)
-    pulse_node = nb.reserve("NiNode")
-    pulse_sc = nb.add_scale_only_controller(
-        target_idx=pulse_node, duration=pulse_dur,
-        scale_keys=[(0.0, 0.12), (0.14, 0.80), (0.30, 1.08), (pulse_dur, 1.24)], loop=False,
-    )
-    nb.set_block(pulse_node, "NiNode", nb.pack_node("IceNovaPulseNode", flags=0x0000000E, controller=pulse_sc, children=[pulse_shape]))
-
-    # 2. Slower sweeping frost mist wave ring (0.65s trailing wave)
-    ring_shader = nb.reserve("BSEffectShaderProperty")
-    ring_a = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.85), (0.20, 0.94), (0.48, 0.45), (dur, 0.0)], loop=False,
-    )
-    ring_uv = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 1.5)], loop=False, next_controller=ring_a,
-    )
-    nb.set_block(
-        ring_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.56, 0.88, 1.0, 1.0),
-            base_color_scale=3.4,
-            controller=ring_uv,
-        ),
-    )
-    rv, rt = make_expanding_ring(inner_r=108.0, outer_r=275.0, segments=56, z_height=30.0, jagged_outer=36.0)
-    ring_shape = nb.add_trishape("IceNovaRingMesh", rv, rt, shader_idx=ring_shader, alpha_idx=alpha)
-    ring_node = nb.reserve("NiNode")
-    ring_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=ring_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, 0.45)), loop=False,
-        scale_keys=[(0.0, 0.14), (0.20, 0.74), (0.46, 1.02), (dur, 1.14)],
-    )
-    nb.set_block(ring_node, "NiNode", nb.pack_node("IceNovaRingNode", flags=0x0000000E, controller=ring_ctrl, children=[ring_shape]))
-
-    # 3. PoE2-inspired slender 3D faceted crystalline icicle spires (22 outer angled needles + 14 steeper inner spires)
-    shard_shader = nb.reserve("BSEffectShaderProperty")
-    shard_a = nb.add_shader_float_controller(
-        target_shader_idx=shard_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.20, 0.94), (0.48, 0.36), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        shard_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\IceShards01.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.72, 0.94, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=shard_a,
-        ),
-    )
-    sv1, st1 = make_radial_ice_shards(
-        count=22, r_min=115.0, r_max=225.0, base_radius=8.0,
-        length_min=62.0, length_max=104.0, tilt_deg_min=34.0, tilt_deg_max=56.0,
-        z_base=2.0, phase_offset=0.0, seed=11,
-    )
-    sv2, st2 = make_radial_ice_shards(
-        count=14, r_min=48.0, r_max=115.0, base_radius=6.8,
-        length_min=70.0, length_max=118.0, tilt_deg_min=14.0, tilt_deg_max=34.0,
-        z_base=4.0, phase_offset=0.22, seed=29,
-    )
-    shard_s1 = nb.add_trishape("IceNovaShardsOuter", sv1, st1, shader_idx=shard_shader, alpha_idx=alpha)
-    shard_s2 = nb.add_trishape("IceNovaShardsInner", sv2, st2, shader_idx=shard_shader, alpha_idx=alpha)
-    shard_node = nb.reserve("NiNode")
-    shard_sc = nb.add_scale_only_controller(
-        target_idx=shard_node, duration=dur,
-        scale_keys=[(0.0, 0.16), (0.16, 0.86), (0.42, 1.04), (dur, 1.08)], loop=False,
-    )
-    nb.set_block(shard_node, "NiNode", nb.pack_node("IceNovaShardsNode", flags=0x0000000E, controller=shard_sc, children=[shard_s1, shard_s2]))
-
-    # 4. Swirling ethereal frost wisps ring (magicicewisps.dds 2x2 cells!)
-    wisp_shader = nb.reserve("BSEffectShaderProperty")
-    wisp_a = nb.add_shader_float_controller(
-        target_shader_idx=wisp_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.0), (0.12, 0.85), (0.42, 0.55), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        wisp_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\magicicewisps.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.64, 0.92, 1.0, 1.0),
-            base_color_scale=2.8,
-            slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE | SLSF1_SOFT_EFFECT,
-            controller=wisp_a,
-        ),
-    )
-    wv, wt = make_wisp_cards_ring(count=8, radius=165.0, card_size=115.0, z_height=45.0)
-    wisp_shape = nb.add_trishape("IceNovaWispsMesh", wv, wt, shader_idx=wisp_shader, alpha_idx=alpha)
-    wisp_node = nb.reserve("NiNode")
-    wisp_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=wisp_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, -0.65)), loop=False,
-        scale_keys=[(0.0, 0.25), (0.25, 0.90), (dur, 1.22)],
-    )
-    nb.set_block(wisp_node, "NiNode", nb.pack_node("IceNovaWispsNode", flags=0x0000000E, controller=wisp_ctrl, children=[wisp_shape]))
-
-    # 5. 52 flying ice crystal sparkles bursting outward
-    spark_shader = nb.reserve("BSEffectShaderProperty")
-    spark_a = nb.add_shader_float_controller(
-        target_shader_idx=spark_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.25, 0.95), (0.50, 0.45), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        spark_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\sparksgrayglow.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.78, 0.96, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=spark_a,
-        ),
-    )
-    dv, dt = make_spark_debris_cloud(
-        count=52, r_min=40.0, r_max=265.0, z_min=8.0, z_max=110.0,
-        streak_len=14.0, streak_w=6.0,
-        color_hot=(245, 253, 255, 255), color_outer=(145, 225, 255, 210), seed=2,
-    )
-    debris_shape = nb.add_trishape("IceNovaSparksMesh", dv, dt, shader_idx=spark_shader, alpha_idx=alpha)
-    debris_node = nb.reserve("NiNode")
-    debris_sc = nb.add_scale_only_controller(
-        target_idx=debris_node, duration=dur,
-        scale_keys=[(0.0, 0.14), (0.22, 0.78), (dur, 1.16)], loop=False,
-    )
-    nb.set_block(debris_node, "NiNode", nb.pack_node("IceNovaSparksNode", flags=0x0000000E, controller=debris_sc, children=[debris_shape]))
-
-    # 6. Crisp glacial light-ray starburst core (0.34s)
-    ray_dur = 0.34
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    ray_a = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=ray_dur, keys=[(0.0, 1.0), (0.12, 0.75), (ray_dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.72, 0.95, 1.0, 1.0),
-            base_color_scale=3.0,
-            controller=ray_a,
-        ),
-    )
-    ryv, ryt = make_starburst_rays(radius=165.0, height=78.0, segments=36, z_center=22.0,
-                                   color_in=(240, 252, 255, 255), color_out=(120, 215, 255, 0))
-    ray_shape = nb.add_trishape("IceNovaRaysMesh", ryv, ryt, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_node = nb.reserve("NiNode")
-    ray_sc = nb.add_scale_only_controller(
-        target_idx=ray_node, duration=ray_dur, scale_keys=[(0.0, 0.25), (0.14, 0.95), (ray_dur, 1.25)], loop=False,
-    )
-    nb.set_block(ray_node, "NiNode", nb.pack_node("IceNovaRaysNode", flags=0x0000000E, controller=ray_sc, children=[ray_shape]))
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("IceNovaRoot", extra_data=[bsx, text_keys], children=[pulse_node, ring_node, shard_node, wisp_node, debris_node, ray_node]),
-    )
-    return nb.build()
-
-
-def build_shock_burst() -> bytes:
-    """High-detail PoE2 Arc Impact / Shock Nova burst: 14 branched 3D bolts + shockwave disc + filament halo + 36 sparks + light rays (0.48s AppInit)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.48
-
-    # 1. 14 branched 3D lightning arcs (fxlightningbolt01.dds!)
-    bolt_shader = nb.reserve("BSEffectShaderProperty")
-    bolt_a = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.12, 0.94), (0.22, 0.52), (0.30, 0.85), (dur, 0.0)], loop=False,
-    )
-    bolt_uv = nb.add_shader_float_controller(
-        target_shader_idx=bolt_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.6)], loop=False, next_controller=bolt_a,
-    )
-    nb.set_block(
-        bolt_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.72, 0.92, 1.0, 1.0),
-            base_color_scale=3.5,
-            controller=bolt_uv,
-        ),
-    )
-    bv, bt = make_radial_shock_bolts(count=14, inner_r=10.0, outer_r=132.0, width=18.0, jagged_amp=13.0, segments=8)
-    bolt_shape = nb.add_trishape("ShockBurstBoltsMesh", bv, bt, shader_idx=bolt_shader, alpha_idx=alpha)
-    bolt_node = nb.reserve("NiNode")
-    bolt_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=bolt_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, 1.1)), loop=False,
-        scale_keys=[(0.0, 0.32), (0.12, 0.98), (dur, 1.18)],
-    )
-    nb.set_block(bolt_node, "NiNode", nb.pack_node("ShockBurstBoltsNode", flags=0x0000000E, controller=bolt_ctrl, children=[bolt_shape]))
-
-    # 2. High-res expanding electric shockwave ring (swirltile.dds 512x512, zero pixelation at 4K)
-    pulse_dur = 0.38
-    pulse_shader = nb.reserve("BSEffectShaderProperty")
-    pulse_a = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=pulse_dur, keys=[(0.0, 1.0), (0.12, 0.85), (pulse_dur, 0.0)], loop=False,
-    )
-    pulse_uv = nb.add_shader_float_controller(
-        target_shader_idx=pulse_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=pulse_dur, keys=[(0.0, 0.0), (pulse_dur, 1.6)], loop=False, next_controller=pulse_a,
-    )
-    nb.set_block(
-        pulse_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\swirltile.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.62, 0.88, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=pulse_uv,
-        ),
-    )
-    pv, pt = make_expanding_ring(
-        inner_r=82.0, outer_r=126.0, segments=48, z_height=8.0, jagged_outer=10.0, uv_repeats=5.0,
-        c_in=(145, 210, 255, 0), c_mid=(235, 248, 255, 255), c_out=(120, 195, 255, 0),
-    )
-    pulse_shape = nb.add_trishape("ShockBurstPulseRing", pv, pt, shader_idx=pulse_shader, alpha_idx=alpha)
-    pulse_node = nb.reserve("NiNode")
-    pulse_sc = nb.add_scale_only_controller(
-        target_idx=pulse_node, duration=pulse_dur, scale_keys=[(0.0, 0.18), (0.14, 0.88), (pulse_dur, 1.24)], loop=False,
-    )
-    nb.set_block(pulse_node, "NiNode", nb.pack_node("ShockBurstPulseNode", flags=0x0000000E, controller=pulse_sc, children=[pulse_shape]))
-
-    # 3. Tilted crackling filament halo (shockarcs01.dds)
-    ring_shader = nb.reserve("BSEffectShaderProperty")
-    ring_a = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.95), (0.16, 0.85), (0.36, 0.35), (dur, 0.0)], loop=False,
-    )
-    ring_uv = nb.add_shader_float_controller(
-        target_shader_idx=ring_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.0)], loop=False, next_controller=ring_a,
-    )
-    nb.set_block(
-        ring_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.58, 0.86, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=ring_uv,
-        ),
-    )
-    rv, rt = make_jagged_ring(radius=92.0, width=22.0, segments=36, jagged_amp=10.0, seed=5, uv_repeats=4.0, u_range=(0.26, 0.49))
-    ring_shape = nb.add_trishape("ShockBurstRingMesh", rv, rt, shader_idx=ring_shader, alpha_idx=alpha, rotation=rot_matrix_xyz(0.45, 0.25, 0.0))
-    ring_node = nb.reserve("NiNode")
-    ring_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=ring_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 0.0), (0.0, -1.6)), loop=False,
-        scale_keys=[(0.0, 0.25), (0.18, 0.96), (dur, 1.25)],
-    )
-    nb.set_block(ring_node, "NiNode", nb.pack_node("ShockBurstRingNode", flags=0x0000000E, controller=ring_ctrl, children=[ring_shape]))
-
-    # 4. 36 snapping electric sparks bursting outward
-    spark_shader = nb.reserve("BSEffectShaderProperty")
-    spark_a = nb.add_shader_float_controller(
-        target_shader_idx=spark_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.20, 0.92), (dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        spark_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\sparksgrayglow.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.95, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=spark_a,
-        ),
-    )
-    dv, dt = make_spark_debris_cloud(
-        count=36, r_min=18.0, r_max=138.0, z_min=-45.0, z_max=75.0,
-        streak_len=14.0, streak_w=5.5,
-        color_hot=(245, 252, 255, 255), color_outer=(120, 200, 255, 210), seed=4,
-    )
-    debris_shape = nb.add_trishape("ShockBurstSparksMesh", dv, dt, shader_idx=spark_shader, alpha_idx=alpha)
-    debris_node = nb.reserve("NiNode")
-    debris_sc = nb.add_scale_only_controller(
-        target_idx=debris_node, duration=dur, scale_keys=[(0.0, 0.20), (0.18, 0.88), (dur, 1.20)], loop=False,
-    )
-    nb.set_block(debris_node, "NiNode", nb.pack_node("ShockBurstSparksNode", flags=0x0000000E, controller=debris_sc, children=[debris_shape]))
-
-    # 5. Crisp starburst ray core (0.26s)
-    ray_dur = 0.26
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    ray_a = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=ray_dur, keys=[(0.0, 1.0), (0.10, 0.72), (ray_dur, 0.0)], loop=False,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.94, 1.0, 1.0),
-            base_color_scale=3.0,
-            controller=ray_a,
-        ),
-    )
-    ryv, ryt = make_starburst_rays(radius=92.0, height=48.0, segments=28, z_center=0.0,
-                                   color_in=(245, 252, 255, 255), color_out=(110, 190, 255, 0))
-    ray_shape = nb.add_trishape("ShockBurstRaysMesh", ryv, ryt, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_node = nb.reserve("NiNode")
-    ray_sc = nb.add_scale_only_controller(
-        target_idx=ray_node, duration=ray_dur, scale_keys=[(0.0, 0.30), (0.12, 1.0), (ray_dur, 1.24)], loop=False,
-    )
-    nb.set_block(ray_node, "NiNode", nb.pack_node("ShockBurstRaysNode", flags=0x0000000E, controller=ray_sc, children=[ray_shape]))
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(
-        root, "BSFadeNode",
-        nb.pack_node("ShockBurstRoot", extra_data=[bsx, text_keys], children=[bolt_node, pulse_node, ring_node, debris_node, ray_node]),
-    )
-    return nb.build()
-
-
-def build_arc_bolt() -> bytes:
-    """High-detail oriented PoE2 Arc chain-lightning segment (y=0..200u, 0.38s AppInit) with real branched micro-bolts & filaments."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-    dur = 0.38
-
-    # 1. Primary branched high-detail lightning core (fxlightningbolt01.dds left/right halves!)
-    main_shader = nb.reserve("BSEffectShaderProperty")
-    main_a = nb.add_shader_float_controller(
-        target_shader_idx=main_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.10, 0.96), (0.18, 0.56), (0.25, 0.92), (dur, 0.0)], loop=False,
-    )
-    main_uv = nb.add_shader_float_controller(
-        target_shader_idx=main_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.2)], loop=False, next_controller=main_a,
-    )
-    nb.set_block(
-        main_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.78, 0.94, 1.0, 1.0),
-            base_color_scale=3.8,
-            controller=main_uv,
-        ),
-    )
-    mv0, mt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=26.0, segments=10, jagged_amp=14.0,
-        roll_rad=0.0, phase=0.5, y_start=0.0, uv_repeats=1.8, u_range=(0.02, 0.48),
-        color=(240, 250, 255, 255),
-    )
-    mv1, mt1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=26.0, segments=10, jagged_amp=14.0,
-        roll_rad=math.pi * 0.5, phase=0.5, y_start=0.0, uv_repeats=1.8, u_range=(0.52, 0.98),
-        color=(240, 250, 255, 255),
-    )
-    main_s0 = nb.add_trishape("ArcBoltMainA", mv0, mt0, shader_idx=main_shader, alpha_idx=alpha)
-    main_s1 = nb.add_trishape("ArcBoltMainB", mv1, mt1, shader_idx=main_shader, alpha_idx=alpha)
-
-    # 2. Secondary wider offset branched bolt (deep electric blue-violet tint)
-    branch_shader = nb.reserve("BSEffectShaderProperty")
-    branch_a = nb.add_shader_float_controller(
-        target_shader_idx=branch_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.92), (0.13, 0.48), (0.22, 0.88), (dur, 0.0)], loop=False,
-    )
-    branch_uv = nb.add_shader_float_controller(
-        target_shader_idx=branch_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.8)], loop=False, next_controller=branch_a,
-    )
-    nb.set_block(
-        branch_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightningbolt01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.46, 0.76, 1.0, 1.0),
-            base_color_scale=3.1,
-            controller=branch_uv,
-        ),
-    )
-    bv0, bt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=18.0, segments=9, jagged_amp=23.0,
-        roll_rad=math.pi * 0.25, phase=2.7, y_start=0.0, uv_repeats=1.8, u_range=(0.52, 0.98),
-        color=(180, 224, 255, 235),
-    )
-    branch_s0 = nb.add_trishape("ArcBoltBranchA", bv0, bt0, shader_idx=branch_shader, alpha_idx=alpha)
-
-    # 3. Two razor-thin wild crackling filament arcs (shockarcs01.dds)
-    fil_shader = nb.reserve("BSEffectShaderProperty")
-    fil_a = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 0.95), (0.14, 0.55), (0.24, 0.90), (dur, 0.0)], loop=False,
-    )
-    fil_uv = nb.add_shader_float_controller(
-        target_shader_idx=fil_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 1.8)], loop=False, next_controller=fil_a,
-    )
-    nb.set_block(
-        fil_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\shockarcs01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.68, 0.90, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=fil_uv,
-        ),
-    )
-    fv0, ft0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=14.0, segments=9, jagged_amp=29.0,
-        roll_rad=math.pi * 0.75, phase=4.5, y_start=0.0, u_range=(0.01, 0.24), v_range=(0.02, 0.54),
-        color=(200, 236, 255, 240),
-    )
-    fv1, ft1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=14.0, segments=9, jagged_amp=26.0,
-        roll_rad=math.pi * 0.15, phase=1.4, y_start=0.0, u_range=(0.51, 0.74), v_range=(0.02, 0.54),
-        color=(200, 236, 255, 240),
-    )
-    fil_s0 = nb.add_trishape("ArcBoltFilA", fv0, ft0, shader_idx=fil_shader, alpha_idx=alpha)
-    fil_s1 = nb.add_trishape("ArcBoltFilB", fv1, ft1, shader_idx=fil_shader, alpha_idx=alpha)
-
-    # 4. Bold inner electric punch bolt (ShockBoltTile01.dds) so chain silhouette reads boldly at any distance
-    spine_shader = nb.reserve("BSEffectShaderProperty")
-    spine_a = nb.add_shader_float_controller(
-        target_shader_idx=spine_shader, variable=SHADER_VAR_ALPHA_MULT,
-        duration=dur, keys=[(0.0, 1.0), (0.11, 0.92), (0.19, 0.55), (0.26, 0.86), (dur, 0.0)], loop=False,
-    )
-    spine_uv = nb.add_shader_float_controller(
-        target_shader_idx=spine_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=dur, keys=[(0.0, 0.0), (dur, 2.4)], loop=False, next_controller=spine_a,
-    )
-    nb.set_block(
-        spine_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\ShockBoltTile01.dds",
-            greyscale_texture=r"textures\effects\gradients\gradshockexplosion.dds",
-            base_color=(0.82, 0.95, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=spine_uv,
-        ),
-    )
-    spv0, spt0 = make_zigzag_bolt_ribbon(
-        length=200.0, width=9.5, segments=10, jagged_amp=13.0,
-        roll_rad=0.0, phase=0.5, y_start=0.0, uv_repeats=2.2, u_range=(0.0, 1.0),
-        color=(245, 252, 255, 255),
-    )
-    spv1, spt1 = make_zigzag_bolt_ribbon(
-        length=200.0, width=9.5, segments=10, jagged_amp=13.0,
-        roll_rad=math.pi * 0.5, phase=0.5, y_start=0.0, uv_repeats=2.2, u_range=(0.0, 1.0),
-        color=(245, 252, 255, 255),
-    )
-    spine_s0 = nb.add_trishape("ArcBoltSpineA", spv0, spt0, shader_idx=spine_shader, alpha_idx=alpha)
-    spine_s1 = nb.add_trishape("ArcBoltSpineB", spv1, spt1, shader_idx=spine_shader, alpha_idx=alpha)
-
-    bolt_node = nb.reserve("NiNode")
-    bolt_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=bolt_node, duration=dur, axis_angles=((0.0, 0.0), (0.0, 1.9), (0.0, 0.0)), loop=False,
-    )
-    nb.set_block(
-        bolt_node, "NiNode",
-        nb.pack_node("ArcBoltNode", flags=0x0000000E, controller=bolt_ctrl, children=[main_s0, main_s1, branch_s0, fil_s0, fil_s1, spine_s0, spine_s1]),
-    )
-
-    text_keys = nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (dur, "end")])
-    nb.set_block(root, "BSFadeNode", nb.pack_node("ArcBoltRoot", extra_data=[bsx, text_keys], children=[bolt_node]))
-    return nb.build()
-
-
-def build_frost_dart() -> bytes:
-    """High-detail PoE2 Frost Darts: 6-sided double-core ice lance + supersonic light rays + magicicewisps trail + 16 ice sparkles (0x0048 Loop)."""
-    nb = NifBuilder()
-    root = nb.reserve("BSFadeNode")
-    bsx = nb.add_bsx_flags(0x00000011)
-    alpha = nb.add_alpha_property(ALPHA_FLAGS_ADDITIVE, 128)
-
-    # 1. Sharp 6-sided crystalline ice lance + bright inner core crystal
-    spear_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\IceShards01.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.82, 0.97, 1.0, 1.0),
-        base_color_scale=3.8,
-    )
-    sv1, st1 = make_ice_lance(y_back=-16.0, y_mid=4.0, y_tip=36.0, radius=4.6, sides=6)
-    sv2, st2 = make_ice_lance(y_back=-10.0, y_mid=8.0, y_tip=32.0, radius=2.3, sides=6,
-                              color_tip=(255, 255, 255, 255), color_mid=(245, 253, 255, 255), color_back=(200, 240, 255, 220))
-    spear_outer = nb.add_trishape("FrostDartLance", sv1, st1, shader_idx=spear_shader, alpha_idx=alpha)
-    spear_inner = nb.add_trishape("FrostDartInnerCore", sv2, st2, shader_idx=spear_shader, alpha_idx=alpha)
-
-    # 2. Supersonic frost speed-ray fins (fxlightrays.dds)
-    ray_shader = nb.reserve("BSEffectShaderProperty")
-    r_uv = nb.add_shader_float_controller(
-        target_shader_idx=ray_shader, variable=SHADER_VAR_U_OFFSET,
-        duration=0.28, keys=[(0.0, 0.0), (0.28, -1.5)], loop=True,
-    )
-    nb.set_block(
-        ray_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\fxlightrays.dds",
-            greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-            base_color=(0.72, 0.95, 1.0, 1.0),
-            base_color_scale=3.2,
-            controller=r_uv,
-        ),
-    )
-    ry0, rt0 = make_tapered_trail_ribbon(y_tail=-28.0, y_head=30.0, w_head=12.5, w_tail=2.5, roll_rad=0.0,
-                                         u_range=(0.0, 1.0), v_range=(0.15, 0.85))
-    ry1, rt1 = make_tapered_trail_ribbon(y_tail=-28.0, y_head=30.0, w_head=12.5, w_tail=2.5, roll_rad=math.pi * 0.5,
-                                         u_range=(0.0, 1.0), v_range=(0.15, 0.85))
-    ray_s0 = nb.add_trishape("FrostDartRaysA", ry0, rt0, shader_idx=ray_shader, alpha_idx=alpha)
-    ray_s1 = nb.add_trishape("FrostDartRaysB", ry1, rt1, shader_idx=ray_shader, alpha_idx=alpha)
-
-    # 3. Ethereal frost wisp trail ribbons (magicicewisps.dds cells (0,0) & (1,1)!)
-    trail_shader = nb.reserve("BSEffectShaderProperty")
-    uv_ctrl = nb.add_shader_float_controller(
-        target_shader_idx=trail_shader, variable=SHADER_VAR_V_OFFSET,
-        duration=0.36, keys=[(0.0, 0.0), (0.36, -0.5)], loop=True,
-    )
-    nb.set_block(
-        trail_shader, "BSEffectShaderProperty",
-        nb.pack_effect_shader(
-            source_texture=r"textures\effects\magicicewisps.dds",
-            greyscale_texture=r"textures\effects\gradients\GradIceStorm.dds",
-            base_color=(0.56, 0.90, 1.0, 1.0),
-            base_color_scale=3.6,
-            controller=uv_ctrl,
-        ),
-    )
-    tv0, tt0 = make_tapered_trail_ribbon(y_tail=-58.0, y_head=20.0, w_head=15.0, w_tail=2.5, roll_rad=math.pi * 0.25,
-                                         u_range=(0.02, 0.48), v_range=(0.02, 0.48))
-    tv1, tt1 = make_tapered_trail_ribbon(y_tail=-58.0, y_head=20.0, w_head=15.0, w_tail=2.5, roll_rad=math.pi * 0.75,
-                                         u_range=(0.52, 0.98), v_range=(0.52, 0.98))
-    trail_s0 = nb.add_trishape("FrostDartWispA", tv0, tt0, shader_idx=trail_shader, alpha_idx=alpha)
-    trail_s1 = nb.add_trishape("FrostDartWispB", tv1, tt1, shader_idx=trail_shader, alpha_idx=alpha)
-
-    # 4. 16 sparkling ice flakes trailing behind the dart (sparksgrayglow.dds!)
-    mote_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\sparksgrayglow.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.82, 0.97, 1.0, 1.0),
-        base_color_scale=3.4,
-    )
-    mv, mt = make_orbiting_sparks(count=16, r_min=2.0, r_max=9.5, y_span=(-52.0, 18.0), size=3.6,
-                                  color=(220, 248, 255, 245), seed=7)
-    mote_shape = nb.add_trishape("FrostDartSparkles", mv, mt, shader_idx=mote_shader, alpha_idx=alpha)
-
-    # 5. Crisp glowing tip heart
-    core_shader = nb.add_effect_shader(
-        source_texture=r"textures\effects\FXGlowSpotLinearAlpha.dds",
-        greyscale_texture=r"textures\effects\gradients\GradBlueBright.dds",
-        base_color=(0.80, 0.96, 1.0, 1.0),
-        base_color_scale=2.8,
-        slsf1=SLSF1_ZBUFFER_TEST | SLSF1_GREYSCALE_TO_PALETTE,
-    )
-    cv, ct = make_uv_sphere(4.4, stacks=6, slices=10, color=(240, 252, 255, 255))
-    core_shape = nb.add_trishape("FrostDartCore", cv, ct, shader_idx=core_shader, alpha_idx=alpha, translation=(0.0, 10.0, 0.0))
-
-    spin_node = nb.reserve("NiNode")
-    spin_ctrl = nb.add_xyz_rotation_controller(
-        target_idx=spin_node, duration=0.45,
-        axis_angles=((0.0, 0.0), (0.0, 2.0 * math.pi), (0.0, 0.0)), loop=True,
-    )
-    nb.set_block(
-        spin_node, "NiNode",
-        nb.pack_node("FrostDartSpinNode", flags=0x0000000E, controller=spin_ctrl,
-                     children=[spear_outer, spear_inner, ray_s0, ray_s1, trail_s0, trail_s1, mote_shape, core_shape]),
-    )
-    nb.set_block(root, "BSFadeNode", nb.pack_node("FrostDartRoot", extra_data=[bsx], children=[spin_node]))
-    return nb.build()
-
 
 def build_slam_burst() -> bytes:
     """Aftershock ground slam: glowing ground cracks + low golden shockwave ring + kicked-up dust wall + flying grit + flash (0.62s AppInit, radius 140)."""
@@ -2047,17 +1136,177 @@ def merged(meshes: Sequence[Mesh]) -> Mesh:
     return verts, tris
 
 
+@dataclass(frozen=True)
+class Matter:
+    """What a solid body is made of. It is lit like the objects around it, with textures the game already has.
+
+    tile is how many units one picture covers, tall its height to its width, area the part of the picture to stay in. paint is how much of the light and
+    dark painted on the vertices remains, hue how much of their colour, tone the colour on top. glow is light of its own
+    (colour, strength), shine the highlight (colour, strength), mirror the strength of the reflection env. through marks ice,
+    which light shines through at the edges and from behind. clear is above 0 for ice that shows what is behind it: the
+    alpha painted on the vertices, times clear, counts, and a fade thins it out as a whole. casts is off for things too thin
+    for the shadow map, which turns their shadow into square black patches.
+    """
+    diffuse: str
+    normal: str
+    tile: float
+    tall: float = 1.0
+    env: str = ""
+    through: str = ""
+    area: tuple[float, float, float, float] | None = None
+    paint: float = 0.45
+    hue: float = 0.35
+    level: float = 0.86
+    tone: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    glow: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    gloss: float = 60.0
+    shine: tuple[float, float, float, float] = (0.4, 0.4, 0.4, 0.6)
+    rim: float = 2.0
+    mirror: float = 1.0
+    clear: float = 0.0
+    casts: bool = True
+
+
+ICE_MATTER = Matter(r"textures\effects\FXWhite.dds", r"textures\effects\GlacierSlabSmall_n.dds", 64.0, env=r"textures\cubemaps\ShinyContrast_e.dds",
+             through=r"textures\effects\IceSpellBacklight.dds", paint=1.0, hue=1.0, level=0.0, tone=(0.42, 0.54, 0.66), glow=(0.46, 0.70, 1.0, 0.20),
+             gloss=500.0, shine=(0.90, 0.95, 1.0, 2.0), rim=3.0, mirror=0.9, clear=0.72)
+# Ice thick enough to have cracks and dirt in it: the pillars of a wall, a comet, the core of a bomb.
+GLACIER_MATTER = Matter(r"textures\landscape\GlacierSlab.dds", r"textures\landscape\GlacierSlab_n.dds", 74.0, env=r"textures\cubemaps\ShinyContrast_e.dds",
+                        through=r"textures\landscape\GlacierSubSurface.dds", paint=0.40, hue=0.15, level=1.0, glow=(0.80, 0.92, 1.0, 0.55), gloss=300.0, shine=(0.80, 0.86, 0.92, 1.2), rim=3.0, mirror=0.8)
+# Clear ice: dark where it is thick, see-through towards the tips. The colour is all in the paint (make_clear). Drawn by add_ice, which lights up its edges.
+# The paint stays dark on purpose. The noon sun is several times brighter than white paint can take, and a pale body burns out to a flat white lump (compared in game, 2026-12-31).
+# It leaves out through for the same reason: with the sun behind it, light let through turns the whole piece white (compared in game, 2026-12-31).
+CLEAR_ICE = Matter(r"textures\effects\FXWhite.dds", r"textures\effects\GlacierSlabSmall_n.dds", 46.0, env=r"textures\cubemaps\ShinyContrast_e.dds",
+                   paint=1.0, hue=1.0, level=0.0, glow=(0.46, 0.70, 1.0, 0.20), gloss=500.0, shine=(0.90, 0.95, 1.0, 2.2), rim=3.0, mirror=0.8, clear=1.0)
+STONE_MATTER = Matter(r"textures\landscape\mountains\MountainSlab02.dds", r"textures\landscape\mountains\MountainSlab02_N.dds", 120.0,
+               gloss=187.0, shine=(0.37, 0.37, 0.37, 1.0), hue=0.25)
+EARTH_MATTER = Matter(r"textures\landscape\dirtcliffs\DirtCliffs01.dds", r"textures\landscape\dirtcliffs\DirtCliffs01_n.dds", 110.0, hue=0.20, gloss=30.0, shine=(0.3, 0.3, 0.3, 0.4))
+BARK_MATTER = Matter(r"textures\landscape\trees\TreePineForestBarkComp.dds", r"textures\landscape\trees\TreePineForestBarkComp_n.dds", 26.0, tall=4.0, hue=0.30, level=0.92,
+              gloss=30.0, shine=(0.3, 0.32, 0.26, 0.5))
+STEEL_MATTER = Matter(r"textures\clutter\ingotsteel01.dds", r"textures\dlc01\clutter\shinymetallight01_n.dds", 70.0, env=r"textures\cubemaps\ShinyDull_e.dds", area=(0.49, 0.25, 0.70, 0.77),
+                      hue=0.75, level=0.62, gloss=80.0, shine=(1.0, 1.0, 1.0, 1.0), mirror=0.9)
+# Armour that has lain about for years: the same steel, dull and dark.
+WORN_STEEL = replace(STEEL_MATTER, level=0.40, hue=0.8, gloss=40.0, shine=(0.7, 0.64, 0.56, 0.6), mirror=0.45)
+RUST_MATTER = Matter(r"textures\dlc01\clutter\RustMetal.dds", r"textures\dlc01\clutter\RustMetal_n.dds", 70.0, env=r"textures\cubemaps\ShinyDull_e.dds", area=(0.02, 0.02, 0.82, 0.96),
+              hue=0.25, level=0.95, gloss=60.0, shine=(0.8, 0.76, 0.7, 0.8), mirror=0.5)
+DRY_BONE_MATTER = Matter(r"textures\actors\skeleton\skeleton.dds", r"textures\actors\skeleton\skeleton_n.dds", 40.0, area=(0.56, 0.03, 0.84, 0.10), hue=0.25, level=0.95, gloss=40.0)
+# Small things of several colours: the paint is their colour, the scene gives the light.
+PAINTED_MATTER = Matter(r"textures\effects\FXWhite.dds", r"textures\dlc01\clutter\shinymetallight01_n.dds", 90.0, paint=0.7, hue=1.0, level=0.0, gloss=40.0, shine=(0.4, 0.4, 0.4, 0.4))
+ARROW_MATTER = replace(PAINTED_MATTER, casts=False)
+CLOTH_MATTER = Matter(r"textures\effects\FXWhite.dds", r"textures\clutter\ruins\ruinslinen01_n.dds", 34.0, area=(0.18, 0.58, 0.60, 0.92), paint=0.7, hue=1.0, level=0.0, gloss=20.0, shine=(0.2, 0.2, 0.2, 0.3))
+PETAL_MATTER = Matter(r"textures\effects\FXWhite.dds", r"textures\default_n.dds", 40.0, paint=0.7, hue=0.9, level=0.72, glow=(1.0, 0.72, 0.40, 0.18), gloss=20.0, shine=(0.4, 0.36, 0.3, 0.3))
+FUR_MATTER = Matter(r"textures\actors\wolf\wolf.dds", r"textures\actors\wolf\wolf_n.dds", 46.0, area=(0.12, 0.10, 0.74, 0.30), hue=0.7, level=1.0, glow=(0.62, 0.74, 1.0, 0.45), gloss=20.0, shine=(0.4, 0.45, 0.5, 0.5), rim=3.0)
+
+
+def embodied(mesh: Mesh, matter: Matter, *, crumbles: bool) -> tuple[Mesh, list[tuple[Sequence[float], Sequence[float], Sequence[float]]]]:
+    """The mesh ready for the light of the scene: every face turned outwards, the texture laid on from the side each face looks to, the painted shade reduced.
+
+    With crumbles every separate piece gets its own alpha, so that the pieces of a fading layer vanish one after another.
+    """
+    points: dict[tuple[int, int, int], int] = {}
+    place = [points.setdefault(tuple(round(c * 200.0) for c in p), len(points)) for p, _, _ in mesh[0]]
+    tris = [t for t in mesh[1] if len({place[i] for i in t}) == 3]
+    edges: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for n, t in enumerate(tris):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges[tuple(sorted((place[t[a]], place[t[b]])))].append(n)
+    turned, piece, pieces = [False] * len(tris), [-1] * len(tris), []
+    for first in range(len(tris)):
+        if piece[first] >= 0:
+            continue
+        piece[first] = len(pieces)
+        body, todo = [first], [first]
+        while todo:
+            n = todo.pop()
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                p, q = place[tris[n][a]], place[tris[n][b]]
+                shared = edges[tuple(sorted((p, q)))]
+                if len(shared) != 2:
+                    continue
+                other = shared[0] if shared[1] == n else shared[1]
+                if piece[other] >= 0:
+                    continue
+                o = [place[i] for i in tris[other]]
+                same_way = (p, q) in ((o[0], o[1]), (o[1], o[2]), (o[2], o[0]))
+                turned[other] = turned[n] != same_way
+                piece[other] = len(pieces)
+                body.append(other)
+                todo.append(other)
+        corners = [mesh[0][i][0] for n in body for i in tris[n]]
+        middle = tuple(sum(p[k] for p in corners) / len(corners) for k in range(3))
+        volume = 0.0
+        for n in body:
+            a, b, c = (tuple(mesh[0][i][0][k] - middle[k] for k in range(3)) for i in tris[n])
+            volume += sum(x * y for x, y in zip(a, cross3(b, c))) * (-1.0 if turned[n] else 1.0)
+        if volume < 0.0:
+            for n in body:
+                turned[n] = not turned[n]
+        pieces.append(body)
+    tris = [(t[0], t[2], t[1]) if flip else t for t, flip in zip(tris, turned)]
+
+    normals = [[0.0, 0.0, 0.0] for _ in mesh[0]]
+    faces = []
+    for t in tris:
+        p0, p1, p2 = (mesh[0][i][0] for i in t)
+        n = cross3(tuple(b - a for a, b in zip(p0, p1)), tuple(b - a for a, b in zip(p0, p2)))
+        faces.append(n)
+        for i in t:
+            for k in range(3):
+                normals[i][k] += n[k]
+    light = [(0.30 * r + 0.55 * g + 0.15 * b) / 255.0 for _, _, (r, g, b, _) in mesh[0]]
+    mean = max(0.02, sum(light) / max(1, len(light)))
+
+    def colour(i: int, alpha: float) -> tuple[int, int, int, int]:
+        c4 = mesh[0][i][2]
+        peak = max(1, *c4[:3])
+        # level 0 keeps the brightness that was painted.
+        bright = (max(light[i], 0.02) / mean) ** matter.paint * (matter.level or min(1.0, 1.15 * mean ** 0.8))
+        tint = tuple((1.0 + (c / peak - 1.0) * matter.hue) * tone * bright for c, tone in zip(c4[:3], matter.tone))
+        return (*(max(0, min(255, round(255.0 * c))) for c in tint), round(c4[3] * alpha * matter.clear if matter.clear else 255.0 * alpha))
+
+    verts: list = []
+    frames: list = []
+    out: list[tuple[int, int, int]] = []
+    for number, body in enumerate(pieces):
+        shift, alpha = ((number * 0.618) % 1.0, (number * 0.414) % 1.0), 1.0 - 0.55 * ((number * 0.755) % 1.0) if crumbles else 1.0
+        known: dict[tuple[int, int], int] = {}
+        for n in body:
+            face = faces[n]
+            axis = max(range(3), key=lambda k: abs(face[k]))
+            corner = []
+            for i in tris[n]:
+                at = known.get((i, axis))
+                if at is None:
+                    p = mesh[0][i][0]
+                    along_u, along_v = ((0.0, 1.0, 0.0), (0.0, 0.0, -1.0)) if axis == 0 else ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0)) if axis == 1 else ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+                    uv = [sum(a * b for a, b in zip(p, way)) / size + move for way, size, move in zip((along_u, along_v), (matter.tile, matter.tile * matter.tall), shift)]
+                    if matter.area:  # Back and forth inside the part of the picture that shows the material.
+                        u0, v0, u1, v1 = matter.area
+                        uv = [low + (high - low) * abs((c % 2.0) - 1.0) for c, low, high in zip(uv, (u0, v0), (u1, v1))]
+                    normal = normalize3(tuple(normals[i]))
+                    flat = [normalize3(tuple(w - normal[k] * sum(a * b for a, b in zip(way, normal)) for k, w in enumerate(way))) for way in (along_v, along_u)]
+                    at = known[(i, axis)] = len(verts)
+                    verts.append((p, tuple(uv), colour(i, alpha)))
+                    frames.append((normal, *flat))
+                corner.append(at)
+            out.append(tuple(corner))
+    return (verts, out), frames
+
+
 class EffectModel:
     """Animated layers under one root. A looping model repeats each layer over its own duration; the others play once."""
 
-    def __init__(self, name: str, *, loop: bool) -> None:
+    def __init__(self, name: str, *, loop: bool, size: float = 1.0) -> None:
         self.name = name
         self.loop = loop
+        self.size = size
         self.nb = NifBuilder()
         self.root = self.nb.reserve("BSFadeNode")
         self.extra = [self.nb.add_bsx_flags()]
         self.alpha = self.nb.add_alpha_property()
         self.blend = -1
+        self.test = -1
+        self.textures: dict[Matter, int] = {}
         self.nodes: list[int] = []
         self.length = 0.0
 
@@ -2103,6 +1352,36 @@ class EffectModel:
             mesh = ([(tuple(sum(turn[3 * r + c] * p[c] for c in range(3)) for r in range(3)), uv, c4) for p, uv, c4 in mesh[0]], mesh[1])
         shape = nb.add_trishape(f"{self.name}{label}", *mesh, shader_idx=shader,
                                 alpha_idx=self.blend if cover or solid else self.alpha)
+        return self.hold(label, shape, duration=duration, spin=spin, start=start, scale=scale, move=move, at=at, sway=sway, carry=carry)
+
+    def body(self, label: str, mesh: Mesh, matter: Matter, *, duration: float, alpha: Sequence[tuple[float, float]] = (),
+             spin: tuple[float, float, float] | None = None, start: tuple[float, float, float] = (0.0, 0.0, 0.0), scale: Sequence[tuple[float, float]] = (),
+             move: Sequence[tuple[float, tuple[float, float, float]]] = (), at: tuple[float, float, float] = (0.0, 0.0, 0.0),
+             sway: Sequence[tuple[float, tuple[float, float, float]]] = (), carry: Sequence[int] = ()) -> int:
+        """A real object of that material, which the scene lights and shadows. The rest works as for layer; a fade takes its pieces away one after another, unless the material is clear."""
+        nb = self.nb
+        self.length = max(self.length, duration)
+        fades = any(level < 0.999 for _, level in alpha)
+        if any(start) and not spin:
+            turn = rot_matrix_xyz(*start)
+            mesh = ([(tuple(sum(turn[3 * r + c] * p[c] for c in range(3)) for r in range(3)), uv, c4) for p, uv, c4 in mesh[0]], mesh[1])
+        mesh, frames = embodied(mesh, matter, crumbles=fades and not matter.clear)
+        if matter.clear and self.blend < 0:
+            self.blend = nb.add_alpha_property(ALPHA_FLAGS_BLEND)
+        if fades and not matter.clear and self.test < 0:
+            self.test = nb.add_alpha_property(ALPHA_FLAGS_TEST, 110)
+        textures = self.textures.get(matter)
+        if textures is None:
+            textures = self.textures[matter] = nb.add_texture_set((matter.diffuse, matter.normal, matter.through, "", matter.env, "", "", matter.through))
+        shader = nb.reserve("BSLightingShaderProperty")
+        controller = nb.add_shader_float_controller(target_shader_idx=shader, variable=LIT_VAR_ALPHA, duration=duration, keys=alpha, loop=self.loop, lit=True) if fades else -1
+        nb.set_block(shader, "BSLightingShaderProperty", nb.pack_lit_shader(matter, textures, controller, vertex_alpha=fades or matter.clear))
+        shape = nb.add_trishape(f"{self.name}{label}", *mesh, shader_idx=shader, alpha_idx=self.blend if matter.clear else self.test if fades else -1, frames=frames)
+        return self.hold(label, shape, duration=duration, spin=spin, start=start, scale=scale, move=move, at=at, sway=sway, carry=carry)
+
+    def hold(self, label: str, shape: int, *, duration: float, spin, start, scale, move, at, sway, carry) -> int:
+        """Hangs a finished shape from a node of its own, which carries the movement."""
+        nb = self.nb
         node = nb.reserve("NiNode")
         controller = -1
         if spin or scale or move or sway:
@@ -2124,7 +1403,9 @@ class EffectModel:
         nb = self.nb
         if not self.loop:
             self.extra.append(nb.add_text_keys("NiTextKeyED001", [(0.0, "start"), (self.length, "end")]))
-        nb.set_block(self.root, "BSFadeNode", nb.pack_node(f"{self.name}Root", extra_data=self.extra, children=self.nodes))
+        # The game sets the scale of the root itself, so a model drawn at radius 100 but used at another one is scaled below it.
+        nodes = self.nodes if self.size == 1.0 else [nb.add_block("NiNode", nb.pack_node(f"{self.name}Size", flags=0x0000000E, scale=self.size, children=self.nodes))]
+        nb.set_block(self.root, "BSFadeNode", nb.pack_node(f"{self.name}Root", extra_data=self.extra, children=nodes))
         return nb.build()
 
 
@@ -2146,7 +1427,7 @@ def add_rising_motes(model: EffectModel, *, tint, count: int, radius: float, hei
 def build_remnant(kind: str) -> bytes:
     """An infusion remnant waiting on the ground: a floating core, a ground halo and a tall faint light to spot it by."""
     model = EffectModel(f"Remnant{kind}", loop=True)
-    tint = {"Fire": EMBER, "Cold": FROST, "Lightning": VOLT}[kind]
+    tint = {"Fire": EMBER, "Cold": (0.60, 0.74, 1.0), "Lightning": VOLT}[kind]
     # The halo and the light column use the glow texture once across the mesh.
     model.layer("Halo", make_impact_disc(58.0, 2.0), GLOW, duration=1.6, strength=0.95, tint=tint, alpha=pulse(1.6, 0.60, 0.95))
     model.layer("Beam", make_glow_cards(26.0, 230.0, 92.0), GLOW, duration=2.4, soft=14.0, strength=0.70, tint=tint, alpha=pulse(2.4, 0.38, 0.62))
@@ -2166,13 +1447,12 @@ def build_remnant(kind: str) -> bytes:
         add_rising_motes(model, tint=(1.0, 0.56, 0.18), count=9, radius=26.0, height=120.0, size=4.6, duration=1.7, seed=3)
     elif kind == "Cold":
         model.layer("Ring", ring, SWIRL, duration=3.6, strength=2.0, ramp=ICE_RAMP, row=0.80, spin=(0.0, 0.0, -1.0))
-        shards = [make_crystal((0.0, 0.0, -25.0), (0.0, 0.0, 1.0), 58.0, 6.6)]
-        for i in range(5):
-            a = i / 5.0 * 2.0 * math.pi + 0.3
-            shards.append(make_crystal((math.cos(a) * 3.0, math.sin(a) * 3.0, -17.0), (math.cos(a) * 0.62, math.sin(a) * 0.62, 1.0),
-                                       (34.0, 27.0, 38.0, 25.0, 31.0)[i], 4.2))
-        model.layer("Crystal", merged(shards), GLOW, duration=5.0, strength=0.60, tint=(0.34, 0.68, 1.0), spin=(0.0, 0.0, 1.0), at=core)
-        model.layer("Heart", make_glow_cards(66.0, 78.0, 0.0), GLOW, duration=2.0, soft=14.0, strength=0.55, tint=(0.30, 0.64, 1.0), alpha=pulse(2.0, 0.55, 0.85), at=core)
+        # One rough crystal, dark and heavy, with cold light round it. The light stays pale, because added blue on blue turns to turquoise.
+        model.body("Crystal", merged([make_hewn((0.0, 0.0, -27.0), (0.05, 0.02, 1.0), 56.0, 12.5, GEM, 5, sides=7, rough=0.24, bend=0.10),
+                                      make_hewn((7.5, 3.0, -21.0), (0.34, 0.14, 1.0), 27.0, 5.6, GEM, 9, sides=6, rough=0.26, bend=0.10),
+                                      make_hewn((-6.5, -5.0, -23.0), (-0.30, -0.24, 1.0), 22.0, 5.0, GEM, 12, sides=6, rough=0.26, bend=0.10)]),
+                   GLACIER_MATTER, duration=12.0, alpha=[(0.0, 1.0), (12.0, 1.0)], spin=(0.0, 0.0, 1.0), at=core)
+        model.layer("Heart", make_glow_cards(70.0, 84.0, 0.0), GLOW, duration=2.0, soft=14.0, strength=0.55, tint=(0.52, 0.66, 0.96), alpha=pulse(2.0, 0.35, 0.60), at=core)
         model.layer("Mist", make_wisp_cards_ring(4, 15.0, 58.0, -14.0, WHITE), WISPS, duration=6.0, strength=1.9, ramp=ICE_RAMP, row=0.72,
                     spin=(0.0, 0.0, -1.0), at=core)
         add_rising_motes(model, tint=(0.70, 0.90, 1.0), count=9, radius=30.0, height=84.0, size=3.8, duration=2.6, seed=7)
@@ -2199,7 +1479,7 @@ def build_remnant(kind: str) -> bytes:
 def build_ignited_ground() -> bytes:
     """Burning ground of radius 100: a glowing patch with low flames all over it."""
     model = EffectModel("IgnitedGround", loop=True)
-    model.layer("Glow", make_impact_disc(118.0, 2.0), GLOW, duration=1.1, strength=0.62, tint=(1.0, 0.32, 0.06), alpha=pulse(1.1, 0.70, 0.95))
+    model.layer("Glow", make_impact_disc(118.0, 2.0), GLOW, duration=1.1, strength=0.36, tint=(1.0, 0.52, 0.22), alpha=pulse(1.1, 0.70, 0.95))
     model.layer("Coals", make_ground_disc(98.0, 3.0, 2.0, 210, 190, wobble=0.07), FIRE_TILE, duration=4.0, strength=0.95,
                 ramp=FIRE_RAMP, row=0.30, scroll=(SHADER_VAR_V_OFFSET, 1.0))
     for part in range(3):
@@ -2220,82 +1500,14 @@ def build_chilled_ground() -> bytes:
     model.layer("Glow", make_impact_disc(120.0, 1.0), GLOW, duration=3.2, strength=0.62, tint=(0.30, 0.62, 1.0), alpha=pulse(3.2, 0.55, 0.75))
     model.layer("Frost", make_ground_disc(99.0, 1.6, 4.0, 150, 220, wobble=0.05), SWIRL, duration=9.0, strength=1.5, ramp=ICE_RAMP, row=0.74,
                 alpha=pulse(9.0, 0.70, 0.95))
-    rim = make_radial_ice_shards(count=34, r_min=58.0, r_max=99.0, base_radius=2.1, length_min=7.0, length_max=17.0,
-                                 tilt_deg_min=8.0, tilt_deg_max=46.0, z_base=0.0, seed=5)
-    model.layer("Spikes", rim, SHARDS, duration=2.6, strength=2.6, ramp=BLUE_RAMP, row=0.95, alpha=pulse(2.6, 0.75, 1.0))
+    model.layer("Rime", make_ragged_disc(100.0, 1.9, 4.2, 5, spokes=96, middle=0.55, uneven=0.6), FROST_GRAIN, duration=9.0, strength=1.5, tint=(0.80, 0.88, 0.96), cover=True, lit=0.7, alpha=pulse(9.0, 0.72, 0.9))
+    model.layer("Veins", make_ragged_disc(94.0, 2.2, 3.2, 8, middle=0.5), CRACKS, duration=9.0, strength=1.3, tint=RIME, cover=True, lit=0.6, alpha=pulse(9.0, 0.45, 0.65))
     for part, (count, radius, size, turns) in enumerate(((7, 62.0, 62.0, 1.0), (5, 30.0, 54.0, -1.0))):
         cards = make_wisp_cards_ring(count, radius, size, 4.0, WHITE)
         low = [((x, y, max(0.6, z * 0.22)), uv, c) for (x, y, z), uv, c in cards[0]]
         length = (24.0, 19.0)[part]
         model.layer(f"Mist{part}", (low, cards[1]), WISPS, duration=length, strength=1.8, ramp=ICE_RAMP, row=0.66, spin=(0.0, 0.0, turns))
     add_rising_motes(model, tint=(0.72, 0.90, 1.0), count=14, radius=92.0, height=20.0, size=1.8, duration=2.8, seed=9)
-    return model.build()
-
-
-def build_snap(kind: str) -> bytes:
-    """Snap: the consumed ailment draws in for an instant, then bursts to radius 100."""
-    model = EffectModel(f"Snap{kind}", loop=False)
-    tint = {"Fire": EMBER, "Cold": FROST, "Lightning": VOLT}[kind]
-    hit = 0.07  # the ring that rushes inward before the burst
-    inward = make_expanding_ring(78.0, 100.0, segments=44, z_height=9.0, jagged_outer=5.0, uv_repeats=6.0,
-                                 c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
-    ramp, row, power = {"Fire": (FIRE_RAMP, 0.32, 1.9), "Cold": (ICE_RAMP, 0.85, 2.8), "Lightning": (SHOCK_RAMP, 0.72, 2.8)}[kind]
-    model.layer("Draw", inward, SWIRL, duration=0.12, strength=power, ramp=ramp, row=row, at=(0.0, 0.0, 18.0),
-                alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 0.8), (0.12, 0.0)], scale=[(0.0, 0.95), (hit, 0.18), (0.12, 0.10)])
-    model.layer("Flash", make_glow_cards(170.0, 170.0, 36.0), GLOW, duration=0.36, strength=1.0, soft=24.0, tint=tuple(0.18 + 0.82 * c for c in tint),
-                alpha=[(0.0, 0.0), (hit, 0.25), (hit + 0.03, 1.0), (0.18, 0.55), (0.36, 0.0)],
-                scale=[(0.0, 0.30), (hit, 0.40), (hit + 0.05, 1.0), (0.36, 1.25)])
-    model.layer("Ground", make_impact_disc(120.0, 2.0), GLOW, duration=0.85, strength=1.5, tint=tint,
-                alpha=[(0.0, 0.0), (hit, 0.3), (hit + 0.04, 1.0), (0.85, 0.0)], scale=[(0.0, 0.4), (hit + 0.10, 1.0), (0.85, 1.1)])
-    wave = make_expanding_ring(74.0, 96.0, segments=52, z_height=11.0, jagged_outer=9.0, uv_repeats=7.0,
-                               c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
-    model.layer("Wave", wave, SWIRL, duration=0.62, strength=power, ramp=ramp, row=row, scroll=(SHADER_VAR_V_OFFSET, 1.0),
-                alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.30, 0.65), (0.62, 0.0)],
-                scale=[(0.0, 0.10), (hit, 0.12), (0.20, 0.80), (0.36, 1.0), (0.62, 1.10)])
-    burst = [(0.0, 0.05), (hit, 0.08), (hit + 0.09, 0.82), (0.34, 1.0)]
-    if kind == "Cold":
-        spikes = []
-        for i, (a, r, e) in enumerate(scatter(17, 4)):
-            lean = 0.25 + 1.05 * r
-            spikes.append(make_crystal((math.cos(a) * r * 44.0, math.sin(a) * r * 44.0, -3.0), (math.cos(a) * lean, math.sin(a) * lean, 1.0),
-                                       (62.0 + 46.0 * e) * (1.12 - 0.42 * r), 6.0 + 4.0 * e))
-        model.layer("Spikes", merged(spikes), GLOW, duration=1.05, strength=0.50, tint=(0.30, 0.66, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.55, 0.95), (1.05, 0.0)], scale=[*burst, (1.05, 1.03)])
-        model.layer("Mist", make_wisp_cards_ring(8, 52.0, 92.0, 22.0, WHITE), WISPS, duration=1.05, strength=1.25, ramp=ICE_RAMP, row=0.72,
-                    alpha=[(0.0, 0.0), (hit, 0.0), (0.18, 0.95), (0.55, 0.60), (1.05, 0.0)], spin=(0.0, 0.0, 0.10), scale=[*burst, (1.05, 1.30)])
-        chips = make_spark_debris_cloud(40, 30.0, 118.0, 6.0, 92.0, 13.0, 4.6, WHITE, (255, 255, 255, 210), 3)
-        model.layer("Chips", chips, SPARKS, duration=0.80, strength=2.8, tint=(0.74, 0.92, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.40, 0.85), (0.80, 0.0)], scale=[*burst, (0.80, 1.22)])
-    elif kind == "Fire":
-        model.layer("Dome", make_uv_sphere(62.0, 12, 18, WHITE, (3.0, 2.0), 6.0), FIRE_TILE, duration=0.46, strength=1.1, ramp=FIRE_RAMP, row=0.38,
-                    rim=True, scroll=(SHADER_VAR_V_OFFSET, 0.8), at=(0.0, 0.0, 26.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.24, 0.70), (0.46, 0.0)], scale=[*burst, (0.46, 1.18)])
-        # Tongues thrown outward in two rings, each leaning away from the centre.
-        for part, (count, ring, width, height, lean, length) in enumerate(((11, 30.0, 44.0, 74.0, 0.80, 0.70), (6, 12.0, 46.0, 108.0, 0.22, 0.84))):
-            tongues = merged([make_flame_tongue(math.cos(a) * ring, math.sin(a) * ring, 0.0, width, height * (0.84 + 0.32 * (i * 37 % 100) / 100.0),
-                                                a, i * 0.31, lean) for i in range(count) for a in (i / count * 2.0 * math.pi + part,)])
-            model.layer(f"Tongues{part}", tongues, FLAME, duration=length, strength=0.80, ramp=FLAME_RAMP, row=0.47, scroll=(SHADER_VAR_V_OFFSET, 1.1),
-                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (length * 0.55, 0.80), (length, 0.0)], scale=[*burst, (length, 1.14)])
-        embers = make_spark_debris_cloud(44, 26.0, 122.0, 8.0, 112.0, 12.0, 4.4, WHITE, (255, 255, 255, 200), 5)
-        model.layer("Embers", embers, SPARKS, duration=0.95, strength=2.7, tint=(1.0, 0.55, 0.16),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.45, 0.85), (0.95, 0.0)], scale=[*burst, (0.95, 1.24)])
-    else:
-        for part, length in enumerate((0.42, 0.62)):
-            bolts = make_radial_shock_bolts(9, 6.0, 106.0, 22.0, 13.0, 8)
-            lifted = [((x, y, abs(z) * 0.8), uv, c) for (x, y, z), uv, c in bolts[0]]
-            model.layer(f"Bolts{part}", (lifted, bolts[1]), BOLT, duration=length, strength=2.0, tint=(0.70, 0.64, 1.0), at=(0.0, 0.0, 16.0),
-                        start=(0.0, 0.0, 0.35 * part), scroll=(SHADER_VAR_V_OFFSET, 1.5),
-                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.17, 0.35), (0.22, 1.0), (length * 0.78, 0.45), (length, 0.0)],
-                        scale=[(0.0, 0.08), (hit, 0.12), (hit + 0.06, 0.94), (length, 1.06)])
-        strike = merged([make_zigzag_bolt_ribbon(230.0, 40.0, 11, 13.0, r, 1.4, 0.0, color=WHITE) for r in (0.0, math.pi * 0.5)])
-        model.layer("Strike", strike, BOLT, duration=0.34, strength=3.0, tint=(0.88, 0.86, 1.0), start=(math.pi * 0.5, 0.0, 0.0),
-                    alpha=[(0.0, 0.0), (hit - 0.01, 0.0), (hit, 1.0), (0.13, 0.30), (0.16, 0.95), (0.34, 0.0)])
-        model.layer("Shell", make_uv_sphere(70.0, 12, 18, WHITE, (3.0, 2.0), 4.0), SWIRL, duration=0.34, strength=1.1, ramp=SHOCK_RAMP, row=0.62,
-                    rim=True, scroll=(SHADER_VAR_V_OFFSET, 0.8), at=(0.0, 0.0, 22.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 0.9), (0.34, 0.0)], scale=[*burst[:3], (0.34, 1.12)])
-        sparks = make_spark_debris_cloud(44, 24.0, 124.0, 5.0, 84.0, 17.0, 3.8, WHITE, (255, 255, 255, 205), 9)
-        model.layer("Sparks", sparks, SPARKS, duration=0.66, strength=2.9, tint=(0.80, 0.78, 1.0),
-                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.34, 0.8), (0.66, 0.0)], scale=[*burst, (0.66, 1.26)])
     return model.build()
 
 
@@ -2316,7 +1528,7 @@ def build_infused_spark() -> bytes:
 def build_infused_ball() -> bytes:
     """Fire wrapped around a Ball Lightning that consumed a Fire Infusion."""
     model = EffectModel("InfusedBall", loop=True)
-    model.layer("Glow", make_glow_cards(150.0, 150.0, 0.0), GLOW, duration=0.6, soft=20.0, strength=0.60, tint=(1.0, 0.32, 0.06), alpha=pulse(0.6, 0.70, 1.0))
+    model.layer("Glow", make_glow_cards(150.0, 150.0, 0.0), GLOW, duration=0.6, soft=20.0, strength=0.42, tint=(1.0, 0.50, 0.20), alpha=pulse(0.6, 0.70, 1.0))
     model.layer("Shell", make_uv_sphere(29.0, 12, 18, WHITE, (3.0, 2.0), 2.4), FIRE_TILE, duration=0.9, strength=1.5, ramp=FIRE_RAMP, row=0.42,
                 rim=True, scroll=(SHADER_VAR_V_OFFSET, 1.0))
     for i, (radius, tilt, spin, length) in enumerate(((34.0, (0.35, 0.0, 0.0), (0.0, 0.0, 1.0), 0.9), (38.0, (1.25, 0.5, 0.0), (0.0, 1.0, 0.0), 1.2))):
@@ -2331,18 +1543,17 @@ def build_infused_ball() -> bytes:
 
 
 def build_lodged_dart() -> bytes:
-    """An Ice Shard stuck in an enemy. It brightens for half a second, then the burst takes over."""
+    """An Ice Shard stuck in an enemy: needles of clear ice in a breath of frost. It brightens for half a second, then the burst takes over."""
     model = EffectModel("LodgedDart", loop=False)
     end = 0.62
-    show = [(0.0, 0.85), (0.44, 1.0), (0.52, 1.0), (end, 0.0)]
-    directions = [normalize3(v) for v in ((0.9, 0.35, 0.40), (-0.8, 0.6, 0.12), (0.25, -0.95, 0.30), (-0.35, -0.7, 0.85), (0.3, 0.8, -0.45))]
-    darts = merged([make_crystal(tuple(4.0 * c for c in d), d, length, 2.3) for d, length in zip(directions, (44.0, 38.0, 48.0, 34.0, 36.0))])
-    model.layer("Darts", darts, GLOW, duration=end, strength=0.80, tint=(0.42, 0.76, 1.0), alpha=show, scale=[(0.0, 0.92), (0.50, 1.0), (end, 1.25)])
-    model.layer("Glow", make_glow_cards(120.0, 120.0, 0.0), GLOW, duration=end, soft=18.0, strength=1.1, tint=FROST,
-                alpha=[(0.0, 0.18), (0.30, 0.45), (0.50, 1.0), (end, 0.0)], scale=[(0.0, 1.0), (0.34, 0.80), (0.50, 0.42), (end, 1.3)])
+    show = [(0.0, 1.0), (0.52, 1.0), (end, 0.0)]
+    directions = [normalize3(v) for v in ((0.9, 0.35, 0.40), (-0.8, 0.6, 0.12), (0.25, -0.95, 0.30), (-0.35, -0.7, 0.85), (0.3, 0.8, -0.45), (-0.9, -0.3, 0.35))]
+    darts = merged([make_splinter(tuple(0.42 * length * c for c in d), d, (d[1], -d[0], 0.2), length, 4.4, 2.4, i / 6.0, bright=ICE_LIGHT, dark=ICE_DARK) for i, (d, length) in enumerate(zip(directions, (46.0, 40.0, 50.0, 36.0, 38.0, 42.0)))])
+    model.body("Darts", darts, ICE_MATTER, duration=end, alpha=show, scale=[(0.0, 0.92), (0.50, 1.0), (end, 1.25)])
+    model.layer("Frost", make_puffs(7, 16.0, 58.0, 5, squash=0.8, tip=0.8), SMOKE, duration=end, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.5, haze=True, soft=8.0, alpha=[(0.0, 0.35), (0.35, 0.55), (0.52, 0.7), (end, 0.0)], scale=[(0.0, 0.8), (end, 1.1)])
+    model.layer("Glow", make_glow_ball(110.0, 110.0, 0.0), GLOW, duration=end, soft=18.0, strength=1.1, tint=RIME, alpha=[(0.0, 0.18), (0.30, 0.45), (0.50, 1.0), (end, 0.0)], scale=[(0.0, 1.0), (0.34, 0.80), (0.50, 0.42), (end, 1.3)])
     motes = make_spark_debris_cloud(20, 30.0, 58.0, -32.0, 36.0, 14.0, 3.4, WHITE, WHITE, 4)
-    model.layer("Gather", motes, SPARKS, duration=end, strength=2.4, tint=(0.74, 0.92, 1.0),
-                alpha=[(0.0, 0.0), (0.12, 0.8), (0.46, 1.0), (0.54, 0.0), (end, 0.0)], scale=[(0.0, 1.35), (0.50, 0.20), (end, 0.20)])
+    model.layer("Gather", motes, SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (0.12, 0.8), (0.46, 1.0), (0.54, 0.0), (end, 0.0)], scale=[(0.0, 1.35), (0.50, 0.20), (end, 0.20)])
     return model.build()
 
 
@@ -2380,24 +1591,35 @@ def make_faceted_rod(rows: Sequence[tuple[float, float, tuple[int, int, int]]], 
 
 
 def make_arrow() -> Mesh:
-    """A steel-tipped wooden arrow with its point at the origin and its feathers up +Z."""
-    steel, wood, bark = (178, 180, 186), (112, 80, 50), (74, 50, 32)
-    verts, tris = make_faceted_rod(((0.0, 0.0, steel), (9.0, 3.0, steel), (13.0, 1.2, steel), (14.0, 1.2, bark),
-                                    (17.0, 1.2, bark), (84.0, 1.2, wood), (88.0, 1.5, bark), (88.0, 0.0, bark)))
-    for i in range(3):
+    """A steel-tipped arrow with its point at the origin and its feathers up +Z. The feathers are thin closed wedges, because a body shows only its outside."""
+    steel, wood, bark, dark = (150, 153, 160), (74, 56, 40), (46, 34, 25), (42, 38, 36)
+    head = make_faceted_rod(((0.0, 0.0, steel), (3.0, 1.5, steel), (10.0, 2.5, steel), (12.5, 0.8, steel), (15.0, 0.95, bark), (18.0, 0.85, bark)), 4)
+    shaft = make_faceted_rod(((17.0, 0.85, bark), (19.0, 0.72, wood), (57.0, 0.72, wood), (58.0, 0.95, bark), (60.0, 0.95, bark), (61.0, 0.72, wood), (86.0, 0.72, wood), (87.0, 1.0, bark), (90.0, 1.0, bark), (90.0, 0.0, bark)), 8)
+    parts = [([((0.62 * x, 1.35 * y, z), uv, c) for (x, y, z), uv, c in head[0]], head[1]), shaft]
+    outline = ((0.5, 60.0), (3.0, 65.5), (4.4, 73.0), (4.7, 84.0), (3.4, 87.0), (0.5, 84.5))
+    for i, color in enumerate(((206, 198, 180), (206, 198, 180), (150, 44, 34))):
         a = i * math.tau / 3 + 0.4
-        ca, sa = math.cos(a), math.sin(a)
-        b = len(verts)
-        for r, z, k in ((1.0, 60.0, 104), (3.2, 67.0, 100), (3.4, 83.0, 88), (1.0, 80.0, 74)):
-            verts.append(((ca * r, sa * r, z), FLAT, (k, round(k * 0.90), round(k * 0.76), 255)))
-        tris += [(b, b + 1, b + 2), (b, b + 2, b + 3)]
+        out, side = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        for share, thick, tone in ((0.66, 0.20, color), (1.0, 0.13, tuple(round(0.6 * c + 0.4 * d) for c, d in zip(color, dark)))):  # The dark edge shows beyond the pale part.
+            verts, tris, n = [], [], len(outline)
+            for face in (-1.0, 1.0):
+                for r, z in outline:
+                    reach = 0.5 + (r - 0.5) * share
+                    half = face * thick * (1.0 - 0.17 * (reach - 0.5))
+                    verts.append(((out[0] * reach + side[0] * half, out[1] * reach + side[1] * half, z), FLAT, shade(tone, (side[0] * face, side[1] * face, 0.2))))
+            for k in range(1, n - 1):
+                tris += [(0, k, k + 1), (n, n + k + 1, n + k)]
+            for k in range(n):
+                j = (k + 1) % n
+                tris += [(k, n + k, n + j), (k, n + j, j)]
+            parts.append((verts, tris))
+    verts, tris = merged(parts)
     return [(tuple(0.88 * c for c in p), uv, color) for p, uv, color in verts], tris
 
 
 def make_ice_bolt() -> Mesh:
-    """A short lump of ice with its point at the origin and its tail up +Z."""
-    verts, tris = make_crystal((0.0, 0.0, 34.0), (0.0, 0.0, -1.0), 34.0, 4.2)
-    return [(p, FLAT, (round(70 + 0.62 * c[0]), round(110 + 0.50 * c[1]), round(150 + 0.36 * c[2]), 255)) for p, _, c in verts], tris
+    """A stout icicle broken off a ledge, its point at the origin and its thick end up +Z."""
+    return make_hewn((0.0, 0.0, 36.0), (0.0, 0.0, -1.0), 36.0, 6.4, STUMP, 7, sides=7, rough=0.22, smooth=True, bend=0.3)
 
 
 def make_glow_ball(width: float, height: float, z: float) -> Mesh:
@@ -2570,7 +1792,7 @@ def build_arrow_rain() -> bytes:
     model = EffectModel("ArrowRain", loop=False)
     hit, lean, end = RAIN_FALL_SEC, math.radians(32.0), RAIN_FALL_SEC + 1.45
     path = [(0.0, along(1000.0, lean)), (hit, along(-15.0, lean)), (end, along(-15.0, lean))]
-    model.layer("Arrow", tilted(make_arrow(), lean), GLOW, duration=end, strength=1.05, solid=True, move=path,
+    model.body("Arrow", tilted(make_arrow(), lean), ARROW_MATTER, duration=end, move=path,
                 alpha=[(0.0, 0.0), (0.08, 1.0), (end - 0.30, 1.0), (end, 0.0)])
     pale, ember = (1.0, 0.95, 0.88), (1.0, 0.72, 0.52)
     model.layer("Trail", tilted(make_path_ribbon(400.0, 6.0, 2.5, 255, tail=0.16), lean), GLOW, duration=hit + 0.08, strength=0.62, tint=pale,
@@ -2591,7 +1813,7 @@ def build_arrow_rain() -> bytes:
     model.layer("Dust", make_dust_puffs(8, 28.0, 72.0, 14.0, 2, flat=3, squash=0.62), DUST, duration=hit + 0.95, strength=1.0, tint=earth, soft=5.0,
                 cover=True, alpha=after_hit(hit, (0.0, 0.0), (0.04, 1.0), (0.25, 0.85), (0.50, 0.42), (0.95, 0.0)),
                 scale=grow(hit, (0.0, 0.40), (0.04, 0.72), (0.25, 1.08), (0.95, 1.32)))
-    model.layer("Grit", make_chips(12, 14.0, 54.0, 2.8, (120, 104, 86), 5, rise=26.0), GLOW, duration=hit + 0.62, strength=1.0, solid=True,
+    model.body("Grit", make_chips(12, 14.0, 54.0, 2.8, (120, 104, 86), 5, rise=26.0), replace(EARTH_MATTER, casts=False), duration=hit + 0.62,
                 alpha=after_hit(hit, (0.0, 1.0), (0.50, 1.0), (0.62, 0.0)), scale=grow(hit, (0.0, 0.2), (0.16, 0.85), (0.42, 1.0), (0.62, 1.0)),
                 move=[(0.0, (0.0, 0.0, 0.0)), (hit, (0.0, 0.0, 0.0)), (hit + 0.16, (0.0, 0.0, 18.0)), (hit + 0.42, (0.0, 0.0, -14.0)),
                       (hit + 0.62, (0.0, 0.0, -18.0))])
@@ -2611,7 +1833,7 @@ def build_hailstorm() -> bytes:
     def size(*keys: tuple[float, float]) -> list[tuple[float, float]]:
         return grow(hit, *keys)
 
-    model.layer("Bolt", tilted(make_ice_bolt(), lean), GLOW, duration=hit + 0.02, strength=1.7, solid=True, move=path,
+    model.body("Bolt", tilted(make_ice_bolt(), lean), ICE_MATTER, duration=hit + 0.02, move=path,
                 alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 1.0), (hit + 0.02, 0.0)])
     model.layer("Head", tilted(make_glow_ball(30.0, 66.0, 22.0), lean), GLOW, duration=hit + 0.02, strength=1.8, tint=white, move=path,
                 alpha=[(0.0, 0.0), (0.03, 0.9), (hit, 1.0), (hit + 0.02, 0.0)])
@@ -2636,12 +1858,12 @@ def build_hailstorm() -> bytes:
     ring = make_expanding_ring(66.0, 94.0, segments=36, z_height=5.0, jagged_outer=9.0, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
     model.layer("Ring", ([(p, FLAT, c) for p, _, c in ring[0]], ring[1]), GLOW, duration=hit + 0.20, strength=0.22, tint=cold,
                 alpha=show((0.0, 0.8), (0.20, 0.0)), scale=size((0.0, 0.62), (0.20, 1.1)))
-    model.layer("Shards", make_ice_lumps(10, 26.0, 104.0, 4.4, 7, rise=38.0, sides=5), GLOW, duration=hit + 0.60,
-                strength=1.15, solid=True, alpha=show((0.0, 1.0), (0.45, 1.0), (0.60, 0.0)), scale=size((0.0, 0.15), (0.16, 0.85), (0.42, 1.0), (0.60, 1.0)),
+    model.body("Shards", make_ice_lumps(10, 26.0, 104.0, 4.4, 7, rise=38.0, sides=5), ICE_MATTER, duration=hit + 0.60,
+               alpha=show((0.0, 1.0), (0.45, 1.0), (0.60, 0.0)), scale=size((0.0, 0.15), (0.16, 0.85), (0.42, 1.0), (0.60, 1.0)),
                 move=[(0.0, (0.0, 0.0, 0.0)), (hit, (0.0, 0.0, 0.0)), (hit + 0.16, (0.0, 0.0, 14.0)), (hit + 0.42, (0.0, 0.0, -24.0)), (hit + 0.60, (0.0, 0.0, -40.0))])
     # What stays is lit by the scene and does not glow. The lumps sink instead of shrinking towards the middle.
     lumps = merged([make_ice_lumps(6, 6.0, 48.0, 7.6, 4), make_ice_lumps(12, 34.0, 94.0, 4.6, 12, sides=5)])
-    model.layer("Ice", lumps, GLOW, duration=end, strength=0.95, solid=True, alpha=show((0.0, 0.0), (0.05, 1.0), (1.55, 1.0), (2.1, 0.0)),
+    model.body("Ice", lumps, ICE_MATTER, duration=end, alpha=show((0.0, 0.0), (0.05, 1.0), (1.55, 1.0), (2.1, 0.0)),
                 scale=size((0.0, 0.35), (0.12, 0.96), (0.2, 1.0), (2.1, 1.0)),
                 move=[(0.0, (0.0, 0.0, 0.0)), (hit + 1.2, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -10.0))])
     model.layer("Frost", make_dust_puffs(0, 40.0, 104.0, 1.0, 8, flat=4), DUST, duration=end, strength=1.0, tint=(0.66, 0.74, 0.80), cover=True,
@@ -2670,7 +1892,7 @@ def build_volley(*, ice: bool) -> bytes:
             leaned = tilted((flipped, mesh[1]), -lean)[0]
             target.append(([((x + px + fan * pz, y + py, z + pz), uv, c) for (px, py, pz), uv, c in leaned], mesh[1]))
     climb = [(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 1350.0 * math.tan(lean), 1350.0))]
-    model.layer("Shots", merged(shots), GLOW, duration=end, strength=1.05, solid=True, move=climb,
+    model.body("Shots", merged(shots), ICE_MATTER if ice else ARROW_MATTER, duration=end, move=climb,
                 alpha=[(0.0, 0.0), (0.03, 1.0), (end - 0.10, 1.0), (end, 0.0)])
     model.layer("Trails", merged(trails), GLOW, duration=end, strength=0.8, tint=tint, move=climb,
                 alpha=[(0.0, 0.0), (0.05, 0.8), (end - 0.12, 0.6), (end, 0.0)], scale=[(0.0, 0.1), (0.12, 1.0), (end, 1.0)])
@@ -2926,9 +2148,9 @@ STREAMS = r"textures\effects\fluidstreams02.dds"       # Four thin gouts.
 DROPS = r"textures\effects\fluiddrops.dds"             # Single drops, 4 x 2 cells.
 SPLASH = r"textures\effects\fxsplash02sub_whiteralpha.dds"  # Heaps of drops, 4 x 4 cells.
 SMOKE = r"textures\effects\fxsmokesub.dds"             # One thick puff.
-TOXIC = (0.88, 1.0, 0.22)
-PALE_TOXIC = (0.98, 1.0, 0.60)
-MURK = (0.46, 0.52, 0.29)
+TOXIC = (0.62, 0.72, 0.26)
+PALE_TOXIC = (0.80, 0.84, 0.54)
+MURK = (0.38, 0.42, 0.27)
 
 
 def sphere_directions(count: int, low: float, high: float, seed: int) -> list[tuple[float, float, float]]:
@@ -3003,6 +2225,20 @@ def make_torn_shell(count: int, radius: float, size: float, squash: float, seed:
     return merged(meshes)
 
 
+def make_spurts(count: int, spread: float, length: float, width: float, start: float, rows: int, seed: int, *, lift: float = 0.0) -> Mesh:
+    """Liquid thrown out round +Y, one card each, turned about its own path."""
+    rng = random.Random(seed)
+    meshes = []
+    for i, d in enumerate(cone_directions(count, spread, seed, lift=lift)):
+        size, roll = rng.uniform(0.55, 1.0), rng.uniform(0.0, math.pi)
+        side = normalize3(cross3(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)))
+        up = cross3(side, d)
+        across = tuple((side[k] * math.cos(roll) + up[k] * math.sin(roll)) * width * size * 0.5 for k in range(3))
+        half, row = length * size * 0.5, (i * 3 + seed) % rows
+        meshes.append(make_card(tuple(c * (start + half) for c in d), tuple(c * half for c in d), across, (0.0, row / rows, 1.0, (row + 1) / rows), 200, 255))
+    return merged(meshes)
+
+
 def make_drops(count: int, r_min: float, r_max: float, size: float, seed: int, *, low: float = -0.3, high: float = 0.95) -> Mesh:
     """Single drops around the origin, two crossed cards each, with their tails towards the middle."""
     rng = random.Random(seed)
@@ -3071,37 +2307,26 @@ def make_puffs(count: int, spread: float, size: float, seed: int, *, squash: flo
 
 
 def build_poison_burst() -> bytes:
-    """The pod bursts at the point of impact: a yellow-green flash, gouts of liquid, a torn skin, drops, then a murky cloud.
+    """The pod bursts at the point of impact: a dull yellow blow, gouts of liquid, drops, then a round bank of mustard-green gas that hangs for a second.
 
     The thick liquid covers instead of glowing: glowing sheets that overlap burn out to one flat neon shape. Cards fade
     when seen from the side, where they would show as streaks.
     """
     model = EffectModel("PoisonBurst", loop=False)
-    model.layer("Cloud", make_puffs(12, 52.0, 104.0, 5, flat=2), SMOKE, duration=1.25, strength=1.55, tint=MURK, soft=14.0, cover=True, lit=0.8, haze=True,
-                alpha=[(0.0, 0.30), (0.04, 0.50), (0.10, 0.52), (0.30, 0.38), (0.65, 0.20), (1.25, 0.0)],
-                scale=[(0.0, 0.50), (0.04, 0.80), (0.12, 1.0), (0.35, 1.06), (1.25, 1.28)],
-                move=[(0.0, (0.0, 0.0, 0.0)), (0.35, (0.0, 0.0, 0.0)), (1.25, (0.0, 0.0, -10.0))])
-    model.layer("Gouts", make_gouts(20, 84.0, 66.0, 5.0, 2, 3), LIQUID, duration=0.20, strength=1.25, tint=(0.92, 0.88, 0.20), soft=8.0, cover=True, lit=0.4, haze=True,
-                alpha=[(0.0, 0.7), (0.025, 0.95), (0.07, 0.80), (0.11, 0.38), (0.20, 0.0)],
-                scale=[(0.0, 0.50), (0.025, 0.80), (0.07, 1.0), (0.20, 1.14)])
-    model.layer("Skin", make_torn_shell(12, 86.0, 66.0, 0.75, 5, low=-0.35, high=0.75), FILM, duration=0.24, strength=0.60, tint=TOXIC, soft=6.0, haze=True,
-                alpha=[(0.0, 0.4), (0.03, 0.9), (0.09, 0.9), (0.14, 0.40), (0.24, 0.0)],
-                scale=[(0.0, 0.40), (0.03, 0.74), (0.08, 0.94), (0.24, 1.12)])
-    model.layer("Streams", make_gouts(10, 92.0, 26.0, 10.0, 4, 11, low=-0.4), STREAMS, duration=0.28, strength=0.70, tint=PALE_TOXIC, soft=6.0,
-                alpha=[(0.0, 0.6), (0.025, 1.0), (0.10, 0.6), (0.28, 0.0)],
-                scale=[(0.0, 0.40), (0.03, 0.78), (0.10, 1.0), (0.28, 1.14)],
-                move=[(0.0, (0.0, 0.0, 0.0)), (0.10, (0.0, 0.0, 0.0)), (0.28, (0.0, 0.0, -14.0))])
-    jets = make_jets([(0.35, 0.30, 108.0), (0.85, -0.45, 128.0), (1.45, 0.05, 96.0), (3.30, -0.55, 108.0), (4.60, 0.75, 84.0)], 66.0, 3)
-    model.layer("Jets", jets, LIQUID, duration=0.17, strength=1.7, tint=(0.96, 0.95, 0.27), soft=8.0, cover=True, lit=0.3, haze=True,
-                alpha=[(0.0, 0.3), (0.03, 1.0), (0.09, 0.95), (0.13, 0.45), (0.17, 0.0)],
-                scale=[(0.0, 0.30), (0.04, 0.72), (0.09, 1.0), (0.17, 1.10)])
-    model.layer("Air", make_glow_ball(240.0, 210.0, 0.0), GLOW, duration=0.16, strength=1.5, tint=TOXIC, soft=40.0, haze=True,
-                alpha=[(0.0, 0.9), (0.04, 1.0), (0.070, 0.38), (0.10, 0.10), (0.16, 0.0)], scale=[(0.0, 0.75), (0.04, 1.0), (0.16, 1.0)])
-    model.layer("Core", make_glow_ball(135.0, 135.0, 0.0), GLOW, duration=0.08, strength=4.2, tint=PALE_TOXIC, soft=10.0, haze=True,
-                alpha=[(0.0, 1.0), (0.035, 0.9), (0.055, 0.25), (0.08, 0.0)], scale=[(0.0, 0.9), (0.03, 1.0), (0.08, 0.6)])
-    model.layer("Drops", make_drops(26, 36.0, 112.0, 9.0, 7), DROPS, duration=0.75, strength=1.5, tint=TOXIC, soft=3.0, cover=True, lit=0.4,
-                alpha=[(0.0, 0.0), (0.03, 1.0), (0.35, 0.9), (0.75, 0.0)],
-                scale=[(0.0, 0.30), (0.05, 0.60), (0.18, 0.94), (0.75, 1.20)],
+    for part, (count, spread, size, level, last, shade, seed) in enumerate(((20, 40.0, 104.0, 1.0, 0.95, 1.0, 5), (22, 66.0, 86.0, 0.85, 1.25, 0.84, 16))):
+        model.layer(f"Cloud{part}", make_puffs(count, spread, size, seed, squash=0.8, tip=0.8, flat=3), SMOKE, duration=last, strength=1.75, tint=tuple(c * shade for c in (0.47, 0.50, 0.25)), soft=12.0, cover=True, lit=0.55, haze=True,
+                    alpha=[(0.0, 0.0), (0.03, level), (0.28, level * 0.85), (last * 0.6, level * 0.42), (last, 0.0)], scale=[(0.0, 0.30), (0.05, 0.74), (0.14, 1.0), (last, 1.26)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 2.0)), (last, (0.0, 0.0, -10.0))])
+    model.layer("Gouts", make_gouts(20, 84.0, 66.0, 5.0, 2, 3), LIQUID, duration=0.24, strength=1.0, tint=(0.62, 0.62, 0.26), soft=8.0, cover=True, lit=0.4, haze=True,
+                alpha=[(0.0, 0.7), (0.025, 0.95), (0.09, 0.85), (0.14, 0.42), (0.24, 0.0)], scale=[(0.0, 0.50), (0.025, 0.80), (0.07, 1.0), (0.24, 1.14)])
+    model.layer("Streams", make_gouts(10, 100.0, 26.0, 10.0, 4, 11, low=-0.4), STREAMS, duration=0.32, strength=0.55, tint=(0.80, 0.80, 0.42), soft=6.0,
+                alpha=[(0.0, 0.6), (0.025, 1.0), (0.12, 0.6), (0.32, 0.0)], scale=[(0.0, 0.30), (0.04, 0.72), (0.09, 1.0), (0.32, 1.15)])
+    model.layer("Air", make_glow_ball(190.0, 170.0, 0.0), GLOW, duration=0.20, strength=0.5, tint=(0.72, 0.70, 0.30), soft=30.0, haze=True,
+                alpha=[(0.0, 0.9), (0.04, 1.0), (0.09, 0.40), (0.20, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.20, 1.05)])
+    model.layer("Core", make_glow_ball(110.0, 110.0, 0.0), GLOW, duration=0.09, strength=1.4, tint=(0.92, 0.92, 0.62), soft=10.0, haze=True,
+                alpha=[(0.0, 1.0), (0.035, 0.9), (0.06, 0.25), (0.09, 0.0)], scale=[(0.0, 0.9), (0.03, 1.0), (0.09, 0.6)])
+    model.layer("Drops", make_drops(30, 36.0, 118.0, 10.0, 7), DROPS, duration=0.75, strength=1.1, tint=(0.64, 0.66, 0.28), soft=3.0, cover=True, lit=0.4,
+                alpha=[(0.0, 0.0), (0.03, 1.0), (0.35, 0.9), (0.75, 0.0)], scale=[(0.0, 0.30), (0.05, 0.60), (0.18, 0.94), (0.75, 1.20)],
                 move=[(0.0, (0.0, 0.0, 0.0)), (0.18, (0.0, 0.0, 6.0)), (0.42, (0.0, 0.0, -14.0)), (0.75, (0.0, 0.0, -66.0))])
     return model.build()
 
@@ -3116,7 +2341,7 @@ def build_poison_ring() -> bytes:
                 scale=[(0.0, 0.45), (0.04, 0.72), (0.15, 0.92), (1.35, 1.10)])
     model.layer("Floor", make_impact_disc(125.0, 2.5), GLOW, duration=0.28, strength=0.36, tint=TOXIC, soft=8.0,
                 alpha=[(0.0, 0.7), (0.025, 1.0), (0.09, 0.50), (0.28, 0.0)])
-    model.layer("Runs", make_floor_gouts(9, 10.0, 96.0, 52.0, 2), LIQUID, duration=0.42, strength=0.9, tint=(0.92, 0.90, 0.22), cover=True, lit=0.5,
+    model.layer("Runs", make_floor_gouts(9, 10.0, 96.0, 52.0, 2), LIQUID, duration=0.42, strength=0.8, tint=(0.58, 0.60, 0.26), cover=True, lit=0.6,
                 alpha=[(0.0, 0.4), (0.04, 0.85), (0.12, 0.80), (0.22, 0.45), (0.42, 0.0)], scale=grow_out)
     model.layer("Crown", make_splash_crown(24, 94.0, 27.0, 0.8, 8), SPLASH, duration=0.34, strength=0.95, tint=TOXIC, soft=4.0, cover=True, lit=0.4, haze=True,
                 alpha=[(0.0, 0.5), (0.03, 0.9), (0.13, 1.0), (0.22, 0.55), (0.34, 0.0)], scale=grow_out)
@@ -3187,51 +2412,48 @@ def crackle(*windows: tuple[float, float, float], end: float) -> list[tuple[floa
 
 
 def build_storm_spark() -> bytes:
-    """A waiting arrow: a small violet light and short arcs that take turns. Radius about 45."""
+    """A waiting arrow: a violet-white light and a nest of short arcs that keep changing places. Radius about 60."""
     model = EffectModel("StormSpark", loop=True)
-    model.layer("Glow", make_glow_ball(110.0, 110.0, 0.0), GLOW, duration=0.46, strength=0.55, tint=CHARGE_BLUE, soft=16.0, alpha=pulse(0.46, 0.60, 1.0))
-    model.layer("Core", make_glow_ball(26.0, 26.0, 0.0), GLOW, duration=0.23, strength=1.0, tint=PALE_VOLT, alpha=pulse(0.23, 0.45, 1.0))
-    # Three periods without a common beat, so no pattern shows.
-    for part, (seed, count, length, windows) in enumerate(((4, 12, 0.67, ((0.0, 0.17, 1.0), (0.33, 0.52, 0.8))), (15, 10, 0.83, ((0.12, 0.32, 1.0), (0.55, 0.76, 0.8))),
-                                                           (26, 13, 0.59, ((0.05, 0.20, 0.7), (0.36, 0.55, 1.0))))):
-        arcs = merged([make_arc_ball(count, 54.0, 1.6, seed), tinted(make_arc_ball(count, 54.0, 10.0, seed, levels=3), 0.18, 0.17, 0.27)])
-        model.layer(f"Arcs{part}", arcs, GLOW, duration=length, strength=1.9, tint=ARC_VOLT, alpha=crackle(*windows, end=length))
+    model.layer("Air", make_glow_ball(170.0, 170.0, 0.0), GLOW, duration=0.46, strength=0.50, tint=INDIGO, soft=16.0, haze=True, alpha=pulse(0.46, 0.65, 1.0))
+    model.layer("Core", make_glow_ball(34.0, 34.0, 0.0), GLOW, duration=0.23, strength=1.5, tint=(0.80, 0.80, 1.0), alpha=pulse(0.23, 0.55, 1.0))
+    seeds = (4, 15, 26, 33, 47)
+    add_flicker(model, "Trunk", [make_arc_ball(8, 64.0, 5.6, seed) for seed in seeds], step=0.09, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [make_arc_ball(8, 64.0, 2.1, seed) for seed in seeds], step=0.09, strength=2.1, tint=(0.80, 0.80, 1.0))
+    for part in range(2):
+        length = 0.5 + 0.2 * part
+        model.layer(f"Sparks{part}", make_orbiting_sparks(count=9, r_min=10.0, r_max=46.0, size=2.6, color=WHITE, seed=5 + part * 7), SPARKS, duration=length, strength=2.6, tint=(0.70, 0.68, 1.0),
+                    alpha=[(0.0, 0.0), (length * 0.25, 1.0), (length * 0.6, 0.8), (length, 0.0)], scale=[(0.0, 0.55), (length, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (length, (0.0, 0.0, -10.0))])
     return model.build()
 
 
 def build_storm_charge() -> bytes:
-    """The last stretch before the bolt: a growing star, denser arcs, lightning climbing up from the floor, and a flare that cuts off."""
+    """The last stretch before the bolt: a growing violet ball, nests of arcs that reach further each time, lightning climbing up from the floor, and a flare that cuts off."""
     model = EffectModel("StormCharge", loop=False)
     hit, end = STORM_CHARGE_SEC, STORM_CHARGE_SEC + 0.07
-    model.layer("Glow", make_glow_ball(170.0, 170.0, 0.0), GLOW, duration=end, strength=0.60, tint=CHARGE_BLUE, soft=22.0,
-                alpha=[(0.0, 0.0), (0.12, 0.30), (0.50, 0.55), (0.86, 1.0), (hit, 1.0), (end, 0.0)],
-                scale=[(0.0, 0.35), (0.50, 0.68), (0.86, 1.10), (hit, 1.45), (end, 0.60)])
+    model.layer("Air", make_glow_ball(260.0, 260.0, 0.0), GLOW, duration=end, strength=0.62, tint=INDIGO, soft=22.0, haze=True, alpha=[(0.0, 0.0), (0.12, 0.35), (0.50, 0.6), (0.86, 1.0), (hit, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.35), (0.50, 0.68), (0.86, 1.10), (hit, 1.35), (end, 0.60)])
+    model.layer("Body", make_glow_ball(84.0, 84.0, 0.0), GLOW, duration=end, strength=1.15, tint=(0.36, 0.33, 1.0), cover=True, lit=0.0, alpha=[(0.0, 0.0), (0.12, 0.5), (0.6, 0.85), (hit, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.25), (0.50, 0.60), (0.87, 1.05), (hit, 1.20), (end, 0.4)])
     steps = 21  # The flicker gets brighter towards the end.
     flicker = [(i * 0.043, (0.25 + 0.75 * (i / steps) ** 1.3) * (1.0 if i % 2 else 0.55)) for i in range(steps)]
-    model.layer("Core", make_glow_ball(36.0, 36.0, 0.0), GLOW, duration=end, strength=1.25, tint=PALE_VOLT, soft=5.0,
+    model.layer("Core", make_glow_ball(44.0, 44.0, 0.0), GLOW, duration=end, strength=1.6, tint=(0.84, 0.84, 1.0), soft=5.0,
                 alpha=[*flicker, (hit, 1.0), (end, 0.0)], scale=[(0.0, 0.35), (0.50, 0.62), (0.87, 1.10), (0.92, 1.20), (hit, 1.20), (end, 0.4)])
-    model.layer("Star", make_star(26, 58.0, 4.5, 7), GLOW, duration=end, strength=0.75, tint=ARC_VOLT,
-                alpha=[(0.0, 0.0), (0.10, 0.35), (0.30, 0.50), (0.36, 0.30), (0.55, 0.70), (0.62, 0.50), (0.76, 0.95), (0.80, 0.75), (hit, 1.0), (end, 0.0)],
-                scale=[(0.0, 0.25), (0.45, 0.62), (0.86, 1.15), (end, 1.15)])
-    model.layer("Flare", merged([make_star(24, 80.0, 21.0, 18), tinted(make_star(5, 104.0, 12.0, 41), 0.6, 0.6, 0.7)]), GLOW, duration=end, strength=0.90, tint=PALE_VOLT,
+    model.layer("Flare", merged([make_star(24, 96.0, 21.0, 18), tinted(make_star(5, 124.0, 12.0, 41), 0.6, 0.6, 0.7)]), GLOW, duration=end, strength=1.1, tint=(0.80, 0.80, 1.0),
                 alpha=[(0.0, 0.0), (0.875, 0.0), (0.905, 0.8), (hit, 1.0), (end, 0.0)], scale=[(0.0, 0.25), (0.875, 0.25), (0.92, 1.0), (end, 0.7)])
     # Each nest of arcs lights up twice, and every flash reaches further than the one before it: a smaller one would read as losing power.
-    for part, (seed, count) in enumerate(((3, 10), (12, 12), (21, 15), (33, 19))):
+    for part, (seed, count) in enumerate(((3, 8), (12, 9), (21, 10), (33, 12))):
         first, second = 0.02 + 0.105 * part, 0.44 + 0.115 * part
-        arcs = merged([make_arc_ball(count, 66.0, 1.8, seed), tinted(make_arc_ball(count, 66.0, 12.0, seed, levels=3), 0.17, 0.18, 0.27)])
-        model.layer(f"Arcs{part}", arcs, GLOW, duration=end, strength=1.6, tint=ARC_VOLT,
-                    alpha=crackle((first, first + 0.17, 0.36 + 0.12 * part), (second, second + 0.17, 0.75 + 0.25 * part / 3), end=end),
-                    scale=[(0.0, 0.50), (first, 0.50 + 0.07 * part), (first + 0.17, 0.60 + 0.07 * part),
-                           (second, 0.80 + 0.10 * part), (second + 0.17, 0.95 + 0.12 * part), (end, 1.35)])
+        keys = crackle((first, first + 0.17, 0.36 + 0.12 * part), (second, second + 0.17, 0.75 + 0.25 * part / 3), end=end)
+        reach = [(0.0, 0.50), (first, 0.50 + 0.07 * part), (first + 0.17, 0.60 + 0.07 * part), (second, 0.80 + 0.10 * part), (second + 0.17, 0.95 + 0.12 * part), (end, 1.35)]
+        model.layer(f"Trunks{part}", make_arc_ball(count, 86.0, 7.0, seed), GLOW, duration=end, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys, scale=reach)
+        model.layer(f"Arcs{part}", make_arc_ball(count, 86.0, 2.6, seed), GLOW, duration=end, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys, scale=reach)
     # One at a time, then two, and never the same one again: a fixed ring of them would read as legs.
     for part, (seed, count, start, last, level) in enumerate(((2, 1, 0.0, 0.14, 0.7), (9, 1, 0.12, 0.28, 0.8), (16, 1, 0.26, 0.42, 0.8),
                                                                (29, 2, 0.40, 0.55, 0.9), (37, 1, 0.56, 0.72, 0.9), (44, 2, 0.70, 0.88, 1.0))):
-        model.layer(f"Climb{part}", make_rising_arcs(count, 78.0, 80.0, 1.9, seed), GLOW, duration=end, strength=1.5, tint=ARC_VOLT,
+        model.layer(f"Climb{part}", make_rising_arcs(count, 78.0, 80.0, 3.0, seed), GLOW, duration=end, strength=1.7, tint=ARC_VOLT,
                     alpha=crackle((start, last, level), end=end))
-    motes = make_spark_debris_cloud(17, 26.0, 92.0, -50.0, 52.0, 13.0, 2.2, WHITE, WHITE, 11)
-    model.layer("Gather", motes, SPARKS, duration=end, strength=1.6, tint=(0.66, 0.66, 1.0),
-                alpha=[(0.0, 0.0), (0.42, 0.0), (0.55, 0.8), (0.82, 1.0), (0.89, 0.0), (end, 0.0)],
-                scale=[(0.0, 1.35), (0.42, 1.35), (0.88, 0.16), (end, 0.16)])
+    motes = make_spark_debris_cloud(24, 26.0, 104.0, -50.0, 60.0, 13.0, 2.6, WHITE, WHITE, 11)
+    model.layer("Motes", motes, SPARKS, duration=end, strength=2.5, tint=(0.70, 0.68, 1.0), alpha=[(0.0, 0.0), (0.2, 0.7), (0.8, 1.0), (hit, 0.0), (end, 0.0)], scale=[(0.0, 1.35), (hit, 0.15), (end, 0.15)])
     return model.build()
 
 
@@ -3243,7 +2465,7 @@ def build_storm_charge() -> bytes:
 FROST_GRAIN = r"textures\effects\cloudtilefrostsmall.dds"  # Fine white grain.
 CRACKS = r"textures\effects\fxcrackstile.dds"              # Forking veins.
 SOOT = (0.30, 0.26, 0.23)
-COLD_FOG = (0.66, 0.76, 0.90)
+COLD_FOG = (0.82, 0.88, 0.96)
 EARTH = (0.42, 0.37, 0.31)
 # How long each model lasts. The runtime keeps it alive that long, so core/Linger.h must say the same (--check compares them).
 AFTER_SEC = {"kIceAfterSec": 4.0, "kFireSmokeSec": 2.6, "kFireEmbersSec": 3.9, "kFrostAfterSec": 2.5, "kSlamAfterSec": 3.9,
@@ -3299,48 +2521,145 @@ def make_drift(radius: float, z: float, tile: float, seed: int, *, spokes: int =
     return verts, tris
 
 
-def ice_spike_roots(count: int, r_min: float, r_max: float, length: tuple[float, float], width: float, lean: tuple[float, float], seed: int) -> list:
-    """Where each spike stands, which way it points, how long and how thick it is. Up to three smaller ones huddle against a large one."""
-    rng = random.Random(seed)
-    found, left = [], 0
-    for i in range(count):
-        if left == 0:
-            left = rng.choice((0, 0, 1, 2, 3))
-            a, r, size = (i + rng.uniform(-1.4, 1.4)) / count * math.tau, rng.uniform(r_min, r_max), 0.45 + 0.55 * rng.random()
-        else:
-            left -= 1
-            a, r, size = a + rng.uniform(-8.0, 8.0) / r, r + rng.uniform(-8.0, 4.0), 0.08 + 0.55 * rng.random()
-        b, up = a + rng.gauss(0.0, 0.20), math.radians(rng.uniform(*lean))
-        found.append(((math.cos(a) * r, math.sin(a) * r, -1.5), (math.cos(b) * math.cos(up), math.sin(b) * math.cos(up), math.sin(up)),
-                      length[0] + (length[1] - length[0]) * size, width * (0.55 + 0.6 * size)))
-    return found
+# Outlines of ice, foot to tip: how far along, how wide. A width of 0 closes the body.
+GEM = ((0.0, 0.0), (0.20, 0.66), (0.44, 1.0), (0.70, 0.80), (0.88, 0.42), (1.0, 0.0))
+ICICLE = ((0.0, 1.0), (0.07, 0.90), (0.18, 1.0), (0.31, 0.70), (0.42, 0.78), (0.55, 0.48), (0.67, 0.54), (0.80, 0.27), (0.91, 0.20), (1.0, 0.0))
+STUMP = ((0.0, 1.15), (0.09, 1.0), (0.22, 0.76), (0.27, 0.86), (0.42, 0.55), (0.47, 0.64), (0.62, 0.37), (0.67, 0.44), (0.81, 0.21), (0.86, 0.25), (1.0, 0.06))
+PILLAR = ((0.0, 1.05), (0.16, 1.0), (0.40, 0.84), (0.62, 0.68), (0.82, 0.44), (0.94, 0.20), (1.0, 0.0))
+BOULDER = ((0.0, 0.0), (0.09, 0.55), (0.27, 0.90), (0.52, 1.0), (0.76, 0.82), (0.92, 0.46), (1.0, 0.0))
+CHUNK = ((0.0, 0.0), (0.14, 0.78), (0.52, 1.0), (0.86, 0.70), (1.0, 0.0))
+SPUR = ((0.0, 0.92), (0.30, 1.0), (0.52, 0.80), (0.78, 0.42), (1.0, 0.0))
+SLAB = ((0.0, 0.0), (0.02, 0.88), (0.50, 1.0), (0.98, 0.80), (1.0, 0.0))
+NEEDLE = ((0.0, 0.80), (0.20, 1.0), (0.56, 0.60), (1.0, 0.0))
+PRISM = ((0.0, 0.90), (0.72, 1.0), (0.87, 0.56), (1.0, 0.0))
+BLOCK = ((0.0, 0.0), (0.03, 0.90), (0.72, 1.0), (0.87, 0.56), (1.0, 0.0))  # A prism broken off at both ends. A bare PRISM is open at the foot.
+SHARD = ((0.0, 0.0), (0.34, 1.0), (0.62, 0.72), (1.0, 0.0))
+DEEP_BLUE, PALE_BLUE = (26, 46, 70), (96, 118, 140)  # Thick and thin clear ice.
+ICE_EDGE = 0.27  # The light along the edges of clear ice where add_ice is asked for edge 1.
 
 
-def make_ice_spikes(roots: Sequence) -> Mesh:
-    """Uneven five-sided spikes standing in the ground: dark and blue at the foot, white and half clear at the tip, every face its own shade."""
+def make_hewn(foot: Sequence[float], way: Sequence[float], long: float, wide: float, outline: Sequence[tuple[float, float]], seed: int, *, sides: int = 7, rough: float = 0.22,
+              smooth: bool = False, bend: float = 0.25, tones: Sequence[Sequence[int]] = (), clear: tuple[int, int] = (255, 255)) -> Mesh:
+    """One piece of ice or rock with its outline laid round a line from foot along way. rough is how uneven its edges are, bend how far the line wanders.
+    tones are the dark and the light colour of its faces, clear the alpha at its foot and at its tip.
+
+    smooth keeps the corners round as if they had melted; otherwise every face is cut flat.
+    """
+    rng = random.Random(seed * 7919 + sides)
+    axis = normalize3(tuple(way))
+    side = normalize3(cross3(axis, (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0)))
+    up, turn = cross3(side, axis), rng.uniform(0.0, math.tau)
+    ridge = [rng.uniform(1.0 - rough, 1.0 + rough) for _ in range(sides)]
+    rings, sway = [], (0.0, 0.0)
+    for along, width in outline:
+        sway = tuple(c + rng.gauss(0.0, bend * 0.5) * wide * 0.5 for c in sway) if 0.0 < along < 1.0 else sway
+        ring = []
+        for k in range(1 if width <= 0.0 else sides):
+            a = turn + (k + rng.uniform(-0.18, 0.18)) / sides * math.tau
+            out = width * wide * ridge[k] * rng.uniform(1.0 - 0.5 * rough, 1.0 + 0.5 * rough)
+            s, u = math.cos(a) * out + sway[0], math.sin(a) * out + sway[1]
+            ring.append(tuple(foot[j] + axis[j] * along * long + side[j] * s + up[j] * u for j in range(3)))
+        rings.append(ring)
+    corner = {}
     verts, tris = [], []
-    for n, (base, axis, long, width) in enumerate(roots):
-        side = normalize3(cross3(axis, (0.0, 0.0, 1.0)))
-        up = cross3(side, axis)
-        rows = ((0.0, 1.0, 0.40), (0.42, 0.74, 0.74), (1.0, 0.0, 1.0))
-        rng = random.Random(n)
-        reach = [rng.uniform(0.72, 1.28) for _ in range(5)]  # Not a cone: some edges stand out further.
-        knee = (rng.uniform(-0.45, 0.45) * width, rng.uniform(-0.1, 0.5) * width)
 
-        def point(row: int, k: int) -> tuple[tuple[float, float, float], float]:
-            along, r, light = rows[row]
-            a, out = k / 5 * math.tau + n, r * width * reach[k % 5]
-            s, u = math.cos(a) * out + (knee[0] if row == 1 else 0.0), math.sin(a) * out + (knee[1] if row == 1 else 0.0)
-            return tuple(base[j] + axis[j] * along * long + side[j] * s + up[j] * u for j in range(3)), light
+    def shade(row: int, gleam: float) -> tuple[int, int, int, int]:
+        k = min(1.0, max(0.0, 0.34 + 0.42 * outline[row][0] + gleam))
+        return (*(round(lo + (hi - lo) * k) for lo, hi in zip(*(tones or (ICE_DARK, ICE_LIGHT)))), round(clear[0] + (clear[1] - clear[0]) * outline[row][0]))
 
-        for k in range(5):
-            face = (1.0, 0.36, 0.74, 0.22, 0.56)[(k + n) % 5]
-            corners = [point(0, k), point(0, k + 1), point(1, k + 1), point(1, k), point(2, k)]
-            b = len(verts)
-            verts += [(p, FLAT, (round(255 * min(1.0, 0.88 * light * (0.22 + 0.78 * face) + 0.05)), round(255 * min(1.0, 0.92 * light * (0.36 + 0.64 * face) + 0.07)),
-                                 round(255 * min(1.0, 0.86 * light * (0.48 + 0.52 * face) + 0.13)), 105 if light == 1.0 else 255)) for p, light in corners]
-            tris += [(b, b + 1, b + 2), (b, b + 2, b + 3), (b + 3, b + 2, b + 4)]
+    def face(*spots: tuple[int, int]) -> None:
+        gleam, own = rng.uniform(-0.24, 0.24), []
+        for row, k in spots:
+            k %= len(rings[row])
+            if smooth and (row, k) in corner:
+                own.append(corner[(row, k)])
+                continue
+            corner[(row, k)] = len(verts)
+            own.append(len(verts))
+            verts.append((rings[row][k], FLAT, shade(row, gleam)))
+        tris.append(tuple(own))
+
+    for row in range(len(rings) - 1):
+        low, high = len(rings[row]), len(rings[row + 1])
+        for k in range(sides):
+            if low == 1:
+                face((row, 0), (row + 1, k + 1), (row + 1, k))
+            elif high == 1:
+                face((row, k), (row, k + 1), (row + 1, 0))
+            elif (row + k) % 2:
+                face((row, k), (row, k + 1), (row + 1, k))
+                face((row, k + 1), (row + 1, k + 1), (row + 1, k))
+            else:
+                face((row, k), (row, k + 1), (row + 1, k + 1))
+                face((row, k), (row + 1, k + 1), (row + 1, k))
     return verts, tris
+
+
+def make_clear(foot: Sequence[float], way: Sequence[float], long: float, wide: float, outline: Sequence[tuple[float, float]], seed: int, *, thick: bool = False, clear: tuple[int, int] | None = None, **cut) -> Mesh:
+    """A piece of clear ice for add_ice. A thick one is darker and hardly shows what is behind it. clear is how solid it is at the foot and at the tip, of 255."""
+    return make_hewn(foot, way, long, wide, outline, seed, tones=((14, 28, 48), (76, 98, 120)) if thick else (DEEP_BLUE, PALE_BLUE), clear=clear or ((236, 190) if thick else (190, 80)), **cut)
+
+
+def swollen(mesh: Mesh, by: float) -> Mesh:
+    """The same closed pieces a little larger all round."""
+    out: dict[tuple[int, int, int], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+    spot = [tuple(round(c * 200.0) for c in p) for p, _, _ in mesh[0]]
+    for i, j, k in mesh[1]:
+        a, b, c = (mesh[0][n][0] for n in (i, j, k))
+        n = normalize3(cross3(tuple(q - p for p, q in zip(a, b)), tuple(q - p for p, q in zip(a, c))))
+        for corner in (i, j, k):
+            for axis in range(3):
+                out[spot[corner]][axis] += n[axis]
+    return [(tuple(c + d * by for c, d in zip(p, normalize3(tuple(out[key])))), uv, c4) for key, (p, uv, c4) in zip(spot, mesh[0])], mesh[1]
+
+
+def add_ice(model: "EffectModel", label: str, mesh: Mesh, *, duration: float, alpha: Sequence[tuple[float, float]], edge: float = 0.55, lit: Sequence[tuple[float, float]] = (), matter: Matter = CLEAR_ICE, **moves) -> None:
+    """Clear ice: the body itself and a cold light along its edges, at most about 1 strong. lit is how that light comes and goes; it follows the body when left out."""
+    model.body(label, mesh, matter, duration=duration, alpha=alpha, **moves)
+    glow = [(p, uv, (255, 255, 255, 255)) for p, uv, _ in swollen(outward(mesh), 0.15)[0]], outward(mesh)[1]
+    model.layer(f"{label}Edge", glow, GLOW, duration=duration, strength=ICE_EDGE * edge, tint=(0.58, 0.78, 1.0), rim=True, one_sided=True, alpha=lit or alpha, **moves)
+
+
+def outward(mesh: Mesh) -> Mesh:
+    """The closed pieces with every face turned outwards, as body does by itself."""
+    turned, _ = embodied(mesh, CLEAR_ICE, crumbles=False)
+    return turned
+
+
+def make_icicles(roots: Sequence) -> Mesh:
+    """Gaunt, knotted icicles that stand on the ground: long, about a sixteenth as wide, never quite straight."""
+    return merged([make_hewn(foot, way, long, width, ICICLE, n, sides=6, rough=0.26, smooth=True, bend=0.55) for n, (foot, way, long, width) in enumerate(roots)])
+
+
+def make_lying_slabs(count: int, near: float, far: float, size: tuple[float, float], thick: float, tip: tuple[float, float], seed: int, *, sides: int = 5) -> Mesh:
+    """Broken plates of ice round the middle, their inner edge down and the outer one tipped up by tip (radians, least and most)."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        a, r = (i + rng.uniform(-0.4, 0.4)) / count * math.tau, rng.uniform(near, far)
+        wide, lean, b = rng.uniform(*size), rng.uniform(*tip), a + rng.gauss(0.0, 0.35)
+        way = (-math.cos(b) * math.sin(lean), -math.sin(b) * math.sin(lean), math.cos(lean))
+        parts.append(make_hewn((math.cos(a) * r, math.sin(a) * r, wide * math.sin(lean) * 0.45 - thick * 0.4), way, thick * rng.uniform(0.7, 1.4), wide, SLAB, seed * 31 + i, sides=sides, rough=0.34, bend=0.0))
+    return merged(parts)
+
+
+def make_chunks(count: int, near: float, far: float, low: float, high: float, size: tuple[float, float], seed: int, *, long: float = 1.8, sides: int = 5, flat: float = 1.0, clear: bool = False) -> Mesh:
+    """Angular lumps scattered round the middle, each lying its own way. flat presses them down towards the floor, clear cuts them out of clear ice."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        a, r, s = (i + rng.uniform(-0.45, 0.45)) / count * math.tau, near + (far - near) * rng.random() ** 0.8, size[0] + (size[1] - size[0]) * rng.random() ** 1.7
+        way = normalize3((rng.gauss(0.0, 1.0), rng.gauss(0.0, 1.0), rng.gauss(0.0, 0.7)))
+        at = (math.cos(a) * r, math.sin(a) * r, rng.uniform(low, high))
+        cut, outline = (make_clear, SHARD if i % 3 else CHUNK) if clear else (make_hewn, CHUNK)
+        parts.append(cut(tuple(c - w * s * long * 0.5 for c, w in zip(at, way)), way, s * long, s, outline, seed * 31 + i, sides=sides, rough=0.34, bend=0.1))
+    lumps = merged(parts)
+    return lumps if flat == 1.0 else ([((x, y, z * flat), uv, c4) for (x, y, z), uv, c4 in lumps[0]], lumps[1])
+
+
+def make_flakes_of_ice(spots: Sequence[tuple[Sequence[float], Sequence[float], float]], thick: float, seed: int) -> Mesh:
+    """Thin flat plates: where the middle is, which way the broad side looks, how large."""
+    return merged([make_hewn(tuple(c - w * thick * 0.5 for c, w in zip(at, normalize3(tuple(way)))), way, thick, size, SLAB, seed * 31 + i, sides=6, rough=0.36, bend=0.0) for i, (at, way, size) in enumerate(spots)])
 
 
 def make_flecks(count: int, r_min: float, r_max: float, low: float, high: float, size: float, seed: int, *, flat: bool = False) -> Mesh:
@@ -3431,7 +2750,7 @@ def lifted(mesh: Mesh, height: float, lowest: float = 2.0) -> Mesh:
 
 
 def build_ice_after() -> bytes:
-    """Ice Nova: frost over the whole radius, spikes leaning outwards that sink back into it, low mist and slow snow."""
+    """Ice Nova: frost over the whole radius, crowded with squat crystals that sink back into it, low mist and slow snow."""
     model = EffectModel("IceAfter", loop=False)
     spread = [(0.0, 0.20), (0.12, 0.72), (0.24, 1.0), (3.8, 1.0)]
     model.layer("Rime", make_ragged_disc(104.0, 1.2, 0.0, 3, spokes=96, middle=0.62, uneven=0.75), GLOW, duration=3.8, strength=1.0, tint=(0.60, 0.70, 0.82), cover=True, lit=0.8,
@@ -3440,16 +2759,21 @@ def build_ice_after() -> bytes:
                 alpha=[(0.0, 0.0), (0.06, 0.6), (0.18, 1.0), (1.9, 0.9), (3.8, 0.0)], scale=spread)
     model.layer("Veins", make_ragged_disc(98.0, 1.8, 3.4, 8, middle=0.4), CRACKS, duration=3.4, strength=1.5, tint=(0.80, 0.92, 1.0), cover=True, lit=0.6,
                 alpha=[(0.0, 0.0), (0.10, 0.0), (0.22, 0.5), (1.6, 0.4), (3.4, 0.0)])
+    # A forest of thin clear needles that runs from the cast to the rim, tallest half way out and leaning away from it. Each ring shoots up past its height, settles and thins away at the end.
     tips = []
-    for part, (count, near, far, length, width, first, last) in enumerate(((44, 18.0, 46.0, (3.0, 14.0), 1.35, 0.05, 3.3), (52, 46.0, 72.0, (6.0, 24.0), 1.75, 0.10, 3.6),
-                                                                          (72, 70.0, 94.0, (7.0, 27.0), 1.9, 0.16, 4.0))):
-        roots = ice_spike_roots(count, near, far, length, width, (10.0, 34.0), 5 + part * 7)
-        # Every third spike is half gone early, so that the field thins out instead of standing still.
-        settle = [(0.45, (0.0, 0.0, 0.0)), (1.4, (0.0, 0.0, -5.0))] if part == 1 else [(last - 2.0, (0.0, 0.0, -0.5))]
-        tips += [tuple(b[k] + d[k] * long for k in range(3)) for b, d, long, _ in sorted(roots, key=lambda spike: -spike[2])[:12]]
-        model.layer(f"Spikes{part}", make_ice_spikes(roots), GLOW, duration=last, strength=1.08, cover=True, solid=True, lit=0.55,
-                    alpha=[(0.0, 0.0), (first, 0.0), (first + 0.01, 1.0), (last - 0.3, 1.0), (last, 0.0)],
-                    move=[(0.0, (0.0, 0.0, -20.0)), (first, (0.0, 0.0, -20.0)), (first + 0.07, (0.0, 0.0, 0.0)), *settle, (last, (0.0, 0.0, -19.0))])
+    rng = random.Random(17)
+    for part, (count, near, far, first) in enumerate(((18, 7.0, 26.0, 0.02), (28, 24.0, 46.0, 0.06), (36, 44.0, 64.0, 0.11), (40, 62.0, 82.0, 0.17), (40, 80.0, 98.0, 0.24))):
+        needles = []
+        for i in range(count):
+            a, r = (i + rng.uniform(-0.45, 0.45)) * 2.39996 + part, math.sqrt(rng.uniform(near ** 2, far ** 2))
+            tall = (10.0 + 15.0 * math.sin(math.pi * min(1.0, r / 100.0) ** 0.9)) * (0.55 + 0.65 * rng.random())
+            lean, b = 0.16 + 0.0045 * r + rng.gauss(0.0, 0.10), a + rng.gauss(0.0, 0.30)
+            needles.append(((math.cos(a) * r, math.sin(a) * r, -2.0), normalize3((math.cos(b) * lean, math.sin(b) * lean, 1.0)), tall, 0.085 * tall + 0.35))
+        tips += [tuple(b[k] + d[k] * high * 0.97 for k in range(3)) for b, d, high, _ in sorted(needles, key=lambda one: -one[2])[:5]]
+        last = 3.52 + 0.12 * part
+        add_ice(model, f"Needles{part}", merged([make_clear(foot, way, high, wide, NEEDLE, 400 * part + n, sides=4 + n % 2, rough=0.24, bend=0.10) for n, (foot, way, high, wide) in enumerate(needles)]), duration=last,
+                alpha=[(0.0, 0.0), (first, 0.0), (first + 0.02, 1.0), (last - 1.0, 1.0), (last, 0.0)], edge=0.7, lit=[(0.0, 0.0), (first, 0.0), (first + 0.02, 1.0), (first + 0.35, 0.6), (last - 1.0, 0.5), (last, 0.0)],
+                move=[(0.0, (0.0, 0.0, -27.0)), (first, (0.0, 0.0, -27.0)), (first + 0.06, (0.0, 0.0, 3.0)), (first + 0.14, (0.0, 0.0, 0.0)), (last - 1.0, (0.0, 0.0, -0.4)), (last, (0.0, 0.0, -3.0))])
     glints = merged([make_card(p, (s * 1.7, 0.0, 0.0), (0.0, 0.0, s * 1.7), (0.02, 0.02, 0.48, 0.48)) for n, p in enumerate(tips) for s in (0.7 + 0.6 * ((n * 7) % 5) / 4.0,)]
                     + [make_card(p, (0.0, 1.5, 0.0), (0.0, 0.0, 1.5), (0.02, 0.02, 0.48, 0.48)) for p in tips])
     model.layer("Glints", glints, SPARKS, duration=1.4, strength=2.2, tint=(0.74, 0.90, 1.0),
@@ -3522,7 +2846,7 @@ def build_fire_burst() -> bytes:
     model = EffectModel("FireBurst", loop=False)
     model.layer("Flash", make_glow_cards(150.0, 150.0, 0.0), GLOW, duration=0.16, strength=0.9, tint=(1.0, 0.56, 0.22), soft=20.0,
                 alpha=[(0.0, 0.8), (0.03, 1.0), (0.07, 0.4), (0.11, 0.1), (0.16, 0.0)], scale=[(0.0, 0.3), (0.04, 0.9), (0.16, 1.3)])
-    model.layer("Glow", make_glow_cards(330.0, 270.0, 0.0), GLOW, duration=0.60, strength=0.42, tint=(1.0, 0.30, 0.05), soft=24.0,
+    model.layer("Glow", make_glow_cards(330.0, 270.0, 0.0), GLOW, duration=0.60, strength=0.34, tint=(1.0, 0.50, 0.20), soft=24.0,
                 alpha=[(0.0, 0.0), (0.05, 1.0), (0.22, 0.7), (0.60, 0.0)], scale=[(0.0, 0.35), (0.12, 0.85), (0.60, 1.0)])
     model.layer("Ball", make_fireballs(6, 34.0, 186.0, 4, flat=2), FIREBALL, duration=0.42, strength=0.72, ramp=FIRE_RAMP, row=0.22, soft=16.0, haze=True,
                 alpha=[(0.0, 0.7), (0.04, 1.0), (0.08, 0.82), (0.12, 0.62), (0.27, 0.36), (0.42, 0.0)],
@@ -3558,7 +2882,7 @@ def build_fireball_proj() -> bytes:
     The flame tints match the licks of the burst: the game adds light in linear space, where a green below 0.5 turns red.
     """
     model = EffectModel("Fireball", loop=True)
-    model.layer("Glow", make_glow_cards(104.0, 96.0, 0.0), GLOW, duration=0.30, strength=0.42, tint=(1.0, 0.30, 0.05), soft=14.0, alpha=pulse(0.30, 0.78, 1.0))
+    model.layer("Glow", make_glow_cards(104.0, 96.0, 0.0), GLOW, duration=0.30, strength=0.34, tint=(1.0, 0.50, 0.20), soft=14.0, alpha=pulse(0.30, 0.78, 1.0))
     model.layer("Core", make_glow_cards(40.0, 38.0, 0.0), GLOW, duration=0.22, strength=0.60, tint=(1.0, 0.68, 0.38), soft=8.0, alpha=pulse(0.22, 0.85, 1.0))
     head = make_uv_sphere(15.0, 12, 18, WHITE, (3.0, 2.0), 1.6)
     model.layer("Head", ([((x, y * (1.0 if y > 0.0 else 1.7), z), uv, c) for (x, y, z), uv, c in head[0]], head[1]), FIRE_TILE,
@@ -3605,7 +2929,7 @@ def build_fire_embers() -> bytes:
     model = EffectModel("FireEmbers", loop=False)
     model.layer("Soot", make_ragged_disc(74.0, 1.4, 2.4, 6, reach=0.45), SMOKE, duration=3.8, strength=0.9, tint=(0.05, 0.045, 0.04), cover=True, lit=1.0,
                 alpha=[(0.0, 0.0), (0.05, 0.6), (0.15, 1.0), (2.2, 0.8), (3.8, 0.0)], scale=[(0.0, 0.5), (0.12, 1.0), (3.8, 1.0)])
-    model.layer("Light", make_impact_disc(105.0, 3.0), GLOW, duration=2.6, strength=0.55, tint=(1.0, 0.36, 0.08), soft=8.0,
+    model.layer("Light", make_impact_disc(105.0, 3.0), GLOW, duration=2.6, strength=0.30, tint=(1.0, 0.52, 0.22), soft=8.0,
                 alpha=[(0.0, 0.0), (0.06, 1.0), (0.35, 0.55), (1.1, 0.32), (2.6, 0.0)])
     for part, (count, seed, length) in enumerate(((16, 3, 1.5), (18, 11, 2.1), (18, 23, 2.7), (15, 37, 3.3), (11, 41, 3.9))):
         beat = length / 7.0
@@ -3651,12 +2975,12 @@ def build_slam_after() -> bytes:
     for part, ((lumps, shade), rest, gone, deep) in enumerate(zip(heaps, (0.8, 2.2), (2.0, 3.9), (12.0, 6.0))):
         model.layer(f"Shade{part}", shade, GLOW, duration=gone, strength=1.0, tint=(0.03, 0.026, 0.022), cover=True, lit=1.0,
                     alpha=[(0.0, 0.0), (0.06, 0.0), (0.14, 0.85), (rest, 0.8), (gone, 0.0)])
-        model.layer(f"Clods{part}", lumps, GLOW, duration=gone, strength=1.0, cover=True, solid=True, lit=1.0,
+        model.body(f"Clods{part}", lumps, EARTH_MATTER, duration=gone,
                     alpha=[(0.0, 0.0), (0.03, 0.0), (0.04, 1.0), (gone - 0.3, 1.0), (gone, 0.0)],
                     move=[(0.0, (0.0, 0.0, -9.0)), (0.03, (0.0, 0.0, -9.0)), (0.10, (0.0, 0.0, 2.5)), (0.2, (0.0, 0.0, 0.0)), (rest, (0.0, 0.0, 0.0)), (gone, (0.0, 0.0, -deep))])
     for part, (count, seed, top, land) in enumerate(((16, 5, 34.0, 0.52), (14, 13, 56.0, 0.72))):
         stones = make_chips(count, 24.0, 98.0, 2.7, (126, 116, 102), seed, dark=(86, 78, 68))
-        model.layer(f"Stones{part}", stones, GLOW, duration=3.6, strength=1.0, cover=True, solid=True, lit=1.0,
+        model.body(f"Stones{part}", stones, STONE_MATTER, duration=3.6,
                     alpha=[(0.0, 0.0), (0.02, 1.0), (3.2, 1.0), (3.6, 0.0)], scale=[(0.0, 0.35), (land * 0.5, 0.78), (land, 1.0), (3.6, 1.0)],
                     move=[(0.0, (0.0, 0.0, 0.0)), (land * 0.25, (0.0, 0.0, top * 0.75)), (land * 0.5, (0.0, 0.0, top)), (land * 0.75, (0.0, 0.0, top * 0.75)),
                           (land, (0.0, 0.0, 0.0)), (land + 0.08, (0.0, 0.0, top * 0.08)), (land + 0.16, (0.0, 0.0, 0.0)), (2.4, (0.0, 0.0, 0.0)), (3.6, (0.0, 0.0, -5.0))])
@@ -3712,10 +3036,10 @@ def make_fallen_splinters(count: int, r_min: float, r_max: float, length: tuple[
 
 
 def build_herald_ice() -> bytes:
-    """Herald of Ice: the frozen body has burst. Splinters drop, powder snow hangs where it stood, and a low cold fog draws in."""
+    """Herald of Ice: the frozen body has burst. Its shell flies off in lumps, crumbs drop, powder snow hangs where it stood, and a low cold fog draws in."""
     model = EffectModel("HeraldIce", loop=False)
     end = AFTER_SEC["kHeraldIceSec"]
-    model.layer("Rime", make_drift(112.0, 1.4, 4.4, 11), FROST_GRAIN, duration=2.4, strength=2.3, tint=(0.80, 0.90, 1.0), cover=True, lit=0.7,
+    model.layer("Rime", make_drift(112.0, 1.4, 4.4, 11), FROST_GRAIN, duration=2.4, strength=1.3, tint=(0.78, 0.84, 0.92), cover=True, lit=0.7,
                 alpha=[(0.0, 0.0), (0.06, 0.6), (0.20, 1.0), (1.3, 0.85), (2.4, 0.0)], scale=[(0.0, 0.30), (0.10, 0.80), (0.22, 1.0), (2.4, 1.0)])
     mist = []
     for i in range(16):
@@ -3728,13 +3052,17 @@ def build_herald_ice() -> bytes:
         model.layer(f"Snow{part}", make_flecks(40, 5.0, 84.0, 8.0, 66.0, 2.1, seed), SPARKS, duration=length, strength=2.2, tint=(0.80, 0.91, 1.0), soft=2.0,
                     alpha=[(0.0, 0.0), (0.08, 0.0), (0.18, 1.0), (length * 0.55, 0.85), (length, 0.0)], spin=(0.0, 0.0, 0.07 * (1 - 2 * part)),
                     scale=[(0.0, 0.25), (0.09, 0.45), (0.28, 0.94), (length, 1.10)], move=[(0.0, (0.0, 0.0, 6.0)), (0.30, (0.0, 0.0, 9.0)), (length, (0.0, 0.0, -fall))])
-    for part, (broad, slim, seed, land) in enumerate(((4, 9, 4, 0.40), (5, 11, 15, 0.52))):
+    # Needles burst out of the body every way, longer than it is wide, and are gone within a third of a second. Splinters are left of them.
+    needles = [make_clear(tuple(9.0 * c for c in way), way, 34.0 + 30.0 * ((i * 0.618) % 1.0), 2.9 + 1.5 * ((i * 0.414) % 1.0), NEEDLE, 60 + i, sides=5, rough=0.24, bend=0.06) for i, way in enumerate(sphere_directions(20, -0.30, 0.92, 5))]
+    add_ice(model, "Needles", merged(needles), duration=0.34, at=(0.0, 0.0, 44.0), alpha=[(0.0, 1.0), (0.18, 1.0), (0.34, 0.0)], edge=1.1, scale=[(0.0, 0.18), (0.06, 1.0), (0.18, 1.18), (0.34, 1.45)])
+    model.layer("Flash", make_glow_at((0.0, 0.0, 44.0), 150.0), GLOW, duration=0.22, strength=0.9, tint=(0.62, 0.80, 1.0), soft=14.0, haze=True, alpha=[(0.0, 1.0), (0.06, 0.9), (0.22, 0.0)])
+    model.face_camera("Burst", [model.layer("Ring", torn_ring(make_ring(78.0, 92.0, 0.0, 0.0, segments=64), 5), GLOW, duration=0.32, strength=0.8, tint=(0.62, 0.80, 1.0), soft=6.0, alpha=[(0.0, 0.9), (0.12, 0.6), (0.32, 0.0)],
+                                            scale=[(0.0, 0.15), (0.10, 0.75), (0.32, 1.15)])], at=(0.0, 0.0, 44.0))
+    for part, (count, size, seed, land) in enumerate(((16, (1.7, 3.4), 4, 0.40), (24, (1.0, 2.0), 15, 0.52))):
         gone = 1.9 + 0.4 * part
-        pieces = merged([make_fallen_splinters(broad, 14.0, 78.0, (6.0 - part, 9.0 - 1.5 * part), seed, width=(0.20, 0.25)),
-                         make_fallen_splinters(slim, 12.0, 80.0, (6.5 - part, 14.0 - 3.0 * part), seed + 7)])
-        model.layer(f"Pieces{part}", pieces, GLOW, duration=gone, strength=1.0, cover=True, solid=True, lit=0.5,
-                    alpha=[(0.0, 0.0), (0.02, 1.0), (gone - 0.4, 1.0), (gone, 0.0)], scale=[(0.0, 0.25), (land * 0.5, 0.80), (land, 1.0), (gone, 1.0)],
-                    move=[(0.0, (0.0, 0.0, 34.0)), (land * 0.35, (0.0, 0.0, 44.0)), (land * 0.7, (0.0, 0.0, 26.0)), (land, (0.0, 0.0, 0.0)), (gone - 0.7, (0.0, 0.0, 0.0)), (gone, (0.0, 0.0, -4.0))])
+        add_ice(model, f"Splinters{part}", make_chunks(count, 12.0, 80.0, size[0] * 0.4, size[0] * 0.8, size, seed, long=3.2, sides=4, clear=True), duration=gone, edge=0.5,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (gone - 0.6, 1.0), (gone, 0.0)], scale=[(0.0, 0.25), (land * 0.5, 0.80), (land, 1.0), (gone, 1.0)],
+                move=[(0.0, (0.0, 0.0, 34.0)), (land * 0.35, (0.0, 0.0, 44.0)), (land * 0.7, (0.0, 0.0, 26.0)), (land, (0.0, 0.0, 0.0)), (gone, (0.0, 0.0, -0.5))])
     return build_after(model, "kHeraldIceSec")
 
 
@@ -3760,7 +3088,7 @@ def build_herald_ash() -> bytes:
     end = AFTER_SEC["kHeraldAshSec"]
     model.layer("Ash", make_drift(100.0, 1.4, 3.8, 13, uneven=0.5), FROST_GRAIN, duration=2.6, strength=2.2, tint=(0.60, 0.575, 0.55), cover=True, lit=1.0,
                 alpha=[(0.0, 0.0), (0.08, 0.6), (0.25, 1.0), (1.3, 0.75), (2.6, 0.0)], scale=[(0.0, 0.35), (0.14, 0.95), (0.25, 1.0), (2.6, 1.0)])
-    model.layer("Glow", make_impact_disc(86.0, 2.6), GLOW, duration=1.3, strength=0.50, tint=(1.0, 0.34, 0.08), soft=8.0, alpha=[(0.0, 0.0), (0.06, 1.0), (0.4, 0.5), (1.3, 0.0)])
+    model.layer("Glow", make_impact_disc(86.0, 2.6), GLOW, duration=1.3, strength=0.32, tint=(1.0, 0.52, 0.22), soft=8.0, alpha=[(0.0, 0.0), (0.06, 1.0), (0.4, 0.5), (1.3, 0.0)])
     model.layer("Cloud", lifted(make_puffs(11, 46.0, 66.0, 17, squash=0.8, tip=0.5), 32.0), SMOKE, duration=1.9, strength=1.7, tint=(0.46, 0.43, 0.41), soft=14.0, cover=True, lit=0.8, haze=True,
                 alpha=[(0.0, 0.0), (0.08, 0.0), (0.25, 0.90), (0.75, 0.82), (1.2, 0.42), (1.9, 0.0)], scale=[(0.0, 0.5), (0.22, 0.88), (1.9, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (1.9, (0.0, 0.0, 34.0))])
     model.layer("Heat", lifted(make_puffs(5, 26.0, 50.0, 23, squash=0.9), 28.0), SMOKE, duration=0.55, strength=1.1, tint=(1.0, 0.34, 0.08), soft=12.0, haze=True,
@@ -3911,11 +3239,20 @@ VERDANT = (0.42, 1.0, 0.38)
 BLIGHT = (0.66, 0.86, 0.18)
 GILT = (1.0, 0.84, 0.50)
 AURA_TINTS = {"silver": (STEEL,), "blue": (MANA,), "cold": (FROST,), "fire": (EMBER,), "lightning": (VOLT,), "green": (VERDANT,),
-              "plague": (BLIGHT,), "gold": (GILT,), "elemental": (EMBER, FROST, VOLT)}
+              "plague": (BLIGHT,), "gold": (GILT,), "elemental": (EMBER, FROST, VOLT), "blood": ((1.0, 0.10, 0.08),)}
 # How long each one-shot lasts. core/BuffShow.h must say the same (--check compares them).
 SHOW_SEC = {"kAuraOnSec": 1.3, "kMetaFlashSec": 0.45, "kIronNovaSec": 2.4, "kArcticBurstSec": 1.0, "kRenewalSec": 1.5,
             "kBannerPlantSec": 1.4, "kMarkBurstSec": 0.8, "kOfferingRaiseSec": 1.2, "kOfferingBreakSec": 1.3, "kTailwindSec": 1.2,
-            "kFragmentShotSec": 0.7, "kFragmentShatterSec": 0.9}
+            "kFragmentShotSec": 0.7, "kFragmentShatterSec": 0.9,
+            "kEviscerateSec": 0.6, "kEngageRiposteSec": 1.1, "kSandBurstSec": 1.3, "kShockAweSec": 0.9, "kRendDashSec": 1.1,
+            "kHeraldBloodSec": 1.6, "kSmokeScreenSec": 1.9, "kEclipseOnSec": 2.0, "kDaggerDashSec": 0.7, "kLeapLaunchSec": 0.9,
+            "kLeapLandSec": 2.4, "kIntimidateSec": 1.2, "kBarrageReadySec": 0.6, "kGasBurstSec": 1.5, "kSnipeReadySec": 0.6,
+            "kSnipeBurstSec": 0.9, "kIceMarkBurstSec": 1.0, "kFrostPulseSec": 0.85, "kArrowStreakSec": 0.35, "kBoltStreakSec": 0.4, "kBoltLaunchSec": 0.55, "kOilSplashSec": 0.9, "kIcePuffSec": 0.9, "kFrostCrustSec": 1.5, "kIceRubbleSec": 2.0, "kDartPuffSec": 0.7, "kWallBreakSec": 1.9, "kFrostBombBurstSec": 2.6, "kCurseHitSec": 0.9,
+            "kWindDanceSec": 1.0, "kGhostDanceSec": 1.4, "kFrostBurstSec": 1.6, "kArcHitSec": 1.3, "kCometBurstSec": 2.8, "kRendBladesSec": 1.3,
+            "kRendCrackSec": 1.5, "kEarthBurstSec": 1.7, "kShockRingSec": 0.8, "kFireCrySec": 1.3, "kFireStreakSec": 0.45, "kBreakerHitSec": 0.9, "kArmourShatterSec": 1.1,
+            "kEvisOpenSec": 0.6, "kEvisMarkSec": 1.0, "kEvisGlintSec": 0.24, "kEvisFinishSec": 1.2, "kEvisGoreSec": 0.7, "kEvisBloomSec": 1.4, "kEvisPoolSec": 5.0, "kEvisDashSec": 0.2, "kEvisGhostSec": 0.36, "kEvisBurstSec": 0.8, "kEvisDustSec": 1.1, "kEvisStepSec": 0.9,
+            "kKnifeHitSec": 0.45, "kKnifeThrowSec": 0.3, "kShadowBurstSec": 0.9, "kShadeRiseSec": 0.9, "kShadeDashSec": 0.5, "kWeaponCutSec": 0.3, "kSpendSec": 0.7, "kGloryReadySec": 1.5, "kShadowSlashSec": 0.75, "kEchoSlashSec": 0.9, "kAvatarRiseSec": 1.5, "kWhisperLinkSec": 0.5, "kMirageShotSec": 0.7, "kFrostNockSec": 0.8, "kWolfRiseSec": 1.0,
+            "kHitMarkSec": 0.6}
 # How far above the chest the spent mark starts its fall. The runtime scales the model so that this is where the mark hung (core/BuffShow.h).
 MARK_FALL = 84.0
 
@@ -4152,7 +3489,7 @@ def build_iron_shards() -> bytes:
     for part, (seed, low, high, r, turn) in enumerate(((3, 34.0, 62.0, 45.0, 3.4), (8, 50.0, 84.0, 52.0, 4.6))):
         plates = 7, r - 4.0, r + 6.0, low, high, (8.0, 17.0), 3.1, seed
         shards = make_plates(*plates, outward=0.5)
-        model.layer(f"Shards{part}", shards, GLOW, duration=turn, strength=1.0, cover=True, solid=True, lit=0.85, alpha=[(0.0, 1.0), (turn, 1.0)],
+        model.body(f"Shards{part}", shards, STEEL_MATTER, duration=turn, alpha=[(0.0, 1.0), (turn, 1.0)],
                     spin=(0.0, 0.0, 1.0 if part == 0 else -1.0))
         glint = [((x * 1.02, y * 1.02, z), uv, c) for (x, y, z), uv, c in make_plates(*plates, outward=0.5, bright=(255, 255, 255), dark=(0, 0, 0))[0]]
         model.layer(f"Glint{part}", (glint, shards[1]), GLOW, duration=turn, strength=0.55, tint=STEEL,
@@ -4176,7 +3513,7 @@ def build_iron_nova() -> bytes:
     # The plates that circled the hips go out: they start where they hung and pass over the wave before they drop.
     for part, (count, reach, top, land, seed) in enumerate(((13, 92.0, 25.0, 0.40, 4), (12, 74.0, 30.0, 0.50, 11), (9, 54.0, 35.0, 0.58, 23))):
         shards = make_plates(count, reach * 0.72, reach, 1.0, 5.0, (5.0, 10.0), 1.8, seed, outward=1.9)
-        model.layer(f"Shards{part}", shards, GLOW, duration=1.7, strength=1.0, cover=True, solid=True, lit=0.85,
+        model.body(f"Shards{part}", shards, STEEL_MATTER, duration=1.7,
                     alpha=[(0.0, 1.0), (1.35, 1.0), (1.7, 0.0)], scale=[(0.0, 22.0 / reach), (land * 0.35, 0.70), (land, 1.0), (1.7, 1.0)],
                     move=[(0.0, (0.0, 0.0, 26.0)), (land * 0.35, (0.0, 0.0, top)), (land * 0.7, (0.0, 0.0, top * 0.62)), (land, (0.0, 0.0, 0.0)),
                           (land + 0.07, (0.0, 0.0, 2.5)), (land + 0.14, (0.0, 0.0, 0.0)), (1.7, (0.0, 0.0, -1.5))])
@@ -4191,11 +3528,12 @@ def build_iron_nova() -> bytes:
 
 
 def build_arctic_shards() -> bytes:
-    """Stages of Arctic Armour: clear splinters of ice and falling frost round the body. The runtime turns up to three of these against each other."""
+    """Stages of Arctic Armour: thin flat plates of ice and falling frost round the body. The runtime turns up to three of these against each other."""
     model = EffectModel("ArcticShards", loop=True)
     for part, (seed, low, high, r, turn) in enumerate(((5, 30.0, 66.0, 46.0, 5.2), (13, 52.0, 88.0, 53.0, 7.0))):
-        shards = make_shards(4, r - 4.0, r + 5.0, low, high, (12.0, 21.0), 3.4, seed, outward=0.25, flat=0.6, **ICE_FACES)
-        model.layer(f"Shards{part}", shards, GLOW, duration=turn, strength=1.0, cover=True, solid=True, lit=0.45, alpha=[(0.0, 1.0), (turn, 1.0)],
+        spots = [(at, (math.cos(a) + 0.35 * math.sin(3.0 * a), math.sin(a) + 0.35 * math.cos(2.0 * a), 0.30 * math.sin(5.0 * a)), 6.2 + 3.6 * ((i * 0.618) % 1.0)) for i, (a, at) in enumerate(place_shards(5, r - 4.0, r + 5.0, low, high, seed))]
+        shards = make_flakes_of_ice(spots, 1.7, seed)
+        model.body(f"Shards{part}", shards, ICE_MATTER, duration=turn, alpha=[(0.0, 1.0), (turn, 1.0)],
                     spin=(0.0, 0.0, -1.0 if part else 1.0))
         halo = merged([make_glow_at(p, 22.0) for _, p in place_shards(4, r - 4.0, r + 5.0, low, high, seed)])
         model.layer(f"Halo{part}", halo, GLOW, duration=turn, strength=0.32, tint=FROST, soft=6.0, alpha=pulse(turn, 0.6, 1.0),
@@ -4243,7 +3581,7 @@ def build_arctic_burst() -> bytes:
         way = tuple(g - b for g, b in zip(goal, begin))
         move = [(0.0, begin), (delay + 0.025, tuple(b + w * 0.05 for b, w in zip(begin, way))), (hit, goal)]
         lance = make_splinter((0.0, -26.0 * size, 0.0), (0.0, 1.0, 0.0), (math.cos(1.3 * part), 0.0, math.sin(1.3 * part)), 42.0 * size, 3.4 * size, 2.3 * size, 0.2 * part, **ICE_FACES)
-        model.layer(f"Lance{part}", aimed(lance, way), GLOW, duration=hit + 0.03, strength=1.15, cover=True, solid=True, lit=0.40,
+        model.body(f"Lance{part}", aimed(lance, way), ICE_MATTER, duration=hit + 0.03,
                     alpha=[(0.0, 0.0), (delay + 0.001, 0.0), (delay + 0.012, 1.0), (hit, 1.0), (hit + 0.03, 0.0)], move=move)
         streak = merged([make_tail(104.0 * size, 15.0 * size, axis) for axis in range(2)])
         model.layer(f"Streak{part}", aimed(streak, way), GLOW, duration=hit + 0.10, strength=1.7, tint=(0.40, 0.72, 1.0), soft=4.0,
@@ -4252,23 +3590,14 @@ def build_arctic_burst() -> bytes:
     flash = merged([make_star(11, 40.0, 7.0, 6), make_glow_ball(70.0, 70.0, 0.0)])
     model.layer("Flash", flash, GLOW, duration=hit + 0.20, strength=1.4, tint=(0.56, 0.82, 1.0), soft=6.0, at=(0.0, reach - 14.0, 0.0),
                 alpha=[(0.0, 0.0), (hit - 0.02, 0.0), (hit, 1.0), (hit + 0.06, 0.7), (hit + 0.20, 0.0)], scale=[(0.0, 0.4), (hit - 0.02, 0.4), (hit + 0.04, 1.0), (hit + 0.20, 1.15)])
-    roots = []
-    for i, (a, r, extra) in enumerate(scatter(13, 11)):
-        # Out of the blow in every direction but the attacker's back.
-        axis = normalize3((math.cos(a), -0.15 - 0.55 * r, 0.75 * math.sin(a) + 0.10))
-        size = 28.0 * (0.65 + 0.55 * extra)
-        roots.append(make_splinter(tuple(c * size * 0.42 for c in axis), axis, (0.3, 0.2, 1.0), size, 0.15 * size, 0.10 * size, r, **ICE_FACES))
-    model.layer("Spikes", merged(roots), GLOW, duration=0.72, strength=1.1, cover=True, solid=True, lit=0.50, at=(0.0, reach - 12.0, 0.0),
-                alpha=[(0.0, 0.0), (hit - 0.01, 0.0), (hit, 1.0), (0.42, 1.0), (0.72, 0.0)], scale=[(0.0, 0.15), (hit - 0.01, 0.15), (hit + 0.05, 1.0), (0.42, 1.04), (0.72, 0.92)],
-                move=[(0.0, (0.0, reach - 12.0, 0.0)), (0.42, (0.0, reach - 12.0, 0.0)), (0.72, (0.0, reach - 12.0, -10.0))])
     for part in range(2):
         chips = []
         for i, (a, r, extra) in enumerate(scatter(11, 9 + 8 * part)):
             at = (math.cos(a) * (12.0 + 26.0 * r), math.sin(a) * (10.0 + 18.0 * r), 26.0 * extra - 10.0)
             axis = normalize3((math.cos(a * 3.1 + i), math.sin(a * 2.3 + i), 0.8 * math.cos(i * 1.7)))
-            chips.append(make_splinter(at, axis, (0.2, 1.0, 0.3), 8.0 + 9.0 * extra, 1.8 + 1.3 * r, 1.2 + 0.8 * r, extra, **ICE_FACES))
+            chips.append((at, axis, 3.4 + 3.2 * extra))
         fall, y = 0.80 + 0.12 * part, reach - 14.0
-        model.layer(f"Pieces{part}", merged(chips), GLOW, duration=fall, strength=1.0, cover=True, solid=True, lit=0.45,
+        model.body(f"Pieces{part}", make_flakes_of_ice(chips, 1.2, 5 + part), ICE_MATTER, duration=fall,
                     alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (fall - 0.2, 1.0), (fall, 0.0)], scale=[(0.0, 0.25), (hit, 0.25), (hit + 0.16, 0.85), (fall, 1.25)],
                     move=[(0.0, (0.0, y, 0.0)), (hit, (0.0, y, 0.0)), (hit + 0.12, (0.0, y, 12.0 - 5.0 * part)), (hit + 0.34, (0.0, y, -8.0)), (fall, (0.0, y - 4.0, -68.0))])
     puffs = make_puffs(9, 24.0, 40.0, 5, squash=0.9, tip=0.7)
@@ -4323,6 +3652,9 @@ BANNER_STRENGTH = 2.4
 LINEN = r"textures\clutter\ruins\ruinslinenwrapping01.dds"  # One whole piece of linen near its upper left corner. The banner pictures have holes in their alpha.
 WOOD_IRON = r"textures\clutter\furniturewood01.dds"  # Upright grain along the left edge, black iron right of its upper half.
 WARM = (1.0, 0.78, 0.50)
+# Each banner has the hue of its light in the PoE2 1.0.0 materials: amber for war, pale blue for defiance, blood red for dread.
+BANNER_LIGHT = {"War": WARM, "Defiance": (0.60, 0.76, 1.0), "Dread": (1.0, 0.34, 0.24)}
+BANNER_CLOTH = {"War": (CLOTH_RED, CLOTH_DARK, CLOTH_GOLD), "Defiance": ((36, 58, 98), (20, 30, 54), (190, 200, 214)), "Dread": ((34, 27, 31), (74, 14, 16), (176, 160, 134))}
 HUNT = (0.75, 1.0, 0.50)
 SOUL = (0.50, 1.0, 0.68)
 PALE_WIND = (0.82, 0.97, 0.98)
@@ -4490,18 +3822,18 @@ def turned(mesh: Mesh, angle: float) -> Mesh:
     return [((ca * x - sa * y, sa * x + ca * y, z), uv, c) for (x, y, z), uv, c in mesh[0]], mesh[1]
 
 
-def build_banner_plant() -> bytes:
+def build_banner_plant(kind: str = "War") -> bytes:
     """Ground hit at 0.10 s, quick ring, slower shimmer and dirt. Radius 100."""
-    model = EffectModel("BannerPlant", loop=False)
+    model, light = EffectModel(f"BannerPlant{kind}", loop=False), BANNER_LIGHT[kind]
     end = SHOW_SEC["kBannerPlantSec"]
     foot = raised(merged([make_star(13, 13.0, 1.6, 7), make_glow_ball(15.0, 11.0, 0.0)]), 1.15)
-    model.layer("Flash", foot, GLOW, duration=0.35, strength=1.75, tint=paled(WARM, 0.25), soft=3.0,
+    model.layer("Flash", foot, GLOW, duration=0.35, strength=1.75, tint=paled(light, 0.25), soft=3.0,
                 alpha=[(0.0, 0.0), (0.093, 0.0), (0.10, 1.0), (0.165, 0.87), (0.35, 0.0)], scale=[(0.0, 0.38), (0.093, 0.38), (0.10, 0.70), (0.165, 1.0), (0.35, 1.2)])
     for part, (height, begin, full, last, level, seed) in enumerate(((3.0, 0.094, 0.24, 0.58, 1.15, 6), (6.0, 0.13, 0.38, 1.13, 0.55, 15))):
-        add_gusts(model, f"Ring{part}", make_gusts(11, 98.0, height, 9.0, seed, turns=(0.10, 0.19), rise=1.6, thin=1.1, play=0.05), tint=WARM, strength=1.45 * level, soft=8.0, line=0.9,
+        add_gusts(model, f"Ring{part}", make_gusts(11, 98.0, height, 9.0, seed, turns=(0.10, 0.19), rise=1.6, thin=1.1, play=0.05), tint=light, strength=1.45 * level, soft=8.0, line=0.9,
                   duration=last, alpha=[(0.0, 0.0), (begin, 0.0), (begin + (0.025 if part else 0.006), 1.0), (full, 0.45 if part else 0.8), (last, 0.0)],
                   scale=[(0.0, 0.10), (begin, 0.10), ((begin + full) / 2, 0.78), (full, 0.97), (last, 1.0)], spin=(0.0, 0.0, 0.05 if part else -0.04))
-    model.layer("Floor", make_ground_disc(99.0, 0.6, 3.0, 40, 90), SWIRL, duration=0.80, strength=0.9, tint=WARM, soft=6.0,
+    model.layer("Floor", make_ground_disc(99.0, 0.6, 3.0, 40, 90), SWIRL, duration=0.80, strength=0.9, tint=light, soft=6.0,
                 alpha=[(0.0, 0.0), (0.10, 0.0), (0.15, 0.75), (0.80, 0.0)], scale=[(0.0, 0.12), (0.10, 0.12), (0.22, 0.92), (0.80, 1.0)])
     for part, (count, top, last, seed) in enumerate(((9, 10.0, 0.62, 5), (8, 6.0, 0.48, 18))):
         model.layer(f"Dirt{part}", make_chips(count, 4.0, 13.0, 0.95, (112, 96, 78), seed, stretch=1.3, dark=(58, 48, 40)), GLOW, duration=1.1, strength=1.0,
@@ -4511,21 +3843,61 @@ def build_banner_plant() -> bytes:
                 cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.10, 0.0), (0.19, 0.88), (0.55, 0.49), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.3), (0.28, 0.95), (end, 1.35)],
                 move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 3.0))])
     sparks = make_flecks(26, 4.0, 33.0, 0.6, 6.0, 1.3, 9)
-    model.layer("Sparks", sparks, SPARKS, duration=0.40, strength=2.4, tint=paled(WARM, 0.1), alpha=[(0.0, 0.0), (0.098, 0.0), (0.12, 1.0), (0.235, 0.74), (0.40, 0.0)],
+    model.layer("Sparks", sparks, SPARKS, duration=0.40, strength=2.4, tint=paled(light, 0.1), alpha=[(0.0, 0.0), (0.098, 0.0), (0.12, 1.0), (0.235, 0.74), (0.40, 0.0)],
                 scale=[(0.0, 0.2), (0.098, 0.2), (0.24, 0.84), (0.40, 1.02)], move=[(0.0, (0.0, 0.0, 0.0)), (0.10, (0.0, 0.0, 0.0)), (0.23, (0.0, 0.0, 4.0)), (0.40, (0.0, 0.0, 2.0))])
     return build_show(model, "kBannerPlantSec")
 
 
-def build_banner_pole() -> bytes:
-    """War Banner while it stands: a red cloth with a sword on a tall pole, a narrow strip on either side, and a warm light in the cloth. Origin at the foot. The cloth hangs on the -Y side, towards whoever planted it."""
-    model = EffectModel("BannerPole", loop=True)
+def banner_finial(kind: str, iron: tuple[int, int, int], shine: tuple[int, int, int]) -> list[Mesh]:
+    """What stands on top of the pole: a spear head, a small round shield, or a spike between two horns."""
+    if kind == "Defiance":
+        plate = make_beam((0.0, -1.6, 187.0), (0.0, 1.6, 187.0), ((0.0, 0.0, shine), (0.001, 8.6, iron), (0.3, 9.6, shine), (0.7, 9.6, shine), (0.999, 8.6, iron), (1.0, 0.0, shine)), 16)
+        boss = make_beam((0.0, -4.0, 187.0), (0.0, 4.0, 187.0), ((0.0, 0.0, shine), (0.12, 2.4, shine), (0.88, 2.4, shine), (1.0, 0.0, shine)), 10)
+        return [make_beam((0.0, 0.0, 175.0), (0.0, 0.0, 179.0), ((0.0, 2.2, iron), (1.0, 1.8, iron)), 8), plate, boss]
+    if kind == "Dread":
+        horns = [make_beam((s * a, 0.0, za), (s * b, 0.0, zb), ((0.0, wa, iron), (1.0, wb, iron)), 6)
+                 for s in (-1.0, 1.0) for (a, za, wa), (b, zb, wb) in (((0.0, 178.0, 2.0), (8.0, 180.5, 2.0)), ((7.4, 180.0, 2.05), (11.5, 187.0, 1.5)), ((11.2, 186.0, 1.55), (10.0, 197.0, 0.0)))]
+        return [make_beam((0.0, 0.0, 176.0), (0.0, 0.0, 205.0), ((0.0, 2.2, iron), (0.12, 3.0, iron), (1.0, 0.0, shine)), 4), *horns]
+    return [make_beam((0.0, 0.0, 176.0), (0.0, 0.0, 200.0), ((0.0, 2.2, iron), (0.18, 5.2, shine), (0.34, 4.4, shine), (1.0, 0.0, shine)), 4)]
+
+
+def banner_emblem(kind: str, thread: tuple[int, int, int], dark: tuple[int, int, int], field: tuple[int, int, int]) -> list["Strip"]:
+    """The picture sewn on the cloth, from strips with straight edges."""
+    out: list[Strip] = []
+    both = lambda rows, color, front: out.extend(([(z, min(s * a, s * b), max(s * a, s * b)) for z, a, b in rows], color, front) for s in (-1.0, 1.0))
+    if kind == "Defiance":  # A kite shield with a rim, a cross and a boss.
+        out += [([(-18.0, -13.0, 13.0), (-22.0, -15.0, 15.0), (-40.0, -14.0, 14.0), (-54.0, -8.5, 8.5), (-65.0, 0.0, 0.0)], thread, 0.55),
+                ([(-20.6, -10.8, 10.8), (-23.4, -12.6, 12.6), (-39.4, -11.7, 11.7), (-52.6, -6.6, 6.6), (-61.0, 0.0, 0.0)], dark, 0.85),
+                ([(-20.6, -1.7, 1.7), (-60.0, -1.1, 1.1)], thread, 1.15), ([(-33.2, -12.0, 12.0), (-36.6, -11.8, 11.8)], thread, 1.15),
+                ([(-29.6, -2.4, 2.4), (-32.0, -5.0, 5.0), (-37.8, -5.0, 5.0), (-40.2, -2.4, 2.4)], thread, 1.4), ([(-32.6, -1.6, 1.6), (-34.9, -2.8, 2.8), (-37.2, -1.6, 1.6)], field, 1.7)]
+    elif kind == "Dread":  # A horned skull.
+        out += [([(-20.0, -6.0, 6.0), (-23.0, -10.5, 10.5), (-30.0, -13.0, 13.0), (-38.0, -12.4, 12.4), (-42.5, -10.4, 10.4), (-46.0, -7.0, 7.0), (-49.0, -6.4, 6.4), (-57.0, -5.6, 5.6), (-59.5, -4.0, 4.0)], thread, 0.55),
+                ([(-41.0, 0.0, 0.0), (-46.2, -2.3, 2.3), (-46.8, -0.5, 0.5)], dark, 0.9), ([(-51.6, -6.0, 6.0), (-52.7, -5.8, 5.8)], field, 0.9)]
+        both([(-31.6, 3.4, 8.4), (-34.0, 2.0, 10.0), (-38.6, 2.4, 9.0), (-40.8, 4.6, 6.4)], dark, 0.9)
+        for x in (1.5, 4.2):
+            both([(-48.6, x - 0.35, x + 0.35), (-58.0, x - 0.35, x + 0.35)], field, 0.9)
+        both([(-11.0, 20.4, 20.8), (-17.0, 16.2, 20.0), (-23.0, 11.8, 17.4), (-27.0, 11.0, 13.6)], thread, 0.55)
+    else:  # A sword, point down, between two bent wings.
+        out += [([(-15.0, -0.4, 0.4), (-17.5, -3.0, 3.0), (-20.0, -0.4, 0.4)], thread, 0.6), ([(-19.5, -1.5, 1.5), (-29.0, -1.5, 1.5)], thread, 0.6),
+                ([(-29.0, -13.0, 13.0), (-32.0, -12.0, 12.0)], thread, 0.6), ([(-32.0, -3.6, 3.6), (-68.0, -2.7, 2.7), (-79.0, 0.0, 0.0)], thread, 0.6),
+                ([(-34.0, -0.6, 0.6), (-66.0, -0.5, 0.5)], dark, 0.9)]
+        for k in range(3):
+            a, b, z = 7.0 + 0.4 * k, 18.5 - 3.2 * k, -39.0 - 8.5 * k
+            both([(z + 5.5, b - 1.6, b), (z, a + 3.0, b - 0.8), (z - 6.0, a, a + 1.4)], thread, 0.6)
+    return out
+
+
+def build_banner_pole(kind: str = "War") -> bytes:
+    """A banner while it stands: a cloth on a tall pole, a narrow strip on either side, and a light in the cloth. War is red with a winged sword, Defiance blue with a shield, Dread black, torn at the hem, with a skull. Origin at the foot. The cloth hangs on the -Y side, towards whoever planted it."""
+    model, light = EffectModel(f"BannerPole{kind}", loop=True), BANNER_LIGHT[kind]
+    field, dark, thread = BANNER_CLOTH[kind]
     wood, iron, shine, rope = (135, 117, 90), (133, 135, 145), (250, 252, 255), (172, 170, 144)
     top, half, drop, notch = 162.0, 25.0, 98.0, 21.0
     straps = (46.0, 55.0, 98.0)
     pole = [make_timber(1.0, 162.7, 2.9, 2.1, wood, straps),
             make_faceted_rod(((-10.0, 0.04, iron), (-2.0, 2.8, iron), (1.4, 3.1, iron), (2.4, 3.0, shine), (2.6, 2.7, iron)), 12),
             make_faceted_rod(((162.0, 2.1, wood), (163.5, 3.2, iron), (167.6, 3.2, iron), (176.0, 2.2, iron)), 12),
-            make_beam((0.0, 0.0, 176.0), (0.0, 0.0, 200.0), ((0.0, 2.2, iron), (0.18, 5.2, shine), (0.34, 4.4, shine), (1.0, 0.0, shine)), 4),
+            *banner_finial(kind, iron, shine),
             make_beam((-half - 17.0, -4.2, top + 2.0), (half + 17.0, -4.2, top + 2.0), ((0.0, 0.0, iron), (0.001, 3.0, iron), (0.035, 3.0, iron), (0.036, 1.9, wood), (0.964, 1.9, wood), (0.965, 3.0, iron), (0.999, 3.0, iron), (1.0, 0.0, iron)))]
     pole = [clad(part, 0 if n == len(pole) - 1 else 2) for n, part in enumerate(pole)]
     for side in (-1.0, 1.0):
@@ -4536,52 +3908,57 @@ def build_banner_pole() -> bytes:
         pole.append(clad(make_beam((x, -4.2, top + 2.0), (x, -7.0, top - 1.7), ((0.0, 1.05, wood), (0.95, 1.1, rope), (1.0, 0.0, rope)), 6), 2))
     model.layer("Pole", merged(pole), WOOD_IRON, duration=6.0, strength=BANNER_STRENGTH, cover=True, solid=True, lit=0.90, alpha=[(0.0, 1.0), (6.0, 1.0)])
     neck = -(drop - notch)
-    main: list[Strip] = [([(0.0, -half, half), (neck, -half, half)], CLOTH_RED, 0.0), ([(neck, -half, 0.0), (-drop, -half, -half + 3.0)], CLOTH_RED, 0.0),
-                         ([(neck, 0.0, half), (-drop, half - 3.0, half)], CLOTH_RED, 0.0),
-                         ([(-3.0, -half + 4.5, half - 4.5), (-6.0, -half + 4.5, half - 4.5)], CLOTH_GOLD, 0.45)]
+    main: list[Strip] = [([(0.0, -half, half), (neck, -half, half)], field, 0.0),
+                         ([(-3.0, -half + 4.5, half - 4.5), (-6.0, -half + 4.5, half - 4.5)], thread, 0.45)]
+    if kind == "Dread":  # Four torn tails of uneven length, a dark red band above them instead of a hem.
+        for left, right, low, lean in ((-half, -half + 11.0, 15.0, 1.5), (-half + 12.0, -2.0, -6.0, -2.0), (0.5, half - 12.5, 8.0, 2.5), (half - 11.0, half, -9.0, -1.5)):
+            middle = 0.5 * (left + right) + lean
+            main.append(([(neck, left, right), (neck - 0.5 * (drop - low + neck), left + 0.7, right - 1.4), (-drop + low, middle - 0.6, middle + 0.6)], field, 0.0))
+        main += [([(neck + 9.0, -half + 2.0, half - 2.0), (neck + 5.5, -half + 2.0, half - 2.0)], dark, 0.45),
+                 ([(neck + 3.5, -half + 2.0, half - 2.0), (neck + 2.3, -half + 2.0, half - 2.0)], dark, 0.45)]
+    elif kind == "Defiance":  # One broad point.
+        main.append(([(neck, -half, half), (-drop, -1.0, 1.0)], field, 0.0))
+    else:
+        main += [([(neck, -half, 0.0), (-drop, -half, -half + 3.0)], field, 0.0), ([(neck, 0.0, half), (-drop, half - 3.0, half)], field, 0.0)]
     for side in (-1.0, 1.0):
         edge = lambda a, b: (min(side * a, side * b), max(side * a, side * b))
-        main += [([(-3.0, *edge(half - 4.5, half - 1.8)), (neck - 2.0, *edge(half - 4.5, half - 1.8)), (-drop + 9.0, *edge(half - 4.5, half - 1.8))], CLOTH_GOLD, 0.45),
-                 ([(neck + 5.0, *edge(0.0, 1.0)), (neck + 1.5, *edge(0.0, 5.0)), (-drop + 9.0, *edge(half - 6.5, half - 1.8))], CLOTH_GOLD, 0.64)]
-    # A sword, point down, between two bent wings.
-    main += [([(-15.0, -0.4, 0.4), (-17.5, -3.0, 3.0), (-20.0, -0.4, 0.4)], CLOTH_GOLD, 0.6), ([(-19.5, -1.5, 1.5), (-29.0, -1.5, 1.5)], CLOTH_GOLD, 0.6),
-             ([(-29.0, -13.0, 13.0), (-32.0, -12.0, 12.0)], CLOTH_GOLD, 0.6), ([(-32.0, -3.6, 3.6), (-68.0, -2.7, 2.7), (-79.0, 0.0, 0.0)], CLOTH_GOLD, 0.6),
-             ([(-34.0, -0.6, 0.6), (-66.0, -0.5, 0.5)], CLOTH_DARK, 0.9)]
-    for side in (-1.0, 1.0):
-        for k in range(3):
-            a, b, z = 7.0 + 0.4 * k, 18.5 - 3.2 * k, -39.0 - 8.5 * k
-            edge = lambda p, q: (min(side * p, side * q), max(side * p, side * q))
-            main.append(([(z + 5.5, *edge(b - 1.6, b)), (z, *edge(a + 3.0, b - 0.8)), (z - 6.0, *edge(a, a + 1.4))], CLOTH_GOLD, 0.6))
+        if kind != "Dread":
+            main.append(([(-3.0, *edge(half - 4.5, half - 1.8)), (neck - 2.0, *edge(half - 4.5, half - 1.8)), *(((-drop + 9.0, *edge(half - 4.5, half - 1.8)),) if kind == "War" else ())], thread, 0.45))
+        if kind == "War":
+            main.append(([(neck + 5.0, *edge(0.0, 1.0)), (neck + 1.5, *edge(0.0, 5.0)), (-drop + 9.0, *edge(half - 6.5, half - 1.8))], thread, 0.64))
+        elif kind == "Defiance":
+            main.append(([(neck + 1.5, *edge(half - 6.5, half - 1.8)), (-drop + 6.0, *edge(0.0, 2.6))], thread, 0.64))
+    main += banner_emblem(kind, thread, dark, field)
     hang_cloth(model, "Cloth", main, (0.0, -6.4, top), drop, 9, 0.4, swing=0.052, lean=0.015, duration=3.0)
     for n, side in enumerate((-1.0, 1.0)):
         length = 66.0 - 9.0 * n
-        strip: list[Strip] = [([(0.0, -4.4, 4.4), (-length + 9.0, -4.4, 4.4), (-length, -0.3, 0.3)], CLOTH_DARK, 0.0),
-                              ([(-6.0, -0.9, 0.9), (-length + 14.0, -0.9, 0.9)], CLOTH_GOLD, 0.45)]
+        strip: list[Strip] = [([(0.0, -4.4, 4.4), (-length + 9.0, -4.4, 4.4), (-length, -0.3, 0.3)], dark, 0.0),
+                              ([(-6.0, -0.9, 0.9), (-length + 14.0, -0.9, 0.9)], thread, 0.45)]
         hang_cloth(model, f"Side{n}", strip, (side * (half + 9.0), -6.0, top), length, 6, 1.9 + 2.3 * n, swing=0.075, lean=0.004, duration=2.4 + 0.5 * n)
-    model.layer("Warmth", make_glow_cards(120.0, 150.0, 108.0), GLOW, duration=3.2, strength=0.30, tint=WARM, soft=24.0, alpha=pulse(3.2, 0.55, 1.0))
-    add_rising_motes(model, tint=WARM, count=8, radius=34.0, height=130.0, size=4.0, duration=2.8, seed=21)
+    model.layer("Warmth", make_glow_cards(120.0, 150.0, 108.0), GLOW, duration=3.2, strength=0.30, tint=light, soft=24.0, alpha=pulse(3.2, 0.55, 1.0))
+    add_rising_motes(model, tint=light, count=8, radius=34.0, height=130.0, size=4.0, duration=2.8, seed=21)
     return model.build()
 
 
-def build_banner_ground() -> bytes:
+def build_banner_ground(kind: str = "War") -> bytes:
     """The reach of a standing banner: a thin line of light at its edge with a low shimmer over it, embers that rise inside, a slow pulse at its foot. Radius 100.
 
     It lies there for ten seconds and is drawn four to eight times this size, so it stays faint and thin.
     """
-    model = EffectModel("BannerGround", loop=True)
+    model, light = EffectModel(f"BannerGround{kind}", loop=True), BANNER_LIGHT[kind]
     contact = make_card((0.0, 0.0, 0.16), (2.35, 0.0, 0.0), (0.0, 2.35, 0.0), (0.0, 0.0, 1.0, 1.0))
     model.layer("Shade", contact, GLOW, duration=1.0, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.68), (1.0, 0.68)])
     edge = make_expanding_ring(97.6, 100.0, segments=72, z_height=0.5, jagged_outer=0.0, uv_repeats=18.0, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
-    model.layer("Edge", edge, SWIRL, duration=1.0, strength=1.35, tint=WARM, soft=2.0,
+    model.layer("Edge", edge, SWIRL, duration=1.0, strength=1.35, tint=light, soft=2.0,
                 alpha=[(0.0, 0.78), (0.24, 0.94), (0.60, 0.84), (1.0, 0.78)])
     for part, (count, height, turn, seed) in enumerate(((13, 2.2, 1.0, 4), (9, 4.6, -1.0, 17))):
-        add_gusts(model, f"Shimmer{part}", make_gusts(count, 99.0, height, 5.0, seed, turns=(0.05, 0.11), rise=1.2, thin=0.7, play=0.02), tint=WARM, strength=0.62 - 0.14 * part, soft=4.0, line=0.5,
+        add_gusts(model, f"Shimmer{part}", make_gusts(count, 99.0, height, 5.0, seed, turns=(0.05, 0.11), rise=1.2, thin=0.7, play=0.02), tint=light, strength=0.62 - 0.14 * part, soft=4.0, line=0.5,
                   duration=11.0 + 5.0 * part, alpha=pulse(11.0 + 5.0 * part, 0.75, 1.0), spin=(0.0, 0.0, turn))
     for part in range(3):
         length = 2.6 + 0.7 * part
-        model.layer(f"Embers{part}", make_flecks(14, 10.0, 97.0, 0.5, 3.0, 0.95, 6 + 7 * part), SPARKS, duration=length, strength=1.65, tint=paled(WARM, 0.05),
+        model.layer(f"Embers{part}", make_flecks(14, 10.0, 97.0, 0.5, 3.0, 0.95, 6 + 7 * part), SPARKS, duration=length, strength=1.65, tint=paled(light, 0.05),
                     alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.6, 0.7), (length, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (length, (0.4, -0.3, 13.0))])
-    model.layer("Heart", make_drift(17.0, 0.5, 2.0, 8), SWIRL, duration=2.2, strength=0.75, tint=WARM, soft=3.0, alpha=pulse(2.2, 0.35, 0.8), spin=(0.0, 0.0, 0.0))
+    model.layer("Heart", make_drift(17.0, 0.5, 2.0, 8), SWIRL, duration=2.2, strength=0.75, tint=light, soft=3.0, alpha=pulse(2.2, 0.35, 0.8), spin=(0.0, 0.0, 0.0))
     return model.build()
 
 
@@ -4730,7 +4107,7 @@ def break_offering_bones(model: EffectModel, end: float) -> None:
                 move=[(0.0, origin), (0.10, origin), (0.21, (0.0, 0.0, -3.0)), (0.42, (0.0, 0.0, -24.0)), (end, (0.0, 0.0, -24.0))])
     shade, rubble = offering_footing()
     model.layer("Shade", shade, GLOW, duration=0.44, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.72), (0.12, 0.72), (0.44, 0.0)])
-    model.layer("Rubble", rubble, GLOW, duration=end, strength=1.0, cover=True, solid=True, lit=0.80, alpha=[(0.0, 1.0), (0.80, 1.0), (end, 0.0)])
+    model.body("Rubble", rubble, EARTH_MATTER, duration=end, alpha=[(0.0, 1.0), (0.80, 1.0), (end, 0.0)])
     rng, fading = random.Random(516), random.Random(551)
     for n, chain in enumerate(bones):
         for j, (verts, triangles) in enumerate(chain[1:], 1):
@@ -4788,7 +4165,7 @@ def build_offering_spike() -> bytes:
         model.layer(label, mesh, OLD_BONE, duration=6.0, **BONE, alpha=[(0.0, 1.0), (6.0, 1.0)])
     shade, rubble = offering_footing()
     model.layer("Shade", shade, GLOW, duration=6.0, strength=0.0, cover=True, soft=1.0, alpha=[(0.0, 0.72), (6.0, 0.72)])
-    model.layer("Rubble", rubble, GLOW, duration=6.0, strength=1.0, cover=True, solid=True, lit=0.80, alpha=[(0.0, 1.0), (6.0, 1.0)])
+    model.body("Rubble", rubble, EARTH_MATTER, duration=6.0, alpha=[(0.0, 1.0), (6.0, 1.0)])
     model.layer("Pool", make_drift(54.0, 1.4, 2.4, 5), SWIRL, duration=7.0, strength=0.95, ramp="", tint=SOUL, soft=4.0, alpha=pulse(7.0, 0.55, 0.9), spin=(0.0, 0.0, 1.0))
     for part in range(3):
         length = 2.1 + 0.5 * part
@@ -4918,7 +4295,7 @@ def build_fragment_shot() -> bytes:
                 tails.append(([(tuple(p[j] + at[j] for j in range(3)), uv, c) for p, uv, c in line[0]], line[1]))
         last = arrive + 0.045
         grow_keys = [(0.0, 0.035), (arrive, 1.0), (last, 1.12)]
-        model.layer(f"Steel{part}", merged(heads), GLOW, duration=arrive + 0.03, strength=1.15, cover=True, solid=True, lit=0.55, alpha=[(0.0, 0.0), (0.015, 1.0), (arrive, 1.0), (arrive + 0.03, 0.0)],
+        model.body(f"Steel{part}", merged(heads), STEEL_MATTER, duration=arrive + 0.03, alpha=[(0.0, 0.0), (0.015, 1.0), (arrive, 1.0), (arrive + 0.03, 0.0)],
                     scale=[(0.0, 0.035), (arrive, 1.0), (arrive + 0.03, 1.06)])
         model.layer(f"Streak{part}", merged(tails), GLOW, duration=last, strength=2.1, tint=(0.92, 0.92, 0.94), alpha=[(0.0, 0.8), (arrive * 0.5, 1.0), (last, 0.0)], scale=grow_keys)
     puffs = make_puffs(7, 13.0, 27.0, 5, squash=0.8, tip=0.6)
@@ -4941,20 +4318,11 @@ def build_fragment_shatter() -> bytes:
             at = tuple(c * far for c in way)
             # Tilt each shard independently from its path. Keep the trailing glint radial.
             axis = normalize3((way[0] + 0.32 * math.sin(i * 1.9), way[1] + 0.25 * math.cos(i * 2.8), way[2] + 0.35 * math.sin(i * 2.1 + part)))
-            if i % 3 == 0 or size > 11.0:
-                base = tuple(at[j] - 0.36 * size * axis[j] for j in range(3))
-                ice, triangles = make_crystal(base, axis, size, (0.115 + 0.017 * (i % 4)) * size)
-                # Crystals with a broken end and dark blue facets between the pale ones.
-                lances.append(([(p, FLAT, (round(0.92 * r), round(55 + 0.76 * r), round(109 + 0.57 * r), a))
-                                for p, _, (r, _, _, a) in ice], triangles))
-            else:
-                face = (math.cos(i * 1.7), math.sin(i * 1.7), 0.48)
-                lances.append(make_splinter(at, axis, face, size, (0.10 + 0.025 * (i % 4)) * size, 0.092 * size, 0.17 * i % 1.0,
-                                             bright=(209, 240, 255), dark=(36, 79, 132)))
+            lances.append(make_hewn(tuple(at[j] - 0.4 * size * axis[j] for j in range(3)), axis, size * 0.95, (0.20 + 0.03 * (i % 4)) * size, CHUNK, 60 * part + i, sides=5, rough=0.32, bend=0.1))
             line = aimed(make_tail(34.0, 4.2, 0), way)
             trails.append(([(tuple(p[j] + at[j] for j in range(3)), uv, c) for p, uv, c in line[0]], line[1]))
         fall = 0.49 + 0.13 * part
-        model.layer(f"Lances{part}", merged(lances), GLOW, duration=fall, strength=1.02, cover=True, solid=True, lit=0.56, alpha=[(0.0, 0.0), (0.025, 1.0), (arrive, 0.95), (fall - 0.13, 0.50), (fall, 0.0)],
+        model.body(f"Lances{part}", merged(lances), ICE_MATTER, duration=fall, alpha=[(0.0, 0.0), (0.025, 1.0), (arrive, 0.95), (fall - 0.13, 0.50), (fall, 0.0)],
                     scale=[(0.0, 0.14), (arrive * 0.5, 0.68), (arrive, 0.94), (fall, 1.09)], move=[(0.0, (0.0, 0.0, 0.0)), (arrive, (0.0, 0.0, 1.0)), (0.30, (0.0, 0.0, -6.0)), (fall, (0.0, 0.0, -24.0))])
         model.layer(f"Trails{part}", merged(trails), GLOW, duration=0.28, strength=1.5, tint=(0.44, 0.76, 1.0), soft=4.0, alpha=[(0.0, 0.0), (0.02, 1.0), (arrive, 0.7), (0.28, 0.0)],
                     scale=[(0.0, 0.14), (arrive * 0.5, 0.68), (arrive, 0.94), (0.28, 1.0)])
@@ -4962,7 +4330,7 @@ def build_fragment_shatter() -> bytes:
               alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.42, 0.0)], scale=[(0.0, 0.14), (0.08, 0.62), (0.20, 0.92), (0.42, 1.04)], spin=(0.0, 0.0, 0.10))
     chips = merged([make_splinter((math.cos(a) * (14.0 + 40.0 * r), math.sin(a) * (14.0 + 40.0 * r), 34.0 * extra - 14.0), normalize3((math.cos(a * 3.1 + i), math.sin(a * 2.3 + i), 0.8 * math.cos(i * 1.7))),
                                   (0.2, 1.0, 0.3), 2.4 + 3.6 * extra, 0.6 + 0.5 * r, 0.46 + 0.4 * r, extra, **ICE_FACES) for i, (a, r, extra) in enumerate(scatter(32, 15))])
-    model.layer("Chips", chips, GLOW, duration=0.8, strength=0.98, cover=True, solid=True, lit=0.45, alpha=[(0.0, 0.0), (0.02, 1.0), (0.32, 0.96), (0.58, 0.60), (0.8, 0.0)],
+    model.body("Chips", chips, ICE_MATTER, duration=0.8, alpha=[(0.0, 0.0), (0.02, 1.0), (0.32, 0.96), (0.58, 0.60), (0.8, 0.0)],
                 scale=[(0.0, 0.2), (0.14, 0.8), (0.8, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 0.0, 7.0)), (0.36, (0.0, 0.0, -9.0)), (0.62, (0.0, 0.0, -32.0)), (0.8, (0.0, 0.0, -33.0))])
     model.layer("Cloud", make_puffs(11, 38.0, 58.0, 9, squash=0.8, tip=0.6), SMOKE, duration=end, strength=0.85, tint=COLD_FOG, soft=14.0, haze=True, alpha=[(0.0, 0.0), (0.05, 0.6), (0.35, 0.34), (end, 0.0)],
                 scale=[(0.0, 0.3), (0.12, 0.85), (end, 1.35)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -10.0))])
@@ -5173,7 +4541,7 @@ def build_cyclone_low(kind: str, ending: bool = False) -> bytes:
     sheet = lambda rows, tiles: merged([make_sweep(((r - w, z), (r - w * 0.3, z), (r + w * 0.3, z), (r + w, z)), 0.01, -back, alpha=round(255 * level), narrow=0.35,
                                                    power=1.2, steps=36, grain=(lane, lane + wide, 0.0, tiles)) for r, w, z, back, level, lane, wide in rows])
     if kind == "fire":
-        model.layer("Heat", make_trail(((78.0, 25.0, 0.40, 0.7),), thick=9.0), GLOW, duration=0.31, strength=0.9, tint=(1.0, 0.44, 0.10), soft=8.0,
+        model.layer("Heat", make_trail(((78.0, 25.0, 0.40, 0.7),), thick=9.0), GLOW, duration=0.31, strength=0.9, tint=(1.0, 0.54, 0.22), soft=8.0,
                     alpha=pulse(0.31, 0.75, 1.0))
         model.layer("Air", sheet(((85.0, 19.0, 0.0, 0.56, 1.0, 0.04, 0.92), (70.0, 15.0, 3.0, 0.42, 0.8, 0.04, 0.92)), 1.5), FLAME, ramp=FLAME_RAMP, row=0.42,
                     duration=0.66, strength=0.85, soft=5.0, alpha=pulse(0.66, 0.85, 1.0), scroll=(SHADER_VAR_V_OFFSET, 1.0))
@@ -5187,13 +4555,35 @@ def build_cyclone_low(kind: str, ending: bool = False) -> bytes:
     return model.build()
 
 
+def make_spin_sheet(inner: float, outer: float, z: float, tiles: float, seed: int, *, segments: int = 48) -> Mesh:
+    """A shallow bowl of streaked air: solid towards its rim, gone at the middle and the edge, with uneven strength around the turn."""
+    rng = random.Random(seed)
+    waves = [(k, rng.uniform(0.0, math.tau)) for k in (1, 2, 3)]
+    verts, tris, rows = [], [], ((0.0, 0.0), (0.35, 0.35), (0.72, 1.0), (0.90, 0.8), (1.0, 0.0))
+    for i in range(segments + 1):
+        a = math.tau * i / segments
+        shown = 0.62 + 0.38 * sum(math.sin(k * a + turn) for k, turn in waves) / len(waves)
+        for k, level in rows:
+            r = inner + (outer - inner) * k
+            verts.append(((math.cos(a) * r, math.sin(a) * r, z + 9.0 * k * k), (0.08 + 0.84 * k, tiles * i / segments), (255, 255, 255, round(255 * level * shown))))
+    for i in range(segments):
+        for j in range(len(rows) - 1):
+            q = i * len(rows) + j
+            tris += [(q, q + 1, q + len(rows) + 1), (q, q + len(rows) + 1, q + len(rows))]
+    return verts, tris
+
+
 def build_cyclone_wind(ending: bool = False) -> bytes:
     """The air round a spinning body: dust dragged along the floor and thin streaks at three heights. Radius 100, origin on the floor."""
     model = FadingModel("CycloneWind") if ending else EffectModel("CycloneWind", loop=True)
     for part, (turn, z, radius, level, seed) in enumerate(((0.46, 10.0, 98.0, 1.0, 4), (0.60, 22.0, 86.0, 0.75, 9), (0.40, 34.0, 95.0, 0.6, 15))):
         lines, air = make_gusts(4, radius, z, 24.0, seed, turns=(0.20, 0.46), rise=9.0, thin=0.7, play=0.38, flare=7.0)
-        add_gusts(model, f"Air{part}", (turned_in(lines), turned_in(air)), tint=(0.80, 0.83, 0.88), strength=0.36 * level, soft=8.0, line=0.30, one_sided=True,
+        add_gusts(model, f"Air{part}", (turned_in(lines), turned_in(air)), tint=(0.90, 0.92, 0.96), strength=0.62 * level, soft=8.0, line=0.30, one_sided=True,
                   duration=turn, alpha=[(0.0, 1.0), (turn, 1.0)], spin=(0.0, 0.0, 1.0))
+    for part, (turn, z, inner, outer, tiles, level) in enumerate(((0.52, 44.0, 26.0, 100.0, 2.0, 0.62), (0.68, 30.0, 34.0, 92.0, 3.0, 0.46))):
+        model.layer(f"Sheet{part}", make_spin_sheet(inner, outer, z, tiles, 5 + part), SWIRL, duration=turn, strength=2.8, tint=(0.92, 0.93, 0.96), cover=True, lit=0.6, soft=8.0, alpha=steady(turn, min(1.0, level * 1.6)), spin=(0.0, 0.0, 1.0))
+        verts, tris = make_spin_sheet(inner, outer, z - 1.0, 0.0, 11 + part)
+        model.layer(f"Haze{part}", ([(p, FLAT, c) for p, _, c in verts], tris), GLOW, duration=turn, strength=1.0, tint=(0.80, 0.81, 0.84), cover=True, lit=0.8, soft=8.0, alpha=steady(turn, 0.30 * level), spin=(0.0, 0.0, 1.0))
     for part, turn in enumerate((1.05, 1.45)):
         puffs = lifted(make_puffs(12, 92.0, 46.0, 4 + 9 * part, squash=0.42, tip=0.3, flat=4), 10.0)
         model.layer(f"Dust{part}", puffs, SMOKE, duration=turn, strength=1.5, tint=(0.56, 0.50, 0.43), soft=12.0, cover=True, lit=0.9, haze=True,
@@ -5205,7 +4595,3743 @@ def build_cyclone_wind(ending: bool = False) -> bytes:
     return model.build()
 
 
+# The retinue stands on z=0, facing +Y. Their outlines, armour and light sources
+# are separate from the host's combat effects. No external creature meshes.
+class Carved:
+    """A batch of shaded, closed lofts. Keep connected pieces on one draw call."""
+
+    def __init__(self) -> None:
+        self.vertices = []
+        self.triangles = []
+
+    def mesh(self) -> Mesh:
+        return self.vertices, self.triangles
+
+    def tube(self, color, *rows, sides=7, phase=0.0, alpha=255):
+        """Each row gives x,y,z, radius and optional second radius. Transport the
+        section along the curve so sharp turns do not flip the texture or seam."""
+        first = len(self.vertices)
+        across = None
+        for i, row in enumerate(rows):
+            before = rows[max(0, i - 1)]
+            after = rows[min(len(rows) - 1, i + 1)]
+            axis = normalize3(tuple(b - a for a, b in zip(before[:3], after[:3])))
+            if across is None or abs(sum(a*b for a, b in zip(axis, across))) > 0.995:
+                across = (1, 0, 0) if abs(axis[0]) < 0.90 else (0, 1, 0)
+            up = normalize3(cross3(axis, across))
+            across = cross3(up, axis)
+            rx, ry = row[3], row[4] if len(row) > 4 else row[3]
+            dr = (before[3] - after[3]) / max(0.001, math.dist(before[:3], after[:3]))
+            for j in range(sides):
+                a = math.tau * j / sides + phase
+                x, y = math.cos(a), math.sin(a)
+                p = tuple(row[k] + rx*x*across[k] + ry*y*up[k] for k in range(3))
+                normal = tuple(ry*x*across[k] + rx*y*up[k] + rx*dr*axis[k] for k in range(3))
+                self.vertices.append((p, FLAT, shade(color, normal, alpha)))
+                if i:
+                    lo = first + (i - 1) * sides
+                    p0, p1 = lo + j, lo + (j + 1) % sides
+                    self.triangles.extend(((p0, p1, p1 + sides), (p0, p1 + sides, p0 + sides)))
+        end = len(self.vertices) - sides
+        for j in range(1, sides - 1):
+            self.triangles.extend(((first, first + j + 1, first + j), (end, end + j, end + j + 1)))
+
+    def oval(self, color, center, size, sides=8):
+        x, y, z = center
+        a, b, h = size
+        self.tube(color, *((x, y, z + h*u, a*w, b*w)
+                           for u, w in ((-0.98, 0.20), (-0.66, 0.75), (0, 1), (0.72, 0.69), (0.98, 0.20))), sides=sides)
+
+    def hang(self, model, name, duration, matter, **options):
+        return model.body(name, self.mesh(), matter, duration=duration, **options)
+
+
+def retinue_shadow(model, width, depth, y=0):
+    shadow = make_card((0, y, 0.8), (width, 0, 0), (0, depth, 0), (0, 0, 1, 1))
+    model.layer("Shadow", shadow, GLOW, duration=2, strength=0, cover=True, soft=0.8, alpha=pulse(2, 0.58, 0.66))
+
+
+def build_ravenous_swarm() -> bytes:
+    """A cloud of locusts, 60 across: sixty dark brown insects as long as a hand is wide wheel in four banks through a murk of dust and spores, their wings a blur. The origin is midair, 55 units above the ground."""
+    model = EffectModel("RavenousSwarm", loop=True)
+    for band, (period, direction, count, radius, height) in enumerate(((1.17, 1, 18, 30, 8), (0.87, -1, 16, 23, -12), (1.03, 1, 14, 15, 3), (1.31, -1, 12, 26, 18))):
+        shell, wing = Carved(), Carved()
+        rng = random.Random(31 + band)
+        for i in range(count):
+            theta = math.tau * (i + rng.uniform(-0.35, 0.35)) / count
+            x, y = math.cos(theta), math.sin(theta)
+            z, r, big = height + rng.gauss(0.0, 7.0), radius + rng.gauss(0.0, 5.0), rng.uniform(1.15, 1.75)
+            rise, aside = rng.gauss(0.0, 0.35), rng.gauss(0.0, 0.35)
+
+            def part(dx, dy, dz, w, d):
+                dx, dy, dz = big * (dx + aside * dy), big * dy, big * (dz + rise * dy)
+                return (x*(r + dx) - direction*y*dy, y*(r + dx) + direction*x*dy, z + dz, big*w, big*d)
+
+            shell.tube((58, 36, 18), part(0, -2.2, -0.5, 0.20, 0.20), part(0, -1.1, -0.2, 0.86, 0.74), part(0, 0.3, 0, 0.94, 0.90), part(0, 1.2, 0, 0.72, 0.72), part(0, 1.8, -0.15, 0.30, 0.30), sides=5)
+            for side in (-1, 1):
+                shell.tube((58, 38, 20), part(side*0.5, -0.2, -0.2, 0.16, 0.16), part(side*1.3, -1.5, 0.9, 0.13, 0.13), part(side*1.5, -2.7, -0.9, 0.07, 0.07), sides=3)
+                wing.tube((206, 198, 168), part(side*0.4, 0.9, 0.5, 0.25, 0.08), part(side*2.3, -0.2, 1.4, 1.25, 0.08), part(side*3.9, -1.2, 1.9, 0.2, 0.05), sides=4, alpha=190)
+        beat = 0.078 + 0.005*band
+        wings = model.layer(f"Wings{band}", wing.mesh(), GLOW, strength=0.9, duration=beat, move=[(0, (0, 0, -0.6)), (beat/2, (0, 0, 0.3)), (beat, (0, 0, -0.6))], alpha=pulse(beat, 0.35, 0.9), cover=True, lit=0.9)
+        # Bank and drift instead of rigid, concentric rings.
+        flight = [(period*j/12, (4*math.cos(j*math.pi/6 + band), 4*math.sin(j*math.pi/6 + band), 5*math.sin(j*math.pi/3 + band))) for j in range(13)]
+        shell.hang(model, f"Flight{band}", period, PAINTED_MATTER, spin=(0, 0, direction), move=flight, carry=[wings])
+    for part, (turn, count, spread, size, seed) in enumerate(((2.3, 9, 20.0, 40.0, 4), (1.7, 7, 12.0, 32.0, 15))):
+        model.layer(f"Murk{part}", make_puffs(count, spread, size, seed, squash=0.8, tip=0.7), SMOKE, duration=turn, strength=1.3, tint=(0.19, 0.27, 0.07), cover=True, lit=0.7, haze=True, soft=8.0, alpha=pulse(turn, 0.62, 0.80), spin=(0.0, 0.0, 1.0 - 2.0 * part))
+    # A sickly light inside the cloud, so that brown insects still stand out from brown ground.
+    model.layer("Glow", make_glow_ball(96.0, 84.0, 0.0), GLOW, duration=0.9, strength=0.42, tint=(0.52, 0.80, 0.16), haze=True, soft=10.0, alpha=pulse(0.9, 0.7, 1.0))
+    specks = make_orbiting_sparks(count=60, r_min=8.0, r_max=46.0, y_span=(-28.0, 32.0), size=3.2, color=WHITE, seed=7)
+    model.layer("Spores", falling(specks), SPARKS, duration=1.4, strength=2.7, tint=(0.72, 0.96, 0.24), alpha=pulse(1.4, 0.5, 1.0), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_skeletal_storm_mage() -> bytes:
+    """A hoodless skeleton under a broken copper crown. An arc closes the
+    circuit between its staff forks; the free hand cradles a smaller charge."""
+    model = EffectModel("SkeletalStormMage", loop=True)
+    retinue_shadow(model, 34, 22)
+    bone, ochre, cloth = (218, 208, 182), (194, 133, 70), (53, 52, 94)
+    ink, blue = (28, 21, 35), (93, 102, 163)
+    legs, trunk, skull, eyes, staff = (Carved() for _ in range(5))
+    for side in (-1, 1):
+        s = side
+        step = s*5
+        legs.oval(ink, (10*s, step + 4, 4), (5, 9, 4))
+        legs.tube(bone, (10*s, step, 4, 3), (9*s, step + 1, 18, 1.5), (10*s, 3, 34, 3), sides=6)
+        legs.tube(bone, (10*s, 3, 33, 4), (8*s, 1, 47, 2.2), (7*s, 0, 61, 4), sides=6)
+        legs.tube(ochre, (10*s, step, 8, 3.3), (10*s, step, 13, 3.5), sides=8)
+    # A split mantle with uneven panels; leave the spine and ribs exposed.
+    for i in range(11):
+        theta = 0.61 + i * (math.tau - 1.22) / 10
+        x, y = math.sin(theta), math.cos(theta)
+        legs.tube(blue if i in (0, 10) else cloth, (17*x, 18*y - 4, 13 + (i*11)%14, 1.1),
+                  (16*x, 14*y - 2, 39, 5.7), (10*x, 8*y, 65, 4.8), sides=5)
+    legs.oval(ochre, (0, 0, 62), (15, 11, 5))
+    legs.hang(model, "Vestments", 2, CLOTH_MATTER)
+    trunk.tube(bone, (0, 0, 59, 4), (0, -4, 88, 3), (0, 0, 107, 3.8))
+    trunk.tube(ochre, (0, 8, 68, 1.4), (0, 10, 94, 2.5))
+    for s in (-1, 1):
+        for j in range(6):
+            h = 71 + j*4
+            width = 10.5 + 4.8*math.sin((j + 0.3)*0.54)
+            trunk.tube(bone, (0, -4, h, 1.5), (width*s, -1, h + 0.8, 1.6),
+                       (width*s*0.78, 6, h - 1, 1.35), (1.0*s, 9, h - 2.8, 1.05), sides=5)
+        trunk.tube(bone, (0, 3, 95, 2.4), (18*s, 0, 96, 3))
+        trunk.oval(cloth, (19*s, 0, 94), (8, 9, 6))
+        trunk.tube(ochre, (15*s, -1, 99, 4), (21*s, -1, 99, 3), (26*s, -2, 104, 0.4))
+        y = 17 if s > 0 else 13
+        trunk.tube(bone, (18*s, 0, 94, 3.2), (23*s, 2, 78, 2), (25*s, 4, 77, 3.5))
+        for dx in (-1, 1):
+            trunk.tube(bone, (25*s + dx, 4, 77, 1.45), (28*s + dx, y, 92, 1.2))
+        trunk.oval(bone, (28*s, y, 93), (3, 3.8, 3.5))
+        for j in range(4):
+            x = 28*s + j*1.45 - 2.2
+            trunk.tube(bone, (x, y+1, 93, 0.7), (x, y+3, 96, 0.6), (x, y+1, 98, 0.42), sides=4)
+    # Local skull coordinates pivot at the neck.
+    skull.oval(bone, (0, 1, 10), (10, 9, 10))
+    skull.oval(bone, (0, 4, 3), (7, 6, 4.2))
+    skull.oval(ink, (0, 9.4, 3.4), (5, 1.5, 1.6))
+    for i in range(-2, 3):
+        skull.tube(bone, (1.6*i, 10.9, 4.5, 0.72), (1.6*i, 10.9, 2.4, 0.57), sides=4)
+    for s in (-1, 1):
+        skull.oval(ink, (4.1*s, 8.5, 10), (3.4, 2, 3.5))
+        eyes.oval((92, 188, 255), (4.1*s, 10.4, 10), (1.5, 1, 1.3), sides=6)
+        skull.tube(ochre, (0, 10, 14, 1.5), (8*s, 6, 16, 2.4), (10*s, -2, 20, 2), (11*s, -6, 27, 0.45))
+    sockets = model.layer("Eyes", eyes.mesh(), GLOW, duration=1.1, strength=3.7, alpha=pulse(1.1, 0.66, 1))
+    head = skull.hang(model, "Skull", 4.2, DRY_BONE_MATTER, at=(0, 0, 102), carry=[sockets],
+                      sway=[(0, (-0.09, 0, -0.16)), (2.1, (0.08, 0, 0.2)), (4.2, (-0.09, 0, -0.16))])
+    staff.tube((107, 75, 47), (-28, 13, 1, 1.55), (-28, 13, 118, 2.0))
+    for z in (4, 78, 86, 108, 114):
+        staff.tube(ochre, (-28, 13, z, 2.45), (-28, 13, z+2, 2.45))
+    for s in (-1, 1):
+        staff.tube(ochre, (-28, 13, 113, 2.7), (-28+7*s, 13, 119, 1.8), (-28+5*s, 13, 130, 0.4))
+    staff.hang(model, "Staff", 2.2, PAINTED_MATTER)
+    orb = model.layer("Palm", make_glow_ball(16, 20, 0), GLOW, duration=0.9, strength=1.5, tint=VOLT,
+                      alpha=pulse(0.9, 0.5, 1.0), at=(28, 17, 103))
+    trunk.hang(model, "Ribs", 2.6, DRY_BONE_MATTER, carry=[head, orb], move=[(0, (0, 0, 0)), (1.3, (0, 0, 1.2)), (2.6, (0, 0, 0))])
+    for i in range(2):
+        bolt = make_bolt_path((-33, 13, 128), (-23, 13, 128), 0.31, 59 + i, levels=3)
+        length = 0.45 + 0.19*i
+        model.layer(f"Arc{i}", make_bolt_ribbon(bolt, 1.4), GLOW, duration=length, strength=3.6, tint=VOLT,
+                    alpha=[(0, 0.12), (0.09, 1), (0.14, 0.42), (0.18, 0.95), (length, 0.12)])
+    return model.build()
+
+
+def build_pounce_wolf() -> bytes:
+    """Low, staggered stance facing +Y, with bent hocks, long forearms, a
+    light underside, lifted hackles and split jaws. Feet stay planted."""
+    model = EffectModel("PounceWolf", loop=True)
+    retinue_shadow(model, 26, 62, 1)
+    fur, sable, ruff, snow = (102, 119, 131), (44, 52, 64), (169, 176, 177), (224, 223, 205)
+    black, gum = (22, 22, 31), (114, 45, 53)
+    legs, body, head, eyes, tail = (Carved() for _ in range(5))
+    for s in (-1, 1):
+        # The hock bends back behind the knee. The wrist slopes into the toes.
+        for front in (False, True):
+            y = 30 + 4*s if front else -27 - 4*s
+            x = 8.6*s
+            if front:
+                legs.tube(fur, (x, 22, 43, 7.7), (x, 15, 29, 4.5), (x, y-6, 10, 2.8), (x, y, 5, 3.6))
+                legs.tube(ruff, (x, y-6, 10, 2.9), (x, y, 5, 3.8), sides=6)
+            else:
+                legs.tube(fur, (x, -24, 42, 9.2), (x, -16, 29, 7), (x, y-6, 18, 3.7), (x, y, 4, 3.5))
+                legs.tube(sable, (x, y-6, 19, 2.8), (x, y, 4, 3.7), sides=6)
+            legs.oval(ruff, (x, y, 4), (4.8, 6, 3.9))
+            for j in (-1, 0, 1):
+                legs.oval(fur, (x+2.7*j, y+4, 2.8), (1.9, 3, 2.6), sides=6)
+                legs.tube(black, (x+2.7*j, y+6, 3, 0.95), (x+2.7*j, y+8.3, 1.1, 0.16), sides=4)
+    legs.hang(model, "Paws", 2, FUR_MATTER)
+    body.tube(fur, (0, -37, 40, 3, 4), (0, -28, 41, 13, 12), (0, -9, 40, 11, 10),
+              (0, 10, 39, 14, 15), (0, 22, 41, 14, 16), (0, 30, 43, 10, 12), sides=12)
+    body.tube(ruff, (0, -9, 34, 7, 4), (0, 13, 29, 10, 6), (0, 25, 33, 11, 9),
+              (0, 35, 41, 10, 8), sides=9)
+    body.tube(sable, (0, -33, 45, 4, 5), (0, -20, 51, 7, 3), (0, 8, 52, 7, 4), (0, 27, 54, 8, 6), sides=10)
+    for s in (-1, 1):
+        body.oval(fur, (8*s, -24, 39), (9.3, 13, 13.5))
+        body.oval(fur, (8*s, 18, 42), (8, 13, 15))
+        for j in range(6):
+            y = 29 - j*3.4
+            z = 50 - 3.8*(j%3)
+            body.tube(ruff if j%2 else sable, (10*s, y, z, 4.2), (15*s, y-5, z+1, 2.9),
+                      (17*s, y-12, z-3, 0.24), sides=5)
+        for j in range(3):
+            body.tube(sable, (4*s, 29-j*5, 53, 4), (5*s, 21-j*5, 63-j, 0.22), sides=5)
+    # Local coordinates relative to the neck, not the scene origin.
+    head.oval(fur, (0, 8, 1), (11.4, 13.5, 11.2), sides=11)
+    head.tube(ruff, (0, 9, 1, 9, 6.5), (0, 19, 0, 6.8, 4.8), (0, 29, -2, 4.6, 3.2))
+    head.oval(black, (0, 29, -1), (4.5, 3.4, 3.1))
+    head.tube(gum, (0, 12, -4, 7, 4), (0, 24, -7, 4, 1.8))
+    head.tube(snow, (0, 10, -7, 7, 3), (0, 24, -10, 4, 2))
+    for s in (-1, 1):
+        head.tube(sable, (7*s, 4, 6, 5.6, 4.5), (9*s, 2, 14, 3.7, 3.4), (10*s, -1, 22, 0.28), sides=6)
+        head.tube(ruff, (7*s, 7, 8, 2.8, 2.1), (9*s, 5, 13, 2.4, 1.8), (10*s, 1, 19, 0.3), sides=5)
+        head.tube(sable, (3*s, 20, 4, 1), (7*s, 16, 5, 3.5), (10*s, 10, 7, 1.5))
+        eyes.oval((255, 163, 37), (7*s, 17.9, 5), (1.35, 1.7, 1), sides=6)
+        head.tube(snow, (5*s, 22, -3, 1.1), (4.9*s, 21, -8, 0.23), sides=5)
+        head.tube(snow, (7*s, 13, -3, 4.2), (12*s, 7, -5, 3.6), (14*s, -2, -9, 0.24), sides=6)
+    gaze = model.layer("Eyes", eyes.mesh(), GLOW, duration=2.4, strength=2.8, alpha=pulse(2.4, 0.64, 1))
+    muzzle = head.hang(model, "Head", 3.2, FUR_MATTER, carry=[gaze], at=(0, 30, 45),
+                       sway=[(0, (0.05, 0, -0.16)), (1.2, (-0.09, 0, 0.04)), (1.75, (0.06, 0, 0.16)), (3.2, (0.05, 0, -0.16))])
+    tail.tube(sable, (0, 0, 0, 5), (0, -13, -4, 6), (0, -23, -16, 6.5), (2, -32, -20, 4.7))
+    tail.tube(ruff, (2, -30, -19, 5.1), (4, -41, -18, 0.3))
+    brush = tail.hang(model, "Tail", 1.8, FUR_MATTER, at=(0, -31, 44),
+                      sway=[(0, (0, 0, 0.2)), (0.9, (-0.11, 0, -0.32)), (1.8, (0, 0, 0.2))])
+    body.hang(model, "Mantle", 1.75, FUR_MATTER, carry=[muzzle, brush],
+              move=[(0, (0, 0, 0)), (0.75, (0, -0.5, 1.6)), (1.75, (0, 0, 0))])
+    return model.build()
+
+
+def build_pounce_spirit() -> bytes:
+    """The spirit that leaps ahead of the player: a wolf at full stretch whose body is only light at its edges, with its
+    coat torn off into streaks behind it. Faces +Y, paws 25 above the origin."""
+    model = EffectModel("PounceSpirit", loop=True)
+    pale, frost = (206, 224, 255), (0.50, 0.68, 1.0)
+    coat, limbs, eyes = Carved(), Carved(), Carved()
+    coat.tube(pale, (0, -40, 47, 3), (0, -31, 47, 10, 11), (0, -14, 48, 9.5, 10), (0, 6, 50, 12, 14), (0, 20, 53, 13, 15), (0, 33, 57, 12, 13.5), (0, 43, 61, 10, 10.5), (0, 50, 63, 6, 6), sides=14)
+    coat.tube(pale, (0, 40, 63, 6), (0, 49, 65, 9.6, 8.6), (0, 57, 63, 8, 6.8), (0, 66, 60, 5.4, 4.4), (0, 76, 57.5, 4, 3.2), (0, 79, 57, 0.8), sides=12)
+    coat.tube(pale, (0, 55, 58, 4), (0, 65, 53, 3, 1.8), (0, 71, 50.5, 0.8), sides=8)
+    coat.tube(pale, (0, -37, 49, 4), (0, -52, 53, 5.6), (0, -68, 52, 5), (0, -88, 45, 0.4), sides=9)
+    for s in (-1, 1):
+        coat.tube(pale, (5.5*s, 47, 70, 3.8), (7*s, 42, 76, 2.6), (7.5*s, 37, 81, 0.4), sides=6)
+        limbs.tube(pale, (8*s, 17, 47, 8), (9*s, 33, 40, 4.6), (9*s, 47+4*s, 36, 3), (9*s, 60+5*s, 31, 2.6), (9*s, 69+5*s, 27, 3.6), (9*s, 76+5*s, 26, 1), sides=9)
+        limbs.tube(pale, (8*s, -26, 45, 9.4), (9*s, -39, 37, 6), (9*s, -48+3*s, 34, 3.8), (9*s, -63+4*s, 33, 2.8), (9*s, -76+4*s, 27, 3.2), (9*s, -83+4*s, 24, 0.9), sides=9)
+        eyes.oval((255, 255, 255), (4.4*s, 60, 66), (1.5, 1.9, 1.2), sides=6)
+    # Tufts of coat laid back by the wind break up the smooth outline of the tubes.
+    rng = random.Random(7)
+    for i in range(64):
+        t = (i + rng.random()) / 64
+        y, a = 58.0 - 104.0 * t, rng.uniform(-0.35, math.pi + 0.35)
+        wide, tall, mid = (12.0, 14.0, 52.0 + 0.16 * y) if y > -30.0 else (6.0, 6.0, 51.0)
+        root = (math.cos(a) * wide * 0.82, y, mid + math.sin(a) * tall * 0.82)
+        long, spread = rng.uniform(11.0, 21.0), rng.uniform(0.25, 0.5)
+        tip = (root[0] + math.cos(a) * long * spread, y - long, root[2] + math.sin(a) * long * spread)
+        coat.tube(pale, (*root, 2.6), (*(0.55 * p + 0.45 * q for p, q in zip(root, tip)), 1.7), (*tip, 0.15), sides=4)
+    fade = lambda mesh: ([(p, uv, (*c[:3], round(c[3] * min(1.0, max(0.0, (p[1] + 92.0) / 78.0))))) for p, uv, c in mesh[0]], mesh[1])
+    model.layer("Coat", fade(coat.mesh()), GLOW, duration=0.7, strength=0.62, tint=frost, rim=True, one_sided=True, alpha=pulse(0.7, 0.82, 1.0))
+    model.layer("Limbs", fade(limbs.mesh()), GLOW, duration=0.7, strength=0.58, tint=frost, rim=True, one_sided=True, alpha=pulse(0.7, 0.82, 1.0))
+    model.layer("Eyes", eyes.mesh(), GLOW, duration=0.7, strength=3.2, tint=(0.82, 0.92, 1.0), alpha=pulse(0.7, 0.8, 1.0))
+    # Each pair of streak sets slides back out of step, so that the flow never restarts all at once.
+    for part, (length, seed) in enumerate(((0.36, 5), (0.27, 12))):
+        rng = random.Random(seed)
+        streaks = []
+        for _ in range(15):
+            y, a, r = rng.uniform(-46.0, 48.0), rng.random() * math.tau, rng.uniform(9.0, 15.0)
+            x, z = math.cos(a) * r, 47.0 + 0.14 * y + math.sin(a) * r
+            streaks.append(make_spear((x, y, z), (x * 1.25, y - rng.uniform(34.0, 62.0), z + rng.uniform(-3.0, 5.0)), rng.uniform(2.0, 3.6), full=0.3))
+        model.layer(f"Streaks{part}", merged(streaks), GLOW, duration=length, strength=0.42, tint=frost, soft=4.0, alpha=[(0.0, 0.0), (length * 0.25, 1.0), (length, 0.0)],
+                    move=[(0.0, (0.0, 14.0, 0.0)), (length, (0.0, -44.0, 0.0))])
+    model.layer("Air", shifted(make_glow_ball(80.0, 74.0, 0.0), (0.0, -4.0, 48.0)), GLOW, duration=0.7, strength=0.34, tint=(0.34, 0.50, 1.0), haze=True, soft=12.0, alpha=pulse(0.7, 0.75, 1.0))
+    return model.build()
+
+
+def build_wolf_rise() -> bytes:
+    """A wolf steps out of the ground: cold mist wells up, curls once around the spot and a few pale hairs of light rise off
+    it. Low enough that the body itself is what the eye goes to. Origin on the floor, radius 60."""
+    model = EffectModel("WolfRise", loop=False)
+    end, frost = SHOW_SEC["kWolfRiseSec"], (0.56, 0.72, 1.0)
+    for part, (seed, first) in enumerate(((5, 0.0), (17, 0.10))):
+        puffs = lifted(make_puffs(11, 46.0, 50.0, seed, squash=0.5, tip=0.35, flat=3), 14.0)
+        model.layer(f"Mist{part}", puffs, SMOKE, duration=end, strength=1.15, tint=(0.60, 0.68, 0.80), soft=12.0, cover=True, lit=0.8, haze=True,
+                    alpha=[(0.0, 0.0), (first + 0.10, 0.75), (0.5, 0.5), (end, 0.0)], spin=(0.0, 0.0, 0.16), scale=[(0.0, 0.35), (first + 0.2, 0.85), (end, 1.2)],
+                    move=[(0.0, (0.0, 0.0, -8.0)), (end, (0.0, 0.0, 16.0))])
+    add_gusts(model, "Curl", make_gusts(9, 56.0, 9.0, 20.0, 8, turns=(0.20, 0.34), rise=9.0, thin=1.0, play=0.10), tint=frost, strength=1.0, soft=6.0, line=1.0, duration=0.62,
+              alpha=[(0.0, 0.0), (0.08, 1.0), (0.32, 0.6), (0.62, 0.0)], spin=(0.0, 0.0, 0.3), scale=[(0.0, 0.45), (0.18, 0.9), (0.62, 1.12)])
+    rng = random.Random(9)
+    wisps = []
+    for i in range(12):
+        a, r, low = (i + rng.random()) / 12.0 * math.tau, rng.uniform(14.0, 44.0), rng.uniform(0.0, 22.0)
+        x, y = math.cos(a) * r, math.sin(a) * r
+        wisps.append(make_spear((x, y, low), (x * 1.08, y * 1.08, low + rng.uniform(26.0, 48.0)), rng.uniform(4.0, 7.0), full=0.4))
+    model.layer("Wisps", merged(wisps), GLOW, duration=0.8, strength=0.30, tint=frost, soft=4.0, alpha=[(0.0, 0.0), (0.10, 1.0), (0.4, 0.6), (0.8, 0.0)], move=[(0.0, (0.0, 0.0, -16.0)), (0.8, (0.0, 0.0, 46.0))])
+    model.layer("Light", raised(make_glow_ball(120.0, 70.0, 0.0), 18.0), GLOW, duration=0.6, strength=0.55, tint=(0.40, 0.56, 1.0), haze=True, soft=14.0, alpha=[(0.0, 0.0), (0.06, 1.0), (0.25, 0.5), (0.6, 0.0)])
+    return build_show(model, "kWolfRiseSec")
+
+
+def build_pain_offering_spike() -> bytes:
+    """Four hooked thorns descend toward a red pulse along an ivory spine.
+    The inward hooks and dark centre distinguish it from Soul Offering."""
+    model = EffectModel("PainOfferingSpike", loop=True)
+    retinue_shadow(model, 47, 47)
+    ivory, dried, red = (222, 205, 179), (93, 45, 54), (247, 50, 27)
+    stake, veins = Carved(), Carved()
+    stake.tube(dried, (0, 0, -7, 15), (0, 0, 19, 12), (0, 0, 57, 7), (0, 0, 94, 6), (0, 0, 125, 0.6))
+    for j in range(4):
+        a = j*math.pi/2 + 0.34
+        x, y = math.cos(a), math.sin(a)
+        h = 68 + (j%2)*18
+        stake.tube(ivory, (14*x, 14*y, -3, 6), (10*x, 10*y, 27, 5), (5*x, 5*y, 88, 3.1),
+                   (2*x, 2*y, 112, 2), (0, 0, 126, 0.26), sides=6)
+        stake.tube(ivory, (7*x, 7*y, h, 5.8), (20*x, 20*y, h-9, 4.6), (26*x, 26*y, h-25, 3.1),
+                   (21*x, 21*y, h-37, 1.9), (14*x, 14*y, h-43, 0.2), sides=6)
+        veins.tube(red, (10*x, 10*y, h, 1.4), (21*x, 21*y, h-7, 1.4),
+                   (29*x, 29*y, h-25, 1.0), (21*x, 21*y, h-40, 0.22), sides=5)
+        stake.tube(dried, (19*x, 19*y, -4, 8), (28*x, 28*y, 19, 4), (36*x, 36*y, 32, 0.3), sides=5)
+    for j in range(8):
+        h = 25 + 9*j
+        stake.oval(dried, (0, 0, h), (16-j, 16-j, 3.9))
+        veins.oval(red, (0, 0, h+1.6), (16-j, 16-j, 1.9))
+    stake.hang(model, "Hooks", 2, PAINTED_MATTER)
+    beat = [(0, 0.38), (0.09, 1), (0.18, 0.61), (0.28, 0.92), (0.8, 0.41), (1.45, 0.38)]
+    model.layer("Veins", veins.mesh(), GLOW, duration=1.45, strength=2.8, alpha=beat)
+    model.layer("Heart", make_glow_ball(72, 102, 51), GLOW, duration=1.45, strength=0.65,
+                tint=(1, 0.09, 0.04), alpha=beat, soft=9)
+    model.layer("Blood", make_ground_disc(39, 0.9, 1.4, 225, 73, segments=40, wobble=0.12), SWIRL, duration=4, strength=1.1,
+                tint=(0.79, 0.045, 0.09), spin=(0, 0, -1), alpha=pulse(4, 0.43, 0.76), soft=1)
+    return model.build()
+
+
+def build_forge_hammer() -> bytes:
+    """A broad steel face with a hot bevel, two straps and an ash haft.
+    Plant the impact face on the ground to leave the handle visible."""
+    model = EffectModel("ForgeHammer", loop=True)
+    iron, basalt, brass = (92, 90, 95), (46, 40, 39), (112, 84, 58)
+    metal, hot = Carved(), Carved()
+    metal.tube(iron, (-24, 0, 12, 13), (-20, 0, 12, 16), (-10, 0, 12, 14.2),
+               (10, 0, 12, 14.2), (20, 0, 12, 16), (24, 0, 12, 13), sides=4, phase=math.pi/4)
+    for s in (-1, 1):
+        for d in (8, 18):
+            metal.tube(brass, (d*s, 0, 12, 16.6), ((d+2)*s, 0, 12, 16.6), sides=4, phase=math.pi/4)
+        hot.tube((255, 95, 14), (20.4*s, 0, 12, 16.1), (22.5*s, 0, 12, 14.7), sides=4, phase=math.pi/4)
+    metal.tube(basalt, (0, 0, 20, 4.5), (0, -7, 75, 3.5), (0, -8, 84, 4.3), sides=9)
+    for z in (24, 30, 51, 72, 81):
+        y = -(z-20)/8
+        metal.tube(brass, (0, y, z, 4.9), (0, y-0.35, z+2.8, 4.9))
+    # Dark binding at the socket, alternating leather wraps and a flared cap.
+    metal.tube((67, 72, 79), (0, 0, 19, 7.3), (0, -0.7, 26, 6.2), (0, -1.8, 35, 4.9), sides=8)
+    metal.tube(iron, (0, -7.8, 80, 5.1), (0, -8.25, 84, 6.5), (0, -8.7, 88, 4.4), sides=8)
+    for i in range(10):
+        z = 39 + i * 3.38
+        y = -(z - 20) / 8
+        leather = (117, 69, 46) if i % 3 else (90, 51, 38)
+        metal.tube(leather, (0, y, z, 4.28), (0, y - 0.21, z + 1.7, 4.52),
+                   (0, y - 0.37, z + 2.98, 4.2), sides=8, phase=0.05*i)
+    # A plain boss on both cheeks: all the light of the hammer is in its two striking faces.
+    for s in (-1, 1):
+        metal.tube((51, 51, 64), (0, s*9, 12, 8.3), (0, s*11.6, 12, 8.8),
+                   (0, s*12.6, 12, 7.9), sides=8, phase=math.pi/8)
+        metal.tube(brass, (0, s*12.5, 12, 7.6), (0, s*13.3, 12, 7.1), sides=8, phase=math.pi/8)
+        metal.tube(basalt, (0, s*13.2, 12, 6.4), (0, s*13.5, 12, 6), sides=8, phase=math.pi/8)
+        for side in (-1, 1):
+            for height in (6, 18):
+                metal.tube(brass, (side*14, s*10.3, height, 1.6),
+                           (side*14, s*11.8, height, 1.2), sides=6)
+    metal.hang(model, "Anvil", 2, STEEL_MATTER)
+    model.layer("Seams", hot.mesh(), GLOW, duration=1.3, strength=2.0, alpha=pulse(1.3, 0.61, 1))
+    model.layer("Heat", make_glow_ball(74, 50, 14), GLOW, duration=1.3, strength=0.45,
+                tint=EMBER, alpha=pulse(1.3, 0.5, 0.92))
+    return model.build()
+
+
+def build_earthen_pillar() -> bytes:
+    """Strata thrust up at different angles from a fan of loose chips."""
+    model = EffectModel("EarthenPillar", loop=True)
+    retinue_shadow(model, 50, 50)
+    shale, seam = Carved(), Carved()
+    # Split planes and different crown heights keep a group of pillars readable
+    # from above. The light sits in the fractures, below the overhanging lips.
+    def facet(batch, tone, a, b, c):
+        n = cross3(tuple(q-p for p, q in zip(a, b)), tuple(q-p for p, q in zip(a, c)))
+        paint = shade(tone, n)
+        start = len(batch.vertices)
+        batch.vertices.extend((point, FLAT, paint) for point in (a, b, c))
+        batch.triangles.append((start, start + 1, start + 2))
+
+    def ledge(index, foot, lean, height, width, depth, breaks):
+        # The same six corners follow a block through adjacent fractured surfaces.
+        # Radii vary across the strata, while each fracture shares exactly one rim.
+        bearing = 2.37 * index
+        cs, sn = math.cos(bearing), math.sin(bearing)
+        rim = []
+        for j, (u, v) in enumerate(((1, 0.4), (0.22, 1), (-0.78, 0.78), (-1, -0.4), (-0.3, -1), (0.86, -0.63))):
+            x, y = width*u, depth*v
+            rim.append((cs*x-sn*y, sn*x+cs*y, math.sin(index*2.17+j*4.16)))
+
+        def section(level, radius, off=0.0):
+            result = []
+            for j, (dx, dy, rough) in enumerate(rim):
+                # A sloping fracture line that zigzags from one face to the next.
+                lift = (0.43*dx - 0.29*dy + width*0.24*rough) * min(1, level*4)
+                k = radius * (1 + 0.13*math.sin(4*level + 2.8*j + index))
+                result.append((foot[0] + lean[0]*level + dx*k, foot[1] + lean[1]*level + dy*k,
+                               -6 + level*height + lift + off))
+            return result
+
+        def connect(batch, a, b, tone):
+            for j in range(len(rim)):
+                facet(batch, tone, a[j-1], a[j], b[j])
+                facet(batch, tone, a[j-1], b[j], b[j-1])
+
+        tones = ((126, 99, 83), (88, 74, 70), (162, 122, 90), (108, 94, 88))
+        cut = section(0.0, 1.15)
+        for j in range(1, len(rim)-1):
+            facet(shale, tones[1], cut[0], cut[j+1], cut[j])
+        for j, level in enumerate(breaks):
+            radius = 1.0 - 0.26*level
+            lip = section(level, radius, -2.4)
+            split = section(level, radius*0.87, -0.68)
+            glow = section(level, radius*0.90, 0.85)
+            cap = section(level, radius*1.09, 2.15)
+            connect(shale, cut, lip, tones[(index+j) % 4])
+            connect(shale, lip, split, tones[2])
+            connect(seam, split, glow, (255, 122, 29))
+            connect(shale, glow, cap, (72, 43, 38))
+            cut = cap
+        top = section(0.98, 0.65)
+        crown = section(1.0, 0.5, 1.0)
+        connect(shale, cut, top, tones[(index+len(breaks)) % 4])
+        connect(shale, top, crown, (182, 145, 109))
+        for j in range(1, len(rim)-1):
+            facet(shale, (170, 133, 94), crown[0], crown[j], crown[j+1])
+
+    ledge(0, (0, 1), (-11, 5), 103, 20, 12, (0.28, 0.59, 0.78))
+    ledge(1, (14, -3), (10, -14), 73, 12, 10, (0.36, 0.71))
+    ledge(2, (7, 13), (22, 12), 54, 14, 9, (0.47,))
+    ledge(3, (-11, -6), (-22, -8), 55, 13, 11, (0.55,))
+    ledge(4, (-6, 13), (-8, 9), 65, 14, 10, (0.32, 0.73))
+    ledge(5, (17, 5), (14, 6), 28, 14, 7, ())
+    ledge(6, (2, -17), (4, -18), 39, 12, 9, (0.52,))
+    ledge(7, (-16, 7), (-20, 14), 30, 10, 7, ())
+    shale.hang(model, "Strata", 2, STONE_MATTER)
+    model.layer("Cracks", seam.mesh(), GLOW, duration=2.1, strength=1.65, alpha=pulse(2.1, 0.4, 0.84))
+    model.body("Rubble", make_chips(19, 15, 42, 4.1, (131, 109, 87), 39, stretch=1.3, dark=(61, 55, 47)), STONE_MATTER, duration=2.1)
+    return model.build()
+
+
+# ---------------------------------------------------------------------------
+# Sword, dagger, mace, bow, curse and spirit skills
+# ---------------------------------------------------------------------------
+# Every skill has its own outline as well as its own colour, so that they stay apart in a crowded fight. The times follow the PoE2
+# effect definitions, the shapes are ours. Models that point somewhere point along +Y. Blood, sand, earth and smoke take the light
+# of the scene; only edges, sparks and magic glow.
+GORE = (0.52, 0.035, 0.03)
+GORE_MIST = (0.40, 0.030, 0.026)
+CRIMSON = (1.0, 0.13, 0.09)
+SAND = (0.98, 0.76, 0.44)
+SAND_DUST = (0.70, 0.56, 0.38)
+SHADE = (0.15, 0.19, 0.17)
+CORONA = (0.32, 0.76, 0.50)
+# The light of a sword skill: white with a breath of gold in the cut itself, pale gold where it thins out.
+BLADE_LIGHT = (1.0, 0.91, 0.76)
+BLADE_EDGE = (1.0, 0.76, 0.52)
+# The light of a shadow skill: emerald, and a pale green white in the cut itself.
+NIGHT = (0.24, 0.80, 0.46)
+NIGHT_LIGHT = (0.84, 1.0, 0.80)
+DREAD = (0.62, 0.24, 1.0)
+WHISPER = (0.55, 0.32, 0.92)
+ACID = (0.74, 0.86, 0.34)
+TO_Y = (-math.pi * 0.5, 0.0, 0.0)  # Turns a mesh built round +Z so that it runs along +Y.
+
+
+def tipped_over(mesh: Mesh, angles: Sequence[float] = TO_Y) -> Mesh:
+    turn = rot_matrix_xyz(*angles)
+    return [(tuple(sum(turn[3 * r + c] * p[c] for c in range(3)) for r in range(3)), uv, c4) for p, uv, c4 in mesh[0]], mesh[1]
+
+
+def shifted(mesh: Mesh, by: Sequence[float]) -> Mesh:
+    return [(tuple(a + b for a, b in zip(p, by)), uv, c) for p, uv, c in mesh[0]], mesh[1]
+
+
+def cone_directions(count: int, spread: float, seed: int, *, lift: float = 0.0) -> list[tuple[float, float, float]]:
+    """Directions round +Y, up to spread radians away from it. lift raises them all."""
+    found = []
+    for i in range(count):
+        a, off = i * 2.3999632297 + seed, spread * math.sqrt((i + 0.5) / count)
+        found.append(normalize3((math.sin(off) * math.cos(a), math.cos(off), math.sin(off) * math.sin(a) + lift)))
+    return found
+
+
+def make_flung(directions: Sequence[tuple[float, float, float]], start: float, length: float, width: float, seed: int, *, cells: tuple[int, int] = (1, 1),
+               tall: bool = False, near: int = 255, far: int = 255) -> Mesh:
+    """Cards thrown along directions, each turned about its own path. cells are the columns and rows of the texture; tall ones grow along V."""
+    rng = random.Random(seed)
+    meshes = []
+    for d in directions:
+        size, roll = rng.uniform(0.55, 1.0), rng.uniform(0.0, math.pi)
+        side = normalize3(cross3(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)))
+        up = cross3(side, d)
+        across = tuple((side[k] * math.cos(roll) + up[k] * math.sin(roll)) * width * size * 0.5 for k in range(3))
+        half, u, v = length * size * 0.5, rng.randrange(cells[0]) / cells[0], rng.randrange(cells[1]) / cells[1]
+        du, dv = 1.0 / cells[0], 1.0 / cells[1]
+        middle, reach = tuple(c * (start * rng.uniform(0.7, 1.0) + half) for c in d), tuple(c * half for c in d)
+        cell = (u + 0.03 * du, v + 0.03 * dv, u + 0.97 * du, v + 0.97 * dv)
+        meshes.append(make_card(middle, across, tuple(-c for c in reach), cell) if tall else make_card(middle, reach, across, cell, near, far))
+    return merged(meshes)
+
+
+def make_cone_sparks(count: int, spread: float, r_min: float, r_max: float, length: float, width: float, seed: int, *, lift: float = 0.0) -> Mesh:
+    """Streaks flying out round +Y, on two crossed cards each."""
+    rng = random.Random(seed)
+    meshes = []
+    for d in cone_directions(count, spread, seed, lift=lift):
+        side = normalize3(cross3(d, (0.0, 0.0, 1.0)))
+        r, half, wide = rng.uniform(r_min, r_max), length * rng.uniform(0.4, 1.0) * 0.5, width * rng.uniform(0.6, 1.2) * 0.5
+        for across in (side, cross3(side, d)):
+            meshes.append(make_card(tuple(c * r for c in d), tuple(c * half for c in d), tuple(c * wide for c in across), (0.02, 0.02, 0.48, 0.48)))
+    return merged(meshes)
+
+
+def make_crescent(radius: float, width: float, middle: float, turns: float, *, tall: float = 0.0, level: float = 1.0, front: float = 1.6, steps: int = 40,
+                  grain: tuple[float, float, float, float] | None = None) -> Mesh:
+    """The path of a blade round +Z: a hard outer edge that thins out inwards and towards both ends, fullest near its front.
+
+    middle and turns are turns from +X. tall adds a band standing on the edge, so that the cut also shows from the side.
+    grain = (u0, u1, v0, tiles) lays a texture whose grain runs along V into it.
+    """
+    parts = [((0.05, 0.0, 0.0), (0.0, 0.0, 1.0), (-0.30, 0.0, 0.55), (-1.0, 0.0, 0.0))]
+    if tall:
+        parts.append(((0.0, -1.0, 0.0), (0.0, 0.0, 0.8), (0.0, 1.0, 0.0)))
+    verts, tris = [], []
+    for rows in parts:
+        first, n = len(verts), len(rows)
+        for i in range(steps + 1):
+            k = i / steps
+            a, full = (middle + turns * (k - 0.5)) * math.tau, max(0.0, math.sin(math.pi * k ** front)) ** 0.8
+            for j, (inward, up, shown) in enumerate(rows):
+                r = radius + width * inward * full
+                uv = FLAT if grain is None else (grain[0] + (grain[1] - grain[0]) * j / (n - 1), grain[2] + grain[3] * k)
+                verts.append(((math.cos(a) * r, math.sin(a) * r, up * tall * full), uv, (255, 255, 255, round(255 * level * shown * full ** 0.6))))
+        for i in range(steps):
+            for j in range(n - 1):
+                p = first + i * n + j
+                tris += [(p, p + 1, p + n + 1), (p, p + n + 1, p + n)]
+    return verts, tris
+
+
+def make_spear(start: Sequence[float], end: Sequence[float], width: float, *, full: float = 0.7, level: float = 1.0, steps: int = 12,
+               bow: Sequence[float] = (0.0, 0.0, 0.0)) -> Mesh:
+    """A beam that swells from a point to its widest at full and closes to a point again, on two crossed ribbons. bow is how far its middle bends aside."""
+    axis = normalize3(tuple(b - a for a, b in zip(start, end)))
+    side = normalize3(cross3(axis, (0.0, 0.0, 1.0) if abs(axis[2]) < 0.9 else (1.0, 0.0, 0.0)))
+    verts, tris = [], []
+    for across in (side, cross3(side, axis)):
+        first = len(verts)
+        for i in range(steps + 1):
+            k = i / steps
+            size = (k / full) ** 0.8 if k < full else ((1.0 - k) / (1.0 - full)) ** 0.7
+            at = tuple(a + (b - a) * k + c * 4.0 * k * (1.0 - k) for a, b, c in zip(start, end, bow))
+            for s in (-1.0, 0.0, 1.0):
+                verts.append((tuple(at[j] + across[j] * s * width * 0.5 * size for j in range(3)), FLAT, (255, 255, 255, 0 if s else round(255 * level * min(1.0, k * 3.0)))))
+        for i in range(steps):
+            for j in range(2):
+                p = first + i * 3 + j
+                tris += [(p, p + 1, p + 4), (p, p + 4, p + 3)]
+    return verts, tris
+
+
+def make_plumes(stems: Sequence[tuple[Sequence[float], Sequence[float], float, float]]) -> Mesh:
+    """Jets of vapour, given as (foot, way, length, width): a puff of smoke drawn out along the way, on two crossed cards, with nothing sharp at either end."""
+    meshes = []
+    for foot, way, long, wide in stems:
+        side = normalize3(cross3(way, (0.0, 0.0, 1.0) if abs(way[2]) < 0.9 else (1.0, 0.0, 0.0)))
+        for across in (side, cross3(way, side)):
+            verts, tris = [], []
+            for row, (along, width, level) in enumerate(((0.0, 0.50, 0.0), (0.16, 0.80, 0.9), (0.45, 1.0, 1.0), (0.74, 0.95, 0.5), (1.0, 0.75, 0.0))):
+                for s, u in ((-0.5, 0.0), (0.5, 1.0)):
+                    verts.append((tuple(foot[k] + way[k] * long * along + across[k] * s * wide * width for k in range(3)), (u, 1.0 - along), (255, 255, 255, round(255 * level))))
+                if row:
+                    a = 2 * row - 2
+                    tris += [(a, a + 1, a + 2), (a + 1, a + 3, a + 2)]
+            meshes.append((verts, tris))
+    return merged(meshes)
+
+
+def make_ring(inner: float, outer: float, z: float, rough: float, *, segments: int = 56) -> Mesh:
+    """A soft flat ring that takes its shape from the corners alone."""
+    ring = make_expanding_ring(inner, outer, segments=segments, z_height=z, jagged_outer=rough, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
+    return [(p, FLAT, c) for p, _, c in ring[0]], ring[1]
+
+
+def make_dagger(at: Sequence[float], aim: tuple[float, float, float], size: float) -> Mesh:
+    """A short straight blade with a dark grip, point along aim."""
+    bright, dark = (232, 238, 250), (96, 102, 118)
+    point = lambda along: tuple(a + d * along * size for a, d in zip(at, aim))
+    return merged([make_beam(point(-0.02), point(0.72), ((0.0, 0.095 * size, dark), (0.04, 0.10 * size, bright), (0.70, 0.075 * size, bright), (1.0, 0.0, bright)), 4),
+                   make_beam(point(-0.06), point(0.0), ((0.0, 0.17 * size, dark), (1.0, 0.17 * size, dark)), 4),
+                   make_beam(point(-0.34), point(-0.06), ((0.0, 0.05 * size, (70, 52, 40)), (1.0, 0.045 * size, (84, 62, 46))), 5)])
+
+
+def make_fine_cuts(count: int, radius: float, middle: float, turns: float, *, width: float = 1.8, depth: float = 27.0, seed: int = 3) -> Mesh:
+    """The thin lines inside the path of a blade, each one shorter and paler than the one outside it."""
+    cuts = []
+    for i, (_, r, e) in enumerate(scatter(count, seed)):
+        k = (i + 0.5 * e) / count
+        cuts.append(tinted(make_crescent(radius - 5.0 - depth * k, width * (1.15 - 0.5 * k), middle + 0.03 * (r - 0.5), turns * (0.95 - 0.45 * k)), *(0.9 - 0.5 * k,) * 3))
+    return merged(cuts)
+
+
+def build_eviscerate() -> bytes:
+    """One cut of Eviscerate round the player, laid flat: the runtime tips it to the stance the player lands in. A crescent of white gold wider than the player is tall, filled with light behind the edge, is gone before the cut after next. A hair-thin trace and a few sparks hang on, so that a chain weaves a web of gold lines."""
+    model = EffectModel("Eviscerate", loop=False)
+    end = SHOW_SEC["kEviscerateSec"]
+    model.layer("Edge", merged([make_crescent(138.0, 11.0, 0.25, 0.70, tall=3.4), make_fine_cuts(6, 138.0, 0.25, 0.66, width=2.8, depth=44.0)]), GLOW, duration=0.21, strength=2.9, tint=BLADE_LIGHT, spin=(0.0, 0.0, 0.05),
+                alpha=[(0.0, 0.7), (0.015, 1.0), (0.09, 0.8), (0.21, 0.0)])
+    model.layer("Body", make_crescent(136.0, 58.0, 0.27, 0.60, front=1.9), GLOW, duration=0.17, strength=0.95, tint=BLADE_EDGE, soft=6.0, spin=(0.0, 0.0, 0.05),
+                alpha=[(0.0, 0.5), (0.015, 1.0), (0.07, 0.6), (0.17, 0.0)])
+    model.layer("Sheen", make_crescent(137.0, 84.0, 0.25, 0.68, grain=(0.05, 0.60, 0.0, 2.2)), SWIRL, duration=0.34, strength=1.7, tint=BLADE_EDGE, soft=6.0, spin=(0.0, 0.0, 0.07),
+                alpha=[(0.0, 0.4), (0.02, 1.0), (0.12, 0.55), (0.34, 0.0)])
+    model.layer("Trace", make_crescent(140.0, 3.4, 0.25, 0.60, tall=1.6), GLOW, duration=end, strength=1.4, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.08, 0.2), (0.17, 0.9), (0.36, 0.5), (end, 0.0)])
+    model.layer("Sparks", make_cone_sparks(20, 1.9, 70.0, 158.0, 7.4, 2.4, 7, lift=0.15), SPARKS, duration=0.5, strength=2.5, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.02, 1.0), (0.24, 0.7), (0.5, 0.0)],
+                scale=[(0.0, 0.66), (0.14, 0.98), (0.5, 1.14)], move=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.0, 0.0, -18.0))])
+    return build_show(model, "kEviscerateSec")
+
+
+def build_engage_riposte() -> bytes:
+    """The answer to a blocked blow: a golden thrust along +Y whose air bursts in rings to radius 100. Origin at the point of contact, chest high."""
+    model = EffectModel("EngageRiposte", loop=False)
+    end, gold = SHOW_SEC["kEngageRiposteSec"], (1.0, 0.80, 0.40)
+    model.layer("Thrust", merged([make_spear((0.0, -84.0, 0.0), (0.0, 116.0, 0.0), 13.0), tinted(make_spear((0.0, -70.0, 0.0), (0.0, 104.0, 0.0), 44.0), 0.28, 0.24, 0.16)]), GLOW,
+                duration=0.21, strength=2.6, tint=paled(gold, 0.55), alpha=[(0.0, 1.0), (0.05, 1.0), (0.12, 0.45), (0.21, 0.0)], move=[(0.0, (0.0, -22.0, 0.0)), (0.05, (0.0, 0.0, 0.0)), (0.21, (0.0, 10.0, 0.0))])
+    model.layer("Flash", merged([make_star(17, 66.0, 4.4, 9), make_glow_ball(64.0, 64.0, 0.0)]), GLOW, duration=0.20, strength=1.7, tint=paled(gold, 0.45), soft=6.0,
+                alpha=[(0.0, 0.8), (0.03, 1.0), (0.09, 0.5), (0.20, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.20, 1.15)])
+    for part, (at, wide, last, level, seed) in enumerate(((-26.0, 34.0, 0.30, 1.0, 4), (12.0, 58.0, 0.38, 0.9, 11), (52.0, 84.0, 0.46, 0.75, 19))):
+        lines, air = make_gusts(5, wide, 0.0, 22.0, seed, turns=(0.16, 0.30), rise=5.0, thin=0.8, play=0.10, flare=-9.0)
+        begin = 0.012 * part
+        add_gusts(model, f"Ring{part}", (tipped_over(lines), tipped_over(air)), tint=paled(gold, 0.35), strength=1.5 * level, soft=6.0, line=0.8, duration=last,
+                  alpha=[(0.0, 0.0), (begin + 0.02, 1.0), (last * 0.45, 0.6), (last, 0.0)], scale=[(0.0, 0.25), (0.08 + begin, 0.86), (last, 1.06)],
+                  move=[(0.0, (0.0, at - 34.0, 0.0)), (0.09, (0.0, at, 0.0)), (last, (0.0, at + 12.0, 0.0))])
+    add_gusts(model, "Wave", make_gusts(9, 96.0, 0.0, 26.0, 7, turns=(0.12, 0.22), rise=7.0, thin=0.8, play=0.10), tint=STEEL, strength=1.1, soft=6.0, line=0.6, duration=0.44,
+              alpha=[(0.0, 0.0), (0.03, 1.0), (0.18, 0.6), (0.44, 0.0)], scale=[(0.0, 0.14), (0.08, 0.66), (0.18, 0.94), (0.44, 1.05)], spin=(0.0, 0.0, 0.05))
+    model.layer("Sparks", make_cone_sparks(34, 1.0, 30.0, 122.0, 22.0, 2.6, 6, lift=0.08), SPARKS, duration=0.44, strength=3.4, tint=gold,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.8), (0.44, 0.0)], scale=[(0.0, 0.20), (0.07, 0.72), (0.18, 1.0), (0.44, 1.14)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.18, (0.0, 0.0, 0.0)), (0.44, (0.0, 0.0, -15.0))])
+    model.layer("Embers", make_cone_sparks(20, 1.5, 34.0, 100.0, 4.0, 2.4, 14, lift=0.4), SPARKS, duration=end, strength=3.0, tint=paled(gold, 0.1),
+                alpha=[(0.0, 0.0), (0.06, 1.0), (0.6, 0.8), (end, 0.0)], scale=[(0.0, 0.2), (0.14, 0.86), (end, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.22, (0.0, 0.0, 9.0)), (end, (0.0, 0.0, -56.0))])
+    model.layer("Dust", raised(make_puffs(10, 58.0, 54.0, 5, squash=0.42, tip=0.3, flat=4), -52.0), SMOKE, duration=end, strength=1.3, tint=(0.60, 0.54, 0.46), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.07, 0.50), (0.4, 0.34), (end, 0.0)], scale=[(0.0, 0.62), (0.2, 0.96), (end, 1.15)])
+    return build_show(model, "kEngageRiposteSec")
+
+
+def build_sand_disc() -> bytes:
+    """Sandblast while it turns: a low disc of driven sand of radius 100 round the player. Origin on the floor. It stays below the eyes."""
+    model = EffectModel("SandDisc", loop=True)
+    floor = make_ragged_disc(101.0, 2.0, 4.6, 5, spokes=72, reach=0.20, middle=0.20, uneven=0.55)
+    model.layer("Floor", floor, FROST_GRAIN, duration=1.9, strength=1.7, tint=SAND, cover=True, lit=0.85, alpha=[(0.0, 0.85), (1.9, 0.85)], spin=(0.0, 0.0, 1.0))
+    for part, (turn, z, radius, level, seed) in enumerate(((0.52, 9.0, 99.0, 1.0, 4), (0.68, 24.0, 90.0, 0.85, 9), (0.44, 42.0, 97.0, 0.65, 15))):
+        lines, air = make_gusts(5, radius, z, 32.0, seed, turns=(0.22, 0.46), rise=8.0, thin=0.7, play=0.42, flare=9.0)
+        add_gusts(model, f"Air{part}", (turned_in(lines), turned_in(air)), tint=SAND, strength=0.72 * level, soft=8.0, line=0.35, one_sided=True, duration=turn,
+                  alpha=[(0.0, 1.0), (turn, 1.0)], spin=(0.0, 0.0, 1.0))
+    for part, turn in enumerate((0.95, 1.30)):
+        puffs = lifted(make_puffs(15, 90.0, 54.0, 4 + 9 * part, squash=0.46, tip=0.3, flat=5), 15.0)
+        model.layer(f"Dust{part}", puffs, SMOKE, duration=turn, strength=1.7, tint=SAND_DUST, soft=12.0, cover=True, lit=0.85, haze=True,
+                    alpha=[(0.0, 0.0), (turn * 0.3, 0.85), (turn * 0.65, 0.72), (turn, 0.0)], spin=(0.0, 0.0, 0.70), scale=[(0.0, 0.74), (turn, 1.08)],
+                    move=[(0.0, (0.0, 0.0, -3.0)), (turn, (0.0, 0.0, 9.0))])
+    for part, (turn, count, low, high, seed) in enumerate(((0.50, 46, 4.0, 40.0, 8), (0.72, 34, 14.0, 62.0, 21))):
+        streaks = merged([make_sweep(((r - 0.9, z), (r, z), (r + 0.9, z)), a / math.tau, -(0.02 + 0.045 * e), head=0.0, power=1.0, steps=4)
+                          for (a, k, e) in scatter(count, seed) for r, z in ((44.0 + 56.0 * k, low + (high - low) * ((a * 7.3) % 1.0)),)])
+        model.layer(f"Grit{part}", streaks, GLOW, duration=turn, strength=1.5, tint=paled(SAND, 0.25), alpha=[(0.0, 0.8), (turn, 0.8)], spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_sand_burst() -> bytes:
+    """Sandblast let go: the sand flies out to radius 100 and settles."""
+    model = EffectModel("SandBurst", loop=False)
+    end = SHOW_SEC["kSandBurstSec"]
+    grow_out = [(0.0, 0.32), (0.08, 0.76), (0.20, 1.0), (end, 1.12)]
+    for part, (z, last, level, seed) in enumerate(((10.0, 0.50, 1.0, 6), (30.0, 0.62, 0.8, 15), (54.0, 0.46, 0.55, 23))):
+        add_gusts(model, f"Air{part}", make_gusts(9, 98.0, z, 36.0, seed, turns=(0.16, 0.28), rise=8.0, thin=0.8, play=0.16, flare=12.0), tint=SAND, strength=1.35 * level, soft=8.0, line=0.5, duration=last,
+                  alpha=[(0.0, 0.0), (0.03, 1.0), (last * 0.45, 0.6), (last, 0.0)], scale=[(0.0, 0.30), (0.08, 0.76), (last, 1.05)], spin=(0.0, 0.0, 0.34))
+    for part, (count, size, last, seed) in enumerate(((15, 62.0, end, 4), (12, 50.0, 0.9, 17))):
+        model.layer(f"Dust{part}", lifted(make_puffs(count, 84.0, size, seed, squash=0.55, tip=0.35, flat=5), 18.0 + 14.0 * part), SMOKE, duration=last, strength=1.7, tint=SAND_DUST, soft=12.0,
+                    cover=True, lit=0.85, haze=True, alpha=[(0.0, 0.0), (0.05, 0.85), (0.35, 0.60), (last, 0.0)], scale=[(0.0, 0.34), (0.10, 0.80), (0.26, 1.0), (last, 1.18)], spin=(0.0, 0.0, 0.10))
+    model.layer("Fan", make_splash_crown(26, 92.0, 40.0, 0.9, 5), SPLASH, duration=0.42, strength=1.3, tint=SAND, soft=4.0, cover=True, lit=0.8, haze=True,
+                alpha=[(0.0, 0.0), (0.03, 0.9), (0.18, 0.8), (0.42, 0.0)], scale=[(0.0, 0.32), (0.08, 0.76), (0.20, 1.0), (0.42, 1.08)])
+    grit = make_spark_debris_cloud(56, 24.0, 112.0, 5.0, 70.0, 8.0, 1.9, WHITE, WHITE, 8)
+    model.layer("Grit", grit, SPARKS, duration=0.95, strength=1.7, tint=paled(SAND, 0.15), alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.8), (0.95, 0.0)], scale=grow_out[:3] + [(0.95, 1.10)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 6.0)), (0.95, (0.0, 0.0, -48.0))])
+    return build_show(model, "kSandBurstSec")
+
+
+def build_shock_awe() -> bytes:
+    """Shock and Awe taken up: lightning runs down the sword into the body and out over the floor. Origin in the chest, the floor is 78 below."""
+    model = EffectModel("ShockAwe", loop=False)
+    end, hit = SHOW_SEC["kShockAweSec"], 0.06
+    main = make_bolt_path((14.0, -6.0, 190.0), (0.0, 0.0, 6.0), 0.05, 5, levels=6)
+    second = make_bolt_path((-22.0, 10.0, 170.0), (3.0, 2.0, 0.0), 0.07, 17, levels=6)
+    keys = [(0.0, 0.6), (hit, 1.0), (0.10, 0.30), (0.14, 0.9), (0.20, 0.35), (0.30, 0.0)]
+    model.layer("Bolt", merged([make_bolt_ribbon(main, 7.0, fade_in=0.2), tinted(make_bolt_ribbon(main[::2], 30.0, fade_in=0.2), 0.20, 0.19, 0.30),
+                                make_bolt_branches(main, 5, 60.0, 3.0, 5)]), GLOW, duration=0.30, strength=2.6, tint=PALE_VOLT, alpha=keys)
+    model.layer("Late", merged([make_bolt_ribbon(second, 4.4, fade_in=0.2), tinted(make_bolt_ribbon(second[::2], 18.0, fade_in=0.2), 0.18, 0.17, 0.27)]), GLOW, duration=0.42, strength=2.2, tint=ARC_VOLT,
+                alpha=[(0.0, 0.0), (0.09, 0.0), (0.11, 1.0), (0.17, 0.3), (0.24, 0.8), (0.30, 0.2), (0.34, 0.5), (0.42, 0.0)])
+    model.layer("Core", make_glow_ball(110.0, 110.0, 0.0), GLOW, duration=0.34, strength=1.3, tint=PALE_VOLT, soft=16.0, haze=True,
+                alpha=[(0.0, 0.2), (hit, 1.0), (0.13, 0.45), (0.17, 0.7), (0.34, 0.0)], scale=[(0.0, 0.4), (hit, 1.0), (0.34, 0.8)])
+    for part, (seed, windows) in enumerate(((4, ((0.05, 0.15, 1.0), (0.24, 0.32, 0.8))), (9, ((0.13, 0.24, 1.0), (0.36, 0.44, 0.7))), (15, ((0.22, 0.34, 0.9), (0.50, 0.58, 0.8))))):
+        last = windows[-1][1] + 0.03
+        nest = merged([make_arc_ball(15, 62.0 + 6.0 * part, 2.3, seed), tinted(make_arc_ball(15, 62.0 + 6.0 * part, 13.0, seed, levels=3), 0.16, 0.15, 0.25)])
+        model.layer(f"Arcs{part}", nest, GLOW, duration=last, strength=2.1, tint=ARC_VOLT, alpha=crackle(*windows, end=last))
+    runners = raised(merged([make_floor_runners(9, 12.0, 120.0, 2.8, 5), tinted(make_floor_runners(9, 12.0, 120.0, 15.0, 5, levels=4), 0.15, 0.14, 0.22)]), -76.0)
+    model.layer("Runners", runners, GLOW, duration=0.46, strength=1.7, tint=ARC_VOLT, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (0.13, 0.35), (0.18, 0.9), (0.28, 0.2), (0.33, 0.5), (0.46, 0.0)])
+    model.layer("Floor", make_impact_disc(130.0, -75.0), GLOW, duration=0.60, strength=0.7, tint=VIOLET, soft=8.0, alpha=[(0.0, 0.0), (hit, 1.0), (0.2, 0.5), (0.60, 0.0)])
+    model.layer("Ring", torn_ring(make_ring(90.0, 106.0, 0.0, 6.0), 3), GLOW, duration=0.36, strength=0.55, tint=ARC_VOLT, at=(0.0, 0.0, -73.0), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.36, 0.0)],
+                scale=[(0.0, 0.15), (hit, 0.15), (0.16, 0.86), (0.36, 1.12)])
+    sparks = make_spark_debris_cloud(34, 20.0, 92.0, -40.0, 70.0, 10.0, 2.4, WHITE, (225, 225, 255, 215), 4)
+    model.layer("Sparks", sparks, SPARKS, duration=end, strength=2.8, tint=(0.78, 0.80, 1.0), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.4, 0.8), (end, 0.0)],
+                scale=[(0.0, 0.15), (hit, 0.15), (0.2, 0.85), (end, 1.12)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -44.0))])
+    return build_show(model, "kShockAweSec")
+
+
+def build_rend_dash() -> bytes:
+    """The path of a rending dash, 200 long along +Y with its middle at the origin, chest high: three gold cuts through the air, the dust they raise and a little of the blood they draw."""
+    model = EffectModel("RendDash", loop=False)
+    end = SHOW_SEC["kRendDashSec"]
+    cuts = (((-7.0, -104.0, -10.0), (3.0, 110.0, 6.0), (5.0, 0.0, 15.0), 5.4, 1.0), ((10.0, -92.0, 12.0), (-5.0, 92.0, -3.0), (-9.0, 0.0, -9.0), 3.6, 0.7))
+    model.layer("Edge", merged([tinted(make_spear(a, b, w, full=0.80, bow=c), k, k, k) for a, b, c, w, k in cuts]), GLOW, duration=0.19, strength=2.4, tint=BLADE_LIGHT,
+                alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.19, 0.0)])
+    model.layer("Glow", merged([make_spear(a, b, w * 7.0, full=0.74, bow=c) for a, b, c, w, k in cuts]), GLOW, duration=0.36, strength=0.55, tint=BLADE_EDGE,
+                alpha=[(0.0, 0.5), (0.04, 1.0), (0.16, 0.45), (0.36, 0.0)])
+    lanes = []
+    for i, (a, r, e) in enumerate(scatter(8, 7)):
+        x, z = math.cos(a) * 17.0 * r, math.sin(a) * 17.0 * r
+        y, half, wide = -78.0 + 156.0 * ((i * 0.618) % 1.0), 30.0 + 18.0 * e, 9.0 + 8.0 * e
+        row, tilt = i % 4, e * 3.0
+        lanes.append(make_card((x, y, z), (0.0, half, 0.0), (math.cos(tilt) * wide, 0.0, math.sin(tilt) * wide), (0.0, row / 4 + 0.01, 1.0, row / 4 + 0.24)))
+    model.layer("Blood", merged(lanes), STREAMS, duration=0.78, strength=2.1, tint=GORE, cover=True, lit=0.6, soft=3.0, alpha=[(0.0, 0.0), (0.04, 1.0), (0.30, 0.85), (0.78, 0.0)],
+                move=[(0.0, (0.0, -8.0, 0.0)), (0.12, (0.0, 0.0, 0.0)), (0.35, (0.0, 3.0, -4.0)), (0.78, (0.0, 4.0, -24.0))])
+    drops = []
+    for i, (a, r, e) in enumerate(scatter(24, 12)):
+        at, half = (math.cos(a) * 22.0 * r, -98.0 + 196.0 * ((i * 0.618 + 0.1) % 1.0), math.sin(a) * 16.0 * r), 0.9 + 1.4 * e
+        drops += [make_card(at, (half, 0.0, 0.0), (0.0, 0.0, half * 1.7), (0.02, 0.02, 0.48, 0.48)), make_card(at, (0.0, half * 1.5, 0.0), (0.0, 0.0, half * 1.2), (0.02, 0.02, 0.48, 0.48))]
+    model.layer("Drops", merged(drops), SPARKS, duration=end, strength=1.6, tint=GORE, cover=True, lit=0.6, alpha=[(0.0, 0.0), (0.05, 1.0), (0.6, 0.9), (end, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 3.0)), (0.45, (0.0, 0.0, -9.0)), (end, (0.0, 0.0, -46.0))])
+    for part, (y, last, seed) in enumerate(((-70.0, 0.44, 4), (0.0, 0.52, 9), (66.0, 0.60, 15))):
+        lines, air = make_gusts(4, 17.0 + 4.0 * part, 0.0, 26.0, seed, turns=(0.3, 0.5), rise=9.0, thin=0.35, play=0.2, flare=-3.0)
+        add_gusts(model, f"Wind{part}", (tipped_over(lines), tipped_over(air)), tint=(1.0, 0.84, 0.66), strength=0.9, soft=4.0, line=0.4, duration=last, spin=(0.0, 0.35, 0.0),
+                  alpha=[(0.0, 0.0), (0.02 + 0.02 * part, 0.9), (last * 0.5, 0.5), (last, 0.0)], scale=[(0.0, 0.6), (last, 1.5)], at=(0.0, y, 0.0),
+                  move=[(0.0, (0.0, y - 14.0, 0.0)), (last, (0.0, y + 8.0, 0.0))])
+    model.layer("Mist", merged([shifted(make_puffs(3, 9.0, 34.0, 6 + i, squash=0.7), (0.0, y, 0.0)) for i, y in enumerate((-66.0, -22.0, 22.0, 66.0))]), SMOKE, duration=0.85, strength=1.2, tint=(0.56, 0.51, 0.45),
+                cover=True, lit=0.75, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.06, 0.48), (0.3, 0.30), (0.85, 0.0)])
+    return build_show(model, "kRendDashSec")
+
+
+def build_herald_blood() -> bytes:
+    """Herald of Blood and Gore: a body bursts. Gouts and torn sheets of blood to radius 100, a red wave on the floor, drops and a mist that hangs. Origin at the feet."""
+    model = EffectModel("HeraldBlood", loop=False)
+    end, heart = SHOW_SEC["kHeraldBloodSec"], 46.0
+    grow_out = [(0.0, 0.30), (0.04, 0.66), (0.10, 0.90), (0.30, 1.0)]
+    model.layer("Flash", raised(merged([make_star(15, 60.0, 4.6, 7), make_glow_ball(120.0, 120.0, 0.0)]), heart), GLOW, duration=0.16, strength=1.5, tint=paled(CRIMSON, 0.30), soft=14.0,
+                alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.35), (0.16, 0.0)])
+    model.layer("Skin", raised(make_torn_shell(14, 84.0, 74.0, 0.75, 5, low=-0.30, high=0.85), heart), FILM, duration=0.34, strength=2.4, tint=GORE, soft=5.0, cover=True, lit=0.55,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.12, 0.95), (0.20, 0.5), (0.34, 0.0)], scale=[(0.0, 0.30), (0.04, 0.72), (0.10, 0.95), (0.34, 1.14)], at=(0.0, 0.0, 0.0))
+    model.layer("Gouts", raised(make_gouts(18, 86.0, 52.0, 5.0, 2, 3, low=-0.35), heart), LIQUID, duration=0.28, strength=1.5, tint=GORE, soft=8.0, cover=True, lit=0.6, haze=True,
+                alpha=[(0.0, 0.6), (0.03, 1.0), (0.11, 0.85), (0.28, 0.0)], scale=[(0.0, 0.62), (0.05, 0.90), (0.28, 1.12)])
+    model.layer("Streams", raised(make_gouts(20, 104.0, 26.0, 12.0, 4, 11, low=-0.25), heart), STREAMS, duration=0.62, strength=2.1, tint=GORE, soft=5.0, cover=True, lit=0.6,
+                alpha=[(0.0, 0.0), (0.03, 1.0), (0.22, 0.9), (0.62, 0.0)], scale=[(0.0, 0.62), (0.07, 0.92), (0.62, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 0.0, 0.0)), (0.62, (0.0, 0.0, -34.0))])
+    model.layer("Runs", make_floor_gouts(11, 8.0, 98.0, 46.0, 2), LIQUID, duration=end, strength=1.1, tint=GORE, cover=True, lit=0.75,
+                alpha=[(0.0, 0.0), (0.05, 0.95), (0.6, 0.85), (end, 0.0)], scale=grow_out + [(end, 1.02)])
+    model.layer("Crown", make_splash_crown(26, 92.0, 34.0, 0.8, 8), SPLASH, duration=0.44, strength=1.25, tint=GORE, soft=4.0, cover=True, lit=0.6, haze=True,
+                alpha=[(0.0, 0.0), (0.04, 0.95), (0.18, 0.9), (0.44, 0.0)], scale=grow_out)
+    model.layer("Wave", torn_ring(make_ring(80.0, 102.0, 4.0, 8.0), 7), GLOW, duration=0.34, strength=0.42, tint=CRIMSON, alpha=[(0.0, 0.0), (0.03, 1.0), (0.14, 0.6), (0.34, 0.0)], scale=grow_out)
+    model.layer("Drops", raised(make_drops(40, 40.0, 108.0, 9.0, 7), heart), DROPS, duration=1.0, strength=1.6, tint=GORE, soft=3.0, cover=True, lit=0.6,
+                alpha=[(0.0, 0.0), (0.04, 1.0), (0.6, 0.9), (1.0, 0.0)], scale=[(0.0, 0.70), (0.08, 0.90), (1.0, 1.06)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 9.0)), (0.5, (0.0, 0.0, -20.0)), (1.0, (0.0, 0.0, -96.0))])
+    model.layer("Mist", raised(make_puffs(11, 50.0, 88.0, 5, flat=2), heart - 4.0), SMOKE, duration=end, strength=1.3, tint=(0.42, 0.06, 0.05), soft=14.0, cover=True, lit=0.8, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 0.62), (0.3, 0.42), (0.8, 0.18), (end, 0.0)], scale=[(0.0, 0.66), (0.10, 0.94), (end, 1.20)])
+    return build_show(model, "kHeraldBloodSec")
+
+def build_smoke_screen() -> bytes:
+    """Smoke Screen going off, radius 100: the air is drawn in for an instant, then a wall of dark smoke rolls out and hangs. Origin on the floor."""
+    model = EffectModel("SmokeScreen", loop=False)
+    end, hit = SHOW_SEC["kSmokeScreenSec"], 0.07
+    add_gusts(model, "Draw", make_gusts(8, 92.0, 0.0, 26.0, 4, turns=(0.14, 0.24), rise=16.0, thin=0.8, play=0.2), tint=(0.60, 0.74, 0.66), strength=1.4, soft=6.0, line=0.5, duration=0.12,
+              alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 0.8), (0.12, 0.0)], scale=[(0.0, 1.0), (hit, 0.26), (0.12, 0.16)], at=(0.0, 0.0, 40.0), spin=(0.0, 0.0, 0.10))
+    late = lambda *keys: [(0.0, 0.0), (hit - 0.01, 0.0), *keys]
+    model.layer("Pop", make_glow_ball(104.0, 90.0, 40.0), GLOW, duration=0.24, strength=0.55, tint=(0.46, 0.90, 0.62), soft=14.0, alpha=late((hit, 1.0), (0.12, 0.45), (0.24, 0.0)))
+    for part, (count, spread, size, high, shade, last, seed) in enumerate(((22, 50.0, 108.0, 50.0, 1.0, end, 5), (22, 84.0, 88.0, 28.0, 0.78, end - 0.35, 14))):
+        model.layer(f"Smoke{part}", lifted(make_puffs(count, spread, size, seed, squash=0.72, tip=0.4, flat=3), high), SMOKE, duration=last, strength=2.0, tint=tuple(c * shade for c in SHADE),
+                    cover=True, lit=0.55, haze=True, soft=14.0, alpha=late((hit + 0.03, 1.0), (0.45, 1.0), (1.0, 0.62), (last, 0.0)),
+                    scale=[(0.0, 0.18), (hit, 0.18), (0.16, 0.74), (0.34, 0.96), (last, 1.18)], spin=(0.0, 0.0, 0.10 - 0.18 * part), move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 14.0))])
+    wisps = lifted(make_wisp_cards_ring(9, 74.0, 74.0, 30.0, WHITE), 0.0)
+    model.layer("Curl", wisps, WISPS, duration=1.15, strength=1.1, tint=(0.32, 0.74, 0.48), soft=8.0, alpha=late((0.12, 0.9), (0.5, 0.45), (1.15, 0.0)),
+                scale=[(0.0, 0.2), (hit, 0.2), (0.2, 0.86), (1.15, 1.12)], spin=(0.0, 0.0, 0.22))
+    add_gusts(model, "Wave", make_gusts(9, 98.0, 12.0, 24.0, 8, turns=(0.13, 0.22), rise=7.0, thin=0.8, play=0.08), tint=(0.60, 0.82, 0.70), strength=1.0, soft=8.0, line=0.5, duration=0.62,
+              alpha=late((hit + 0.02, 1.0), (0.26, 0.55), (0.62, 0.0)), scale=[(0.0, 0.12), (hit, 0.12), (0.18, 0.80), (0.62, 1.04)], spin=(0.0, 0.0, -0.08))
+    return build_show(model, "kSmokeScreenSec")
+
+
+def build_smoke_cloak() -> bytes:
+    """While the smoke hides the player: thin dark strands turn round the body. Radius 50, origin at the feet. It leaves the face free for first person."""
+    model = EffectModel("SmokeCloak", loop=True)
+    for part, (turn, high, spread, seed) in enumerate(((2.6, 16.0, 34.0, 4), (3.4, 46.0, 26.0, 9), (2.1, 74.0, 22.0, 17))):
+        model.layer(f"Smoke{part}", lifted(make_puffs(9, spread, 48.0, seed, squash=0.9, tip=0.3), high), SMOKE, duration=turn, strength=1.8, tint=SHADE, cover=True, lit=0.55, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (turn * 0.3, 0.75), (turn * 0.65, 0.62), (turn, 0.0)], spin=(0.0, 0.0, 0.45), move=[(0.0, (0.0, 0.0, -6.0)), (turn, (0.0, 0.0, 14.0))],
+                    scale=[(0.0, 0.85), (turn, 1.12)])
+    for part, (turn, z, radius, seed) in enumerate(((1.5, 20.0, 44.0, 5), (1.9, 58.0, 34.0, 12))):
+        add_gusts(model, f"Strand{part}", make_gusts(3, radius, z, 16.0, seed, turns=(0.34, 0.52), rise=9.0, thin=0.5, play=0.25), tint=(0.32, 0.72, 0.48), strength=0.75, soft=6.0, line=0.35,
+                  duration=turn, alpha=[(0.0, 1.0), (turn, 1.0)], spin=(0.0, 0.0, 1.0 - 2.0 * part))
+    return model.build()
+
+
+def make_corona(count: int, inner: float, length: float, width: float, seed: int) -> Mesh:
+    """Uneven rays standing on a circle in the XY plane, bright at the foot."""
+    rng = random.Random(seed)
+    verts, tris = [], []
+    for i in range(count):
+        a, long, half = (i + rng.uniform(-0.35, 0.35)) / count * math.tau, length * rng.uniform(0.35, 1.0) ** 1.3, width * rng.uniform(0.6, 1.2) * 0.5
+        c, s, lean, b = math.cos(a), math.sin(a), rng.uniform(-0.12, 0.12), len(verts)
+        verts += [((c * inner - s * half, s * inner + c * half, 0.0), FLAT, WHITE), ((c * inner + s * half, s * inner - c * half, 0.0), FLAT, WHITE),
+                  ((math.cos(a + lean) * (inner + long), math.sin(a + lean) * (inner + long), 0.0), FLAT, (255, 255, 255, 0))]
+        tris.append((b, b + 1, b + 2))
+    return verts, tris
+
+
+def make_disc(radius: float, z: float, edge: float, *, steps: int = 40) -> Mesh:
+    """A plain filled circle that closes softly over its last edge units."""
+    verts, tris = [((0.0, 0.0, z), FLAT, WHITE)], []
+    for i in range(steps):
+        a = i / steps * math.tau
+        verts += [((math.cos(a) * (radius - edge), math.sin(a) * (radius - edge), z), FLAT, WHITE), ((math.cos(a) * radius, math.sin(a) * radius, z), FLAT, (255, 255, 255, 0))]
+        p, q = 1 + 2 * i, 1 + 2 * ((i + 1) % steps)
+        tris += [(0, p, q), (p, p + 1, q + 1), (p, q + 1, q)]
+    return verts, tris
+
+
+SUN_HEIGHT = 178.0  # The dark sun hangs well over the head: out of the way of the eyes in first person, in sight in third.
+
+
+def add_dark_sun(model: EffectModel, radius: float, *, timing: dict, level: float = 1.0) -> list[int]:
+    """The black disc and the light that escapes round its rim, to be turned to the camera."""
+    fan = merged([tinted(make_corona(54, radius * 0.94, radius * 1.5, radius * 0.17, 5), 0.8, 0.8, 0.8), make_corona(13, radius * 0.94, radius * 2.6, radius * 0.12, 11)])
+    return [model.layer("SunHalo", make_ring(radius * 0.55, radius * 2.5, 0.0, 0.0, segments=44), GLOW, strength=0.26 * level, tint=CORONA, **timing),
+            model.layer("SunRays", fan, GLOW, strength=0.45 * level, tint=paled(CORONA, 0.15), **timing),
+            model.layer("SunRim", make_ring(radius * 0.93, radius * 1.17, 0.2, 0.0, segments=44), GLOW, strength=1.25 * level, tint=paled(CORONA, 0.45), **timing),
+            model.layer("SunDisc", make_disc(radius, 0.6, 1.0), GLOW, strength=0.02, tint=(0.03, 0.07, 0.05), cover=True, lit=0.0, **timing)]
+
+
+def build_eclipse_on() -> bytes:
+    """Eclipse called down: a dark sun opens over the head, its light breaks out to all sides and a shadow runs over the floor. Origin at the feet."""
+    model = EffectModel("EclipseOn", loop=False)
+    end = SHOW_SEC["kEclipseOnSec"]
+    faced = add_dark_sun(model, 21.0, timing=dict(duration=end, alpha=[(0.0, 0.0), (0.05, 0.8), (0.30, 1.0), (end - 0.5, 1.0), (end, 0.0)],
+                                                 scale=[(0.0, 0.05), (0.16, 1.45), (0.34, 0.94), (0.5, 1.0), (end, 0.72)]), level=1.25)
+    faced.append(model.layer("SunFlare", merged([make_star(17, 104.0, 5.0, 11), make_glow_ball(150.0, 150.0, 0.0)]), GLOW, duration=0.50, strength=0.55, tint=paled(CORONA, 0.35),
+                             alpha=[(0.0, 0.0), (0.06, 1.0), (0.16, 0.6), (0.50, 0.0)], scale=[(0.0, 0.1), (0.10, 1.0), (0.50, 1.25)]))
+    model.face_camera("Sun", faced, (0.0, 0.0, SUN_HEIGHT))
+    for part, (last, level, begin, seed) in enumerate(((0.95, 1.0, 0.08, 6), (1.45, 0.6, 0.24, 15))):
+        add_gusts(model, f"Wave{part}", make_gusts(10, 98.0, 7.0, 30.0, seed, turns=(0.13, 0.22), rise=4.0, thin=0.7, play=0.08), tint=CORONA, strength=1.25 * level, soft=8.0, line=0.7, duration=last,
+                  alpha=[(0.0, 0.0), (begin, 0.0), (begin + 0.03, 1.0), (last * 0.5, 0.5), (last, 0.0)], scale=[(0.0, 0.08), (begin, 0.08), (begin + 0.24, 1.15), (last, 1.95)], spin=(0.0, 0.0, 0.06))
+    model.layer("Shadow", make_ragged_disc(100.0, 1.5, 0.0, 5, spokes=72, reach=0.45), GLOW, duration=end, strength=0.03, tint=SHADE, cover=True, lit=0.2,
+                alpha=[(0.0, 0.0), (0.08, 0.0), (0.18, 0.80), (0.8, 0.60), (end, 0.0)], scale=[(0.0, 0.1), (0.08, 0.1), (0.36, 1.25), (end, 1.6)], spin=(0.0, 0.0, 0.05))
+    for part, (count, radius, low, last, seed) in enumerate(((4, 52.0, 6.0, 1.15, 5), (3, 40.0, 26.0, 1.45, 12))):
+        add_gusts(model, f"Ribbon{part}", make_gusts(count, radius, 0.0, 20.0, seed, turns=(0.34, 0.52), rise=10.0, thin=0.55, play=0.2), tint=(0.30, 0.80, 0.48), strength=1.1, soft=6.0, line=0.5,
+                  duration=last, alpha=[(0.0, 0.0), (0.10, 1.0), (last * 0.55, 0.7), (last, 0.0)], spin=(0.0, 0.0, 1.0 - 2.0 * part), scale=[(0.0, 1.2), (last, 0.55)],
+                  move=[(0.0, (0.0, 0.0, low)), (last, (0.0, 0.0, low + 118.0))])
+    model.layer("Smoke", lifted(make_puffs(13, 58.0, 62.0, 8, squash=0.6, tip=0.4, flat=4), 14.0), SMOKE, duration=end - 0.2, strength=1.5, tint=SHADE, cover=True, lit=0.5, haze=True, soft=12.0,
+                alpha=[(0.0, 0.0), (0.10, 0.6), (0.6, 0.45), (end - 0.2, 0.0)], scale=[(0.0, 0.3), (0.2, 0.9), (end - 0.2, 1.35)], spin=(0.0, 0.0, 0.2))
+    return build_show(model, "kEclipseOnSec")
+
+
+def build_eclipse_sun() -> bytes:
+    """While Eclipse lasts: the dark sun over the head, its shadow round the feet and embers of its light."""
+    model = EffectModel("EclipseSun", loop=True)
+    turn = 3.2
+    faced = add_dark_sun(model, 15.0, timing=dict(duration=turn, alpha=pulse(turn, 0.78, 1.0)))
+    model.face_camera("Sun", faced, (0.0, 0.0, SUN_HEIGHT))
+    model.layer("Shadow", make_ragged_disc(74.0, 1.5, 0.0, 5, spokes=64, reach=0.40), GLOW, duration=7.0, strength=0.03, tint=SHADE, cover=True, lit=0.2, alpha=[(0.0, 0.52), (7.0, 0.52)], spin=(0.0, 0.0, 1.0))
+    add_gusts(model, "Rim", make_gusts(5, 72.0, 4.0, 15.0, 7, turns=(0.16, 0.30), rise=2.0, thin=0.7, play=0.05), tint=CORONA, strength=0.55, soft=6.0, line=0.8, duration=5.0,
+              alpha=[(0.0, 1.0), (5.0, 1.0)], spin=(0.0, 0.0, -1.0))
+    add_rising_motes(model, tint=CORONA, count=8, radius=44.0, height=84.0, size=2.6, duration=2.0, seed=6)
+    return model.build()
+
+
+def build_whirling_daggers() -> bytes:
+    """Whirling blades: five daggers circle the player once every 0.36 s, each with its own thin wake. Origin at mid height, radius about 70."""
+    model = EffectModel("WhirlingDaggers", loop=True)
+    turn, blades, wakes, lines = 0.36, [], [], []
+    for i in range(5):
+        a, r, z = -(i / 5.0) * math.tau, 70.0 + 7.0 * ((i * 2) % 3 - 1), 11.0 * ((i * 3) % 5 - 2)
+        at = (math.cos(a) * r, math.sin(a) * r, z)
+        blades.append(make_dagger(at, normalize3((-math.sin(a) * 0.94 + math.cos(a) * 0.34, math.cos(a) * 0.94 + math.sin(a) * 0.34, 0.0)), 30.0))
+        for half, rise in ((1.5, 0.0), (0.0, 1.5)):
+            lines.append(make_sweep(((r - half, z - rise), (r, z), (r + half, z + rise)), a / math.tau, -0.18, head=0.04, power=1.5, steps=14))
+        wakes.append(make_sweep(((r - 9.0, z), (r - 3.0, z), (r + 3.0, z), (r + 9.0, z)), a / math.tau, -0.17, head=0.08, power=1.2, steps=14, grain=(0.1 * i, 0.1 * i + 0.3, 0.2 * i, 0.5)))
+    model.body("Blades", merged(blades), STEEL_MATTER, duration=turn, spin=(0.0, 0.0, 1.0))
+    model.layer("Lines", merged(lines), GLOW, duration=turn, strength=1.35, tint=(0.86, 1.0, 0.84), soft=3.0, spin=(0.0, 0.0, 1.0))
+    model.layer("Wakes", merged(wakes), SWIRL, duration=turn, strength=1.7, tint=(0.62, 0.92, 0.70), soft=4.0, spin=(0.0, 0.0, 1.0))
+    model.layer("Glints", make_flecks(10, 54.0, 82.0, -26.0, 26.0, 3.6, 5), SPARKS, duration=0.24, strength=2.4, tint=(0.92, 1.0, 0.90), alpha=[(0.0, 0.0), (0.06, 1.0), (0.24, 0.0)], spin=(0.0, 0.0, 0.5))
+    return model.build()
+
+
+def build_dagger_dash() -> bytes:
+    """The start of a dagger dash along +Y: a pale green flash, splinters of steel, streaks of air and a low ring of dust. Origin at mid height, the floor is 62 below."""
+    model = EffectModel("DaggerDash", loop=False)
+    end, cold = SHOW_SEC["kDaggerDashSec"], (0.74, 1.0, 0.78)
+    model.layer("Flash", merged([make_star(15, 46.0, 3.4, 5), make_glow_ball(58.0, 58.0, 0.0)]), GLOW, duration=0.17, strength=1.6, tint=paled(cold, 0.3), soft=5.0,
+                alpha=[(0.0, 0.7), (0.03, 1.0), (0.17, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.17, 1.2)])
+    streaks = [tinted(make_spear((x, -40.0 + 62.0 * r, z), (x * 0.55, 34.0 + 78.0 * e, z * 0.7), 2.0 + 2.6 * e, full=0.8), 0.35 + 0.65 * e, 0.35 + 0.65 * e, 0.4 + 0.6 * e) for a, r, e in scatter(9, 6)
+               for x, z in ((math.cos(a) * 34.0 * r, math.sin(a) * 42.0 * r),)]
+    model.layer("Streaks", merged(streaks), GLOW, duration=0.26, strength=1.25, tint=cold, alpha=[(0.0, 0.0), (0.03, 1.0), (0.12, 0.6), (0.26, 0.0)],
+                move=[(0.0, (0.0, -34.0, 0.0)), (0.08, (0.0, 6.0, 0.0)), (0.26, (0.0, 34.0, 0.0))])
+    for part, (y, wide, last, seed) in enumerate(((-16.0, 34.0, 0.34, 4), (24.0, 46.0, 0.42, 11))):
+        lines, air = make_gusts(5, wide, 0.0, 18.0, seed, turns=(0.16, 0.30), rise=5.0, thin=0.7, play=0.10, flare=-7.0)
+        add_gusts(model, f"Ring{part}", (tipped_over(lines), tipped_over(air)), tint=cold, strength=1.2, soft=5.0, line=0.7, duration=last, alpha=[(0.0, 0.0), (0.03, 1.0), (last * 0.5, 0.5), (last, 0.0)],
+                  scale=[(0.0, 0.35), (0.10, 0.9), (last, 1.25)], move=[(0.0, (0.0, y - 16.0, 0.0)), (last, (0.0, y + 10.0, 0.0))])
+    shards = make_shards(11, 14.0, 50.0, -32.0, 30.0, (5.0, 11.0), 1.8, 7, bright=(236, 242, 252), dark=(110, 118, 136))
+    model.body("Shards", shards, STEEL_MATTER, duration=end, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.15, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.2), (0.10, 0.9), (end, 1.55)], move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 4.0, 3.0)), (end, (0.0, 8.0, -36.0))], spin=(0.0, 0.0, 0.05))
+    model.layer("Dust", raised(make_puffs(9, 34.0, 44.0, 5, squash=0.45, tip=0.3, flat=4), -54.0), SMOKE, duration=end, strength=1.3, tint=(0.60, 0.58, 0.55), soft=8.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 0.55), (0.3, 0.35), (end, 0.0)], scale=[(0.0, 0.6), (0.15, 0.95), (end, 1.2)])
+    return build_show(model, "kDaggerDashSec")
+
+
+def build_leap_launch() -> bytes:
+    """Pushing off for a leap: the floor gives, dust is pressed outwards and air is drawn up after the body. Origin at the feet."""
+    model = EffectModel("LeapLaunch", loop=False)
+    end = SHOW_SEC["kLeapLaunchSec"]
+    add_gusts(model, "Press", make_gusts(9, 70.0, 5.0, 26.0, 5, turns=(0.13, 0.22), rise=3.0, thin=0.9, play=0.1), tint=(0.92, 0.84, 0.70), strength=1.3, soft=6.0, line=0.6, duration=0.40,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.6), (0.40, 0.0)], scale=[(0.0, 0.2), (0.08, 0.72), (0.40, 1.1)])
+    for part, (radius, last, level, seed) in enumerate(((30.0, 0.50, 1.0, 8), (22.0, 0.62, 0.8, 19))):
+        add_gusts(model, f"Climb{part}", make_gusts(4, radius, 0.0, 26.0, seed, turns=(0.34, 0.55), rise=14.0, thin=0.6, play=0.2), tint=(0.94, 0.90, 0.82), strength=1.25 * level, soft=6.0, line=0.45, duration=last,
+                  alpha=[(0.0, 0.0), (0.04, 1.0), (last * 0.5, 0.6), (last, 0.0)], spin=(0.0, 0.0, 1.1), scale=[(0.0, 1.2), (last, 0.7)],
+                  move=[(0.0, (0.0, 0.0, 6.0)), (last * 0.4, (0.0, 0.0, 74.0)), (last, (0.0, 0.0, 150.0))])
+    model.layer("Fan", make_splash_crown(16, 36.0, 34.0, 0.7, 6), SPLASH, duration=0.40, strength=1.2, tint=(0.62, 0.54, 0.44), soft=4.0, cover=True, lit=0.85, haze=True,
+                alpha=[(0.0, 0.0), (0.02, 0.95), (0.16, 0.8), (0.40, 0.0)], scale=[(0.0, 0.4), (0.08, 0.9), (0.40, 1.3)])
+    chips = make_chips(18, 12.0, 44.0, 1.7, (124, 106, 86), 6, rise=9.0, stretch=1.3, dark=(60, 52, 44))
+    model.body("Chips", chips, STONE_MATTER, duration=0.75, alpha=[(0.0, 0.0), (0.01, 1.0), (0.62, 1.0), (0.75, 0.0)], scale=[(0.0, 0.3), (0.18, 0.9), (0.75, 1.35)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.18, (0.0, 0.0, 26.0)), (0.38, (0.0, 0.0, 17.0)), (0.62, (0.0, 0.0, -8.0)), (0.75, (0.0, 0.0, -10.0))])
+    model.layer("Dust", lifted(make_puffs(20, 48.0, 56.0, 5, squash=0.5, tip=0.35, flat=5), 13.0), SMOKE, duration=end, strength=1.7, tint=(0.60, 0.53, 0.45), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 1.0), (0.35, 0.7), (end, 0.0)], scale=[(0.0, 0.35), (0.14, 0.9), (end, 1.35)])
+    return build_show(model, "kLeapLaunchSec")
+
+
+def build_leap_land() -> bytes:
+    """Leap Slam coming down, radius 100: a white-hot blow, earth thrown up in a wall, breaks in the floor, lumps that fall back and dust that stays. Origin on the floor."""
+    model = EffectModel("LeapLand", loop=False)
+    end = SHOW_SEC["kLeapLandSec"]
+    grow_out = [(0.0, 0.24), (0.05, 0.62), (0.13, 0.90), (0.30, 1.0)]
+    model.layer("Blow", raised(merged([make_star(17, 84.0, 5.5, 9), make_glow_ball(110.0, 80.0, 6.0)]), 6.0), GLOW, duration=0.17, strength=1.9, tint=paled((1.0, 0.74, 0.42), 0.35), soft=8.0,
+                alpha=[(0.0, 1.0), (0.03, 1.0), (0.08, 0.35), (0.17, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.17, 1.1)])
+    model.layer("Heat", make_impact_disc(128.0, 2.5), GLOW, duration=0.55, strength=1.0, tint=(1.0, 0.52, 0.20), soft=6.0, alpha=[(0.0, 0.7), (0.03, 1.0), (0.18, 0.45), (0.55, 0.0)])
+    cracks = make_ground_cracks(9, 8.0, 98.0, 7.0, 5)
+    model.layer("Breaks", cracks, GLOW, duration=end, strength=0.05, tint=(0.16, 0.13, 0.10), cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 0.95), (end * 0.6, 0.85), (end, 0.0)], scale=[(0.0, 0.5), (0.07, 1.0), (end, 1.0)])
+    model.layer("Hot", shifted(make_ground_cracks(9, 8.0, 98.0, 3.2, 5), (0.0, 0.0, 0.5)), GLOW, duration=0.75, strength=2.2, tint=(1.0, 0.48, 0.16), alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.7), (0.75, 0.0)],
+                scale=[(0.0, 0.5), (0.07, 1.0), (0.75, 1.0)])
+    for part, (count, radius, size, lean, last, seed) in enumerate(((26, 78.0, 62.0, 0.55, 0.52, 5), (18, 46.0, 74.0, 0.30, 0.66, 12))):
+        model.layer(f"Wall{part}", make_splash_crown(count, radius, size, lean, seed), SPLASH, duration=last, strength=2.0, tint=(0.60, 0.50, 0.38), soft=5.0, cover=True, lit=0.85, haze=True,
+                    alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (last, 0.0)], scale=[(0.0, 0.30), (0.06, 0.78), (0.16, 1.0), (last, 1.12)],
+                    move=[(0.0, (0.0, 0.0, -12.0)), (0.14, (0.0, 0.0, 0.0)), (0.26, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -30.0))])
+    up = [normalize3((math.cos(a) * (0.30 + 0.75 * r), math.sin(a) * (0.30 + 0.75 * r), 1.0)) for a, r, _ in scatter(22, 9)]
+    model.layer("Plumes", make_flung(up, 10.0, 112.0, 62.0, 7, cells=(4, 4), tall=True), DUST, duration=0.95, strength=1.9, tint=(0.60, 0.51, 0.40), soft=8.0, cover=True, lit=0.85, haze=True,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.95), (0.5, 0.5), (0.95, 0.0)], scale=[(0.0, 0.25), (0.06, 0.72), (0.18, 1.0), (0.95, 1.18)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.25, (0.0, 0.0, 0.0)), (0.95, (0.0, 0.0, -26.0))])
+    add_gusts(model, "Shock", make_gusts(11, 98.0, 8.0, 30.0, 6, turns=(0.10, 0.18), rise=4.0, thin=1.0, play=0.06), tint=(1.0, 0.86, 0.66), strength=1.5, soft=8.0, line=0.8, duration=0.40,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.40, 0.0)], scale=[(0.0, 0.15), (0.06, 0.66), (0.15, 0.95), (0.40, 1.14)])
+    # A group moves as one piece, so few big groups look like a drill. Five small ones come down apart.
+    for part, (count, r0, r1, size, top, last, seed) in enumerate(((6, 12.0, 52.0, 5.6, 76.0, 0.94, 5), (6, 28.0, 72.0, 4.8, 50.0, 0.74, 27), (6, 44.0, 86.0, 4.0, 34.0, 0.60, 31),
+                                                                   (7, 26.0, 98.0, 3.2, 62.0, 0.84, 18), (6, 56.0, 104.0, 2.8, 22.0, 0.48, 44))):
+        lumps, _ = make_clods(count, r0, r1, size, (132, 110, 86), seed)
+        model.body(f"Lumps{part}", lumps, STONE_MATTER, duration=end - 0.05 * part, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.4, 1.0), (end - 0.05 * part, 0.0)],
+                    scale=[(0.0, 0.35), (last * 0.5, 0.82), (last, 1.0), (end - 0.05 * part, 1.0)], move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.22, (0.0, 0.0, top * 0.75)), (last * 0.45, (0.0, 0.0, top)),
+                                                                                                          (last * 0.72, (0.0, 0.0, top * 0.62)), (last, (0.0, 0.0, 0.0)), (end - 0.05 * part, (0.0, 0.0, -3.0))])
+    for part, (count, spread, size, high, last, seed) in enumerate(((20, 66.0, 90.0, 26.0, end, 4), (18, 92.0, 62.0, 13.0, 1.5, 17))):
+        model.layer(f"Dust{part}", lifted(make_puffs(count, spread, size, seed, squash=0.55, tip=0.35, flat=4), high), SMOKE, duration=last, strength=1.5, tint=(0.56, 0.49, 0.41), soft=14.0, cover=True, lit=0.9, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, 0.95), (0.35, 0.78), (last * 0.6, 0.38), (last, 0.0)], scale=[(0.0, 0.30), (0.12, 0.82), (0.32, 1.0), (last, 1.20)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 12.0))])
+    return build_show(model, "kLeapLandSec")
+
+
+def build_intimidate() -> bytes:
+    """Intimidating Cry, radius 100: three amber pulses run out over the floor from the shout, and the air shakes round the head. Origin at the feet."""
+    model = EffectModel("Intimidate", loop=False)
+    end, rage = SHOW_SEC["kIntimidateSec"], (1.0, 0.68, 0.34)
+    mouth = 112.0
+    for part, begin in enumerate((0.0, 0.10, 0.21)):
+        last = begin + 0.62
+        level = (1.0, 0.75, 0.55)[part]
+        wave = torn_ring(make_expanding_ring(66.0, 100.0, segments=64, z_height=5.0 + 2.0 * part, jagged_outer=10.0, uv_repeats=7.0, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0)), 5 + part * 4)
+        model.layer(f"Wave{part}", wave, SWIRL, duration=last, strength=3.4 * level, tint=rage, soft=6.0, alpha=[(0.0, 0.0), (begin, 0.0) if begin else (0.005, 0.2), (begin + 0.03, 1.0), (begin + 0.28, 0.55), (last, 0.0)],
+                    scale=[(0.0, 0.10), (begin, 0.10) if begin else (0.005, 0.10), (begin + 0.14, 0.72), (begin + 0.32, 0.96), (last, 1.06)], scroll=(SHADER_VAR_V_OFFSET, 0.6))
+        ring = make_arc_ring(27.0, 2.6 - 0.5 * part, 5 + part)
+        model.layer(f"Shout{part}", ring, GLOW, duration=begin + 0.34, strength=1.7 * level, tint=paled(rage, 0.25), alpha=[(0.0, 0.0), (begin, 0.0) if begin else (0.005, 0.2), (begin + 0.03, 1.0), (begin + 0.34, 0.0)],
+                    scale=[(0.0, 0.3), (begin, 0.3) if begin else (0.005, 0.3), (begin + 0.16, 1.4), (begin + 0.34, 2.1)], at=(0.0, 0.0, mouth))
+    model.layer("Floor", make_impact_disc(118.0, 2.0), GLOW, duration=0.85, strength=0.45, tint=(0.74, 0.42, 0.18), soft=6.0, alpha=[(0.0, 0.0), (0.06, 1.0), (0.3, 0.7), (0.85, 0.0)], scale=[(0.0, 0.3), (0.2, 0.95), (0.85, 1.05)])
+    spikes = [tinted(make_spear((math.cos(a) * r0, math.sin(a) * r0, 26.0 + 34.0 * e), (math.cos(a) * r1, math.sin(a) * r1, 18.0 + 60.0 * e), 7.0 + 5.0 * e, full=0.6), *(0.4 + 0.6 * e,) * 3)
+              for i, (_, r, e) in enumerate(scatter(17, 5)) for a, r0, r1 in (((i + 0.6 * r) / 17 * math.tau, 26.0 + 14.0 * r, 78.0 + 26.0 * e),)]
+    model.layer("Echo", merged(spikes), GLOW, duration=0.42, strength=0.9, tint=rage, soft=5.0, alpha=[(0.0, 0.0), (0.04, 1.0), (0.18, 0.55), (0.42, 0.0)], scale=[(0.0, 0.35), (0.14, 0.92), (0.42, 1.12)])
+    embers = make_spark_debris_cloud(34, 18.0, 98.0, 3.0, 30.0, 4.6, 2.2, WHITE, WHITE, 9)
+    model.layer("Embers", embers, SPARKS, duration=end, strength=2.4, tint=(1.0, 0.62, 0.28), alpha=[(0.0, 0.0), (0.08, 1.0), (0.6, 0.8), (end, 0.0)], scale=[(0.0, 0.2), (0.25, 0.95), (end, 1.05)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 52.0))])
+    model.layer("Gloom", lifted(make_puffs(12, 76.0, 56.0, 6, squash=0.45, tip=0.3, flat=5), 10.0), SMOKE, duration=end, strength=1.2, tint=(0.50, 0.44, 0.37), soft=10.0, cover=True, lit=0.6, haze=True,
+                alpha=[(0.0, 0.0), (0.10, 0.55), (0.45, 0.36), (end, 0.0)], scale=[(0.0, 0.25), (0.24, 0.92), (end, 1.10)])
+    return build_show(model, "kIntimidateSec")
+
+
+def make_arc_ring(radius: float, width: float, seed: int) -> Mesh:
+    """Broken arcs standing round the z axis, like a sound seen from the side."""
+    parts = []
+    for i in range(5):
+        e = (i * 0.618 + seed * 0.21) % 1.0
+        parts.append(make_sweep(((radius, -width - 3.0 * e), (radius, 0.0), (radius, width + 3.0 * e)), (i + 0.4 * e) / 5.0, 0.12 + 0.05 * e, head=0.45, power=0.8, steps=12))
+        parts.append(make_sweep(((radius - width, 0.0), (radius, 0.0), (radius + width, 0.0)), (i + 0.4 * e) / 5.0, 0.12 + 0.05 * e, head=0.45, power=0.8, steps=12))
+    return merged(parts)
+
+def build_barrage_ready() -> bytes:
+    """Barrage made ready: air and light coil in to the bow, then five faint arrows line up along +Y. Origin in the chest."""
+    model = EffectModel("BarrageReady", loop=False)
+    end, pale = SHOW_SEC["kBarrageReadySec"], (1.0, 0.93, 0.68)
+    for part, (radius, last, seed) in enumerate(((62.0, 0.34, 5), (48.0, 0.42, 13))):
+        lines, air = make_gusts(4, radius, 0.0, 18.0, seed, turns=(0.36, 0.58), rise=7.0, thin=0.6, play=0.25)
+        add_gusts(model, f"Coil{part}", (tipped_over(lines), tipped_over(air)), tint=pale, strength=1.4, soft=5.0, line=0.6, duration=last, spin=(0.0, -0.9, 0.0) if part else (0.0, 0.9, 0.0),
+                  alpha=[(0.0, 0.0), (0.05, 1.0), (last * 0.6, 0.8), (last, 0.0)], scale=[(0.0, 1.25), (last, 0.18)], move=[(0.0, (0.0, 8.0, 0.0)), (last, (0.0, 30.0, 0.0))])
+    motes = make_spark_debris_cloud(22, 34.0, 74.0, -44.0, 44.0, 9.0, 2.0, WHITE, WHITE, 7)
+    model.layer("Motes", motes, SPARKS, duration=0.36, strength=2.6, tint=pale, alpha=[(0.0, 0.0), (0.06, 1.0), (0.28, 0.9), (0.36, 0.0)], scale=[(0.0, 1.1), (0.36, 0.10)],
+                move=[(0.0, (0.0, 10.0, 0.0)), (0.36, (0.0, 30.0, 0.0))])
+    ghosts = []
+    for i in range(5):
+        a = math.radians(-26.0 + 13.0 * i)
+        c, s, z = math.cos(a), math.sin(a), 4.0 * math.cos(i * math.pi) + 1.5 * i - 3.0
+        tip = (s * 92.0, c * 92.0, z)
+        ghosts += [make_spear((s * 26.0, c * 26.0, z), tip, 3.0, full=0.9), make_glow_at(tip, 7.0)]
+    model.layer("Arrows", merged(ghosts), GLOW, duration=end, strength=2.1, tint=pale, alpha=[(0.0, 0.0), (0.24, 0.0), (0.32, 1.0), (0.42, 0.7), (end, 0.0)],
+                move=[(0.0, (0.0, -14.0, 0.0)), (0.24, (0.0, -14.0, 0.0)), (0.34, (0.0, 0.0, 0.0)), (end, (0.0, 9.0, 0.0))])
+    model.layer("Glint", merged([shifted(make_star(11, 30.0, 2.6, 5), (0.0, 32.0, 0.0)), make_glow_at((0.0, 32.0, 0.0), 40.0)]), GLOW, duration=0.46, strength=1.5, tint=paled(pale, 0.3), soft=4.0,
+                alpha=[(0.0, 0.0), (0.26, 0.0), (0.30, 1.0), (0.46, 0.0)])
+    return build_show(model, "kBarrageReadySec")
+
+
+def build_arrow_streak(kind: str) -> bytes:
+    """What a skill arrow leaves behind for a moment: a line of length 100 along +Y that ends where the arrow hit. The runtime scales it by the length, so it is thin."""
+    model = EffectModel("ArrowStreak", loop=False)
+    end = SHOW_SEC["kArrowStreakSec"]
+    fade = [(0.0, 1.0), (0.10, 0.85), (0.22, 0.4), (end, 0.0)]
+    if kind == "lightning":
+        for part, (seed, first, last) in enumerate(((5, 0.0, 0.16), (18, 0.10, end))):
+            keys = [(0.0, 1.0), (0.10, 0.8), (last, 0.0)] if not part else [(0.0, 0.0), (first, 0.0), (first + 0.01, 0.8), (0.22, 0.5), (last, 0.0)]
+            add_bolt(model, f"Bolt{part}", make_bolt_path((0.0, 0.0, 0.0), (0.0, 100.0, 0.0), 0.035, seed, levels=5), 1.5, duration=last, alpha=keys, fade_in=0.35)
+        model.layer("Air", make_spear((0.0, 0.0, 0.0), (0.0, 100.0, 0.0), 11.0, full=0.9), GLOW, duration=end, strength=0.7, tint=INDIGO, alpha=fade)
+        sparks, tint = make_orbiting_sparks(count=16, r_min=0.4, r_max=3.0, y_span=(20.0, 98.0), size=0.8, color=WHITE, seed=9), (0.70, 0.68, 1.0)
+    else:
+        body, core, tint = {"cold": (SNOW_FOG, RIME, RIME), "poison": ((0.74, 0.76, 0.20), (0.96, 0.98, 0.42), (0.96, 0.98, 0.42))}[kind]
+        model.layer("Core", make_spear((0.0, 6.0, 0.0), (0.0, 100.0, 0.0), 2.1, full=0.92), GLOW, duration=end, strength=2.0, tint=core, alpha=fade)
+        model.layer("Body", make_spear((0.0, 0.0, 0.0), (0.0, 100.0, 0.0), 4.6, full=0.9), GLOW, duration=end, strength=1.3, tint=body, cover=True, lit=0.3, alpha=[(t, 0.8 * v) for t, v in fade])
+        model.layer("Trail", make_trail_puffs(15, 96.0, 4.0, 7.0, 11.0, 5, spread=0.12), SMOKE, duration=end, strength=1.7, tint=body, cover=True, lit=0.5, haze=True, soft=3.0, alpha=[(0.0, 0.0), (0.04, 0.8), (0.22, 0.6), (end, 0.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 1.6))])
+        sparks = make_orbiting_sparks(count=18, r_min=0.4, r_max=3.4, y_span=(16.0, 98.0), size=0.75, color=WHITE, seed=9)
+    model.layer("Sparks", sparks, SPARKS, duration=end, strength=2.6, tint=tint, alpha=[(0.0, 0.0), (0.03, 1.0), (0.25, 0.7), (end, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -1.6))])
+    return build_show(model, "kArrowStreakSec")
+
+
+def build_bolt_streak() -> bytes:
+    """A ballista bolt going by: a hard glint runs down a line of length 100 along +Y and leaves dusty air behind. The runtime scales it by the length of the shot, up to twelve times, so it is thinner than an arrow's."""
+    model = EffectModel("BoltStreak", loop=False)
+    end, there = SHOW_SEC["kBoltStreakSec"], 0.07
+    steel, dust = (1.0, 0.93, 0.80), (0.72, 0.66, 0.57)
+    model.layer("Head", make_spear((0.0, -30.0, 0.0), (0.0, 0.0, 0.0), 1.3, full=0.9), GLOW, duration=there + 0.03, strength=2.6, tint=steel, alpha=[(0.0, 1.0), (there, 1.0), (there + 0.03, 0.0)],
+                move=[(0.0, (0.0, 22.0, 0.0)), (there, (0.0, 100.0, 0.0)), (there + 0.03, (0.0, 100.0, 0.0))])
+    model.layer("Line", make_spear((0.0, 0.0, 0.0), (0.0, 100.0, 0.0), 1.1, full=0.9), GLOW, duration=0.24, strength=1.6, tint=steel, alpha=[(0.0, 0.2), (0.05, 1.0), (0.13, 0.5), (0.24, 0.0)])
+    model.layer("Trail", make_trail_puffs(26, 97.0, 1.4, 3.6, 6.0, 7, spread=0.05), SMOKE, duration=end, strength=1.5, tint=dust, cover=True, lit=0.7, haze=True, soft=3.0, alpha=[(0.0, 0.0), (0.06, 0.95), (0.22, 0.6), (end, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 0.8))])
+    return build_show(model, "kBoltStreakSec")
+
+
+def build_bolt_launch() -> bytes:
+    """The bow of a ballista let go: a snap of light at the string, then dust thrown ahead (+Y) and off both sides. About 90 across. Origin at the muzzle."""
+    model = EffectModel("BoltLaunch", loop=False)
+    end = SHOW_SEC["kBoltLaunchSec"]
+    spark, dust = (1.0, 0.80, 0.46), (0.88, 0.84, 0.77)
+    model.layer("Flash", merged([make_star(7, 30.0, 2.6, 5), make_glow_ball(34.0, 34.0, 0.0)]), GLOW, duration=0.12, strength=1.5, tint=spark, soft=8.0, alpha=[(0.0, 1.0), (0.03, 1.0), (0.12, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.12, 1.1)])
+    ahead = [((0.0, 4.0, 0.0), normalize3((math.cos(a) * 0.34 * r, 1.0, math.sin(a) * 0.30 * r)), 34.0 + 26.0 * e, 15.0 + 8.0 * r) for a, r, e in scatter(8, 3)]
+    aside = [((side * 8.0, 0.0, 0.0), normalize3((side, 0.30 + 0.25 * e, 0.10 + 0.25 * r)), 28.0 + 16.0 * e, 13.0 + 6.0 * r) for side in (-1.0, 1.0) for _, r, e in scatter(3, 9)]
+    model.layer("Dust", make_plumes(ahead + aside), SMOKE, duration=end, strength=1.7, tint=dust, cover=True, lit=0.7, haze=True, soft=6.0, alpha=[(0.0, 0.0), (0.04, 0.9), (0.20, 0.55), (end, 0.0)],
+                scale=[(0.0, 0.25), (0.09, 0.9), (end, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 8.0, 5.0))])
+    model.layer("Sparks", make_cone_sparks(16, 0.45, 8.0, 62.0, 5.0, 1.4, 13), SPARKS, duration=0.32, strength=2.4, tint=spark, alpha=[(0.0, 1.0), (0.12, 0.8), (0.32, 0.0)], scale=[(0.0, 0.2), (0.10, 0.9), (0.32, 1.15)])
+    return build_show(model, "kBoltLaunchSec")
+
+
+def build_ice_puff() -> bytes:
+    """An Ice Shot hits: the cold goes on through the body. A white cone opens ahead (+Y), steam rolls out of it and frost dust flies along. About 110 long. Origin at the point of impact."""
+    model = EffectModel("IcePuff", loop=False)
+    end = SHOW_SEC["kIcePuffSec"]
+    model.layer("Flash", merged([make_star(9, 48.0, 3.4, 11), make_glow_ball(64.0, 64.0, 0.0)]), GLOW, duration=0.16, strength=0.9, tint=RIME, soft=10.0, alpha=[(0.0, 1.0), (0.04, 1.0), (0.09, 0.4), (0.16, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.16, 1.1)])
+    fan = [((0.0, 2.0, 0.0), normalize3((math.cos(a) * 0.50 * r, 1.0, math.sin(a) * 0.40 * r)), 78.0 + 48.0 * e, 26.0 + 16.0 * r) for a, r, e in scatter(11, 5)]
+    model.layer("Cone", make_plumes(fan), SMOKE, duration=0.46, strength=1.7, tint=RIME, soft=5.0, alpha=[(0.0, 0.3), (0.03, 1.0), (0.16, 0.6), (0.46, 0.0)], scale=[(0.0, 0.2), (0.09, 0.85), (0.46, 1.14)])
+    for part, (count, first, last, size, stay, level, seed) in enumerate(((13, 6.0, 58.0, (34.0, 62.0), 0.60, 1.0, 4), (13, 40.0, 112.0, (52.0, 84.0), end, 0.85, 15))):
+        model.layer(f"Steam{part}", make_trail_puffs(count, first, last, *size, seed, spread=0.34), SMOKE, duration=stay, strength=1.35, tint=SNOW_FOG, cover=True, lit=0.4, haze=True, soft=6.0,
+                    alpha=[(0.0, 0.0), (0.04, level), (0.18, level * 0.9), (stay * 0.55, level * 0.45), (stay, 0.0)], scale=[(0.0, 0.25), (0.09, 0.78), (0.24, 1.0), (stay, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (stay, (0.0, 14.0, 7.0))])
+    for part, (count, wide, far, size, stay, seed) in enumerate(((26, 0.55, 104.0, 4.2, 0.45, 9), (30, 0.85, 88.0, 2.6, end, 17))):
+        model.layer(f"Dust{part}", make_cone_sparks(count, wide, 14.0, far, size * 2.2, size * 0.7, seed), SPARKS, duration=stay, strength=2.3, tint=RIME, alpha=[(0.0, 0.0), (0.03, 1.0), (stay * 0.55, 0.7), (stay, 0.0)],
+                    scale=[(0.0, 0.2), (0.10, 0.85), (stay, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (stay, (0.0, 0.0, -20.0 * part))])
+    return build_show(model, "kIcePuffSec")
+
+
+def build_gas_cloud() -> bytes:
+    """The gas of a Gas Arrow while it hangs: a low bank of sour fog of radius 100, thick at the floor and drawn out into thin veils above the knee. Origin on the floor."""
+    model = EffectModel("GasCloud", loop=True)
+    sour = (0.52, 0.51, 0.29)  # Dull, as smoke is by daylight: a pure yellow looks painted on.
+    model.layer("Pool", make_ragged_disc(100.0, 1.6, 2.6, 6, spokes=80, middle=0.95, uneven=0.6), SMOKE, duration=6.0, strength=1.1, tint=tuple(0.8 * c for c in sour), cover=True, lit=0.65, alpha=steady(6.0, 0.6))
+    # Banks without a common beat: each one fades in and out while the others hold the cloud together. Low ones are dense, high ones let the view through.
+    for part, (turn, count, spread, size, high, shade, level, seed) in enumerate(((3.1, 13, 78.0, 92.0, 13.0, 0.92, 0.95, 5), (3.7, 11, 60.0, 84.0, 34.0, 1.10, 0.62, 13), (2.6, 15, 90.0, 64.0, 9.0, 1.05, 0.90, 24),
+                                                                                  (3.4, 9, 66.0, 96.0, 46.0, 1.22, 0.48, 37), (2.9, 13, 84.0, 72.0, 18.0, 0.80, 0.85, 48))):
+        begin = turn * (0.5 if part % 2 else 0.0)
+        keys = [(0.0, 0.0), (turn * 0.3, 1.0), (turn * 0.7, 1.0), (turn, 0.0)] if not begin else [(0.0, 1.0), (turn * 0.2, 1.0), (begin, 0.0), (turn * 0.8, 1.0), (turn, 1.0)]
+        grow = [(0.0, 0.80), (turn, 1.10)] if not begin else [(0.0, 0.95), (begin, 1.10), (begin + 0.001, 0.80), (turn, 0.95)]
+        rise = [(0.0, (0.0, 0.0, -6.0)), (turn, (0.0, 0.0, 14.0))] if not begin else [(0.0, (0.0, 0.0, 4.0)), (begin, (0.0, 0.0, 14.0)), (begin + 0.001, (0.0, 0.0, -6.0)), (turn, (0.0, 0.0, 4.0))]
+        model.layer(f"Gas{part}", lifted(make_puffs(count, spread, size, seed, squash=0.42, tip=0.5, flat=4 if high < 20.0 else 0), high), SMOKE, duration=turn, strength=1.35, tint=tuple(c * shade for c in sour),
+                    cover=True, lit=0.65, haze=True, soft=16.0, alpha=[(t, level * v) for t, v in keys], scale=grow, move=rise)
+    for part, (turn, radius, size, high, way) in enumerate(((7.0, 58.0, 92.0, 30.0, 1.0), (9.0, 34.0, 78.0, 44.0, -1.0))):
+        model.layer(f"Veil{part}", make_wisp_cards_ring(6, radius, size, high, WHITE), WISPS, duration=turn, strength=0.55, tint=(0.60, 0.62, 0.32), soft=12.0, haze=True, alpha=pulse(turn, 0.4, 0.65), spin=(0.0, 0.0, way))
+    add_rising_motes(model, tint=(0.70, 0.72, 0.42), count=10, radius=84.0, height=58.0, size=1.8, duration=2.1, seed=5)
+    return model.build()
+
+
+def build_gas_burst() -> bytes:
+    """The gas catches fire, radius 100: a yellow flash, dirty flames with a touch of green that roll outwards and up, then dirty smoke. Origin on the floor."""
+    model = EffectModel("GasBurst", loop=False)
+    end, heart, sour = SHOW_SEC["kGasBurstSec"], 34.0, (1.0, 0.82, 0.42)
+    model.layer("Flash", make_glow_cards(190.0, 150.0, heart), GLOW, duration=0.18, strength=1.2, tint=paled(ACID, 0.4), soft=18.0, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.4), (0.18, 0.0)],
+                scale=[(0.0, 0.45), (0.04, 1.0), (0.18, 1.1)])
+    model.layer("Floor", make_impact_disc(124.0, 2.0), GLOW, duration=0.75, strength=0.70, tint=(0.92, 0.66, 0.26), soft=6.0, alpha=[(0.0, 0.4), (0.05, 1.0), (0.25, 0.6), (0.75, 0.0)])
+    model.layer("Ball", raised(make_fireballs(12, 56.0, 104.0, 4, flat=3), heart), FIREBALL, duration=0.52, strength=0.95, tint=(1.0, 0.76, 0.34), soft=14.0, haze=True,
+                alpha=[(0.0, 0.5), (0.04, 1.0), (0.14, 0.8), (0.28, 0.4), (0.52, 0.0)], scale=[(0.0, 0.25), (0.07, 0.74), (0.18, 1.0), (0.52, 1.14)])
+    for part, (count, start, length, width, seed, last) in enumerate(((20, 18.0, 84.0, 66.0, 3, 0.55), (18, 44.0, 72.0, 56.0, 8, 0.78))):
+        model.layer(f"Licks{part}", raised(make_licks(count, start, length, width, seed, low=-0.05), 14.0), LICKS, duration=last, strength=1.35, tint=(0.96, 0.90, 0.58), soft=8.0,
+                    alpha=[(0.0, 0.0), (0.03, 0.9), (0.14, 1.0), (last * 0.55, 0.55), (last, 0.0)], scale=[(0.0, 0.25), (0.07, 0.72), (0.18, 0.98), (last, 1.12)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 22.0))], spin=(0.0, 0.0, 0.03 - 0.06 * part))
+    tongues = merged([make_flame_tongue(math.cos(a) * r * 86.0, math.sin(a) * r * 86.0, 0.0, 34.0 + 14.0 * e, 54.0 + 44.0 * e, a * 1.7, e, 0.18) for a, r, e in scatter(17, 6)])
+    model.layer("Tongues", tongues, FLAME, duration=1.0, strength=0.85, tint=(0.98, 0.88, 0.52), soft=6.0, scroll=(SHADER_VAR_V_OFFSET, 1.2), alpha=[(0.0, 0.0), (0.06, 0.0), (0.14, 1.0), (0.5, 0.7), (1.0, 0.0)],
+                scale=[(0.0, 0.5), (0.14, 0.95), (1.0, 1.04)])
+    model.layer("Wave", torn_ring(make_ring(80.0, 102.0, 6.0, 8.0), 5), GLOW, duration=0.32, strength=0.6, tint=sour, alpha=[(0.0, 0.0), (0.03, 1.0), (0.14, 0.6), (0.32, 0.0)],
+                scale=[(0.0, 0.2), (0.06, 0.72), (0.16, 0.96), (0.32, 1.06)])
+    sparks = make_spark_debris_cloud(40, 24.0, 108.0, 6.0, 88.0, 9.0, 2.6, WHITE, WHITE, 5)
+    model.layer("Sparks", sparks, SPARKS, duration=1.0, strength=2.8, tint=sour, alpha=[(0.0, 0.0), (0.03, 1.0), (0.45, 0.85), (1.0, 0.0)], scale=[(0.0, 0.2), (0.10, 0.8), (0.24, 1.0), (1.0, 1.08)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 10.0)), (1.0, (0.0, 0.0, 30.0))])
+    model.layer("Smoke", lifted(make_puffs(20, 66.0, 84.0, 9, squash=0.7, tip=0.4, flat=3), 38.0), SMOKE, duration=end, strength=1.5, tint=(0.25, 0.27, 0.13), soft=14.0, cover=True, lit=0.75, haze=True,
+                alpha=[(0.0, 0.0), (0.10, 0.0), (0.30, 0.75), (0.7, 0.5), (end, 0.0)], scale=[(0.0, 0.5), (0.2, 0.9), (end, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 44.0))])
+    return build_show(model, "kGasBurstSec")
+
+
+def build_snipe_ready() -> bytes:
+    """The bow of Snipe at its full draw: dark air is pulled in to the arrow and its point lights up. Origin in the chest, aimed along +Y."""
+    model = EffectModel("SnipeReady", loop=False)
+    end, cold = SHOW_SEC["kSnipeReadySec"], (0.62, 0.90, 1.0)
+    for part, (radius, last, seed) in enumerate(((46.0, 0.30, 5), (34.0, 0.40, 13))):
+        lines, air = make_gusts(4, radius, 0.0, 15.0, seed, turns=(0.36, 0.55), rise=5.0, thin=0.6, play=0.25)
+        add_gusts(model, f"Coil{part}", (tipped_over(lines), tipped_over(air)), tint=(0.42, 0.52, 0.78), strength=1.3, soft=4.0, line=0.45, duration=last, spin=(0.0, 1.0 - 2.0 * part, 0.0),
+                  alpha=[(0.0, 0.0), (0.05, 1.0), (last * 0.6, 0.8), (last, 0.0)], scale=[(0.0, 1.2), (last, 0.14)], at=(0.0, 58.0, 0.0))
+    point = (0.0, 62.0, 0.0)
+    model.layer("Point", merged([shifted(make_star(9, 34.0, 2.2, 5), point), make_glow_at(point, 26.0), make_spear((0.0, 6.0, 0.0), (0.0, 92.0, 0.0), 3.4, full=0.66)]), GLOW, duration=end, strength=2.4,
+                tint=paled(cold, 0.35), soft=3.0, alpha=[(0.0, 0.0), (0.18, 0.0), (0.24, 1.0), (0.32, 0.55), (end, 0.0)])
+    model.layer("Ring", tipped_over(make_ring(15.0, 21.0, 0.0, 0.5, segments=36)), GLOW, duration=0.46, strength=1.5, tint=cold, alpha=[(0.0, 0.0), (0.20, 0.0), (0.23, 1.0), (0.46, 0.0)],
+                scale=[(0.0, 0.2), (0.20, 0.2), (0.30, 1.1), (0.46, 1.6)], at=point)
+    return build_show(model, "kSnipeReadySec")
+
+
+def build_snipe_burst() -> bytes:
+    """A perfectly drawn Snipe strikes, radius 100: one white needle of light through the target along +Y, the air torn into a cone behind it and dark splinters. Origin at the hit."""
+    model = EffectModel("SnipeBurst", loop=False)
+    end, cold = SHOW_SEC["kSnipeBurstSec"], (0.72, 0.92, 1.0)
+    model.layer("Needle", merged([make_spear((0.0, -150.0, 0.0), (0.0, 130.0, 0.0), 8.0, full=0.55), tinted(make_spear((0.0, -120.0, 0.0), (0.0, 112.0, 0.0), 34.0, full=0.55), 0.22, 0.24, 0.28)]), GLOW,
+                duration=0.20, strength=2.8, tint=paled(cold, 0.5), alpha=[(0.0, 1.0), (0.05, 0.9), (0.20, 0.0)])
+    model.layer("Star", merged([make_star(19, 88.0, 4.4, 11), make_glow_ball(84.0, 84.0, 0.0)]), GLOW, duration=0.20, strength=1.7, tint=paled(cold, 0.4), soft=8.0, alpha=[(0.0, 1.0), (0.03, 1.0), (0.09, 0.4), (0.20, 0.0)],
+                scale=[(0.0, 0.5), (0.04, 1.0), (0.20, 1.1)])
+    for part, (y, wide, last, level, seed) in enumerate(((-14.0, 46.0, 0.32, 1.0, 4), (28.0, 72.0, 0.42, 0.85, 11), (66.0, 98.0, 0.54, 0.65, 19))):
+        lines, air = make_gusts(6, wide, 0.0, 24.0, seed, turns=(0.13, 0.24), rise=4.0, thin=0.8, play=0.08, flare=-10.0)
+        add_gusts(model, f"Cone{part}", (tipped_over(lines), tipped_over(air)), tint=cold, strength=1.5 * level, soft=6.0, line=0.7, duration=last, alpha=[(0.0, 0.0), (0.02 + 0.015 * part, 1.0), (last * 0.5, 0.5), (last, 0.0)],
+                  scale=[(0.0, 0.2), (0.08, 0.84), (last, 1.08)], move=[(0.0, (0.0, y - 40.0, 0.0)), (0.09, (0.0, y, 0.0)), (last, (0.0, y + 18.0, 0.0))])
+    splinters = make_shards(16, 14.0, 62.0, -46.0, 48.0, (7.0, 17.0), 2.0, 9, bright=(150, 164, 190), dark=(34, 38, 52))
+    model.body("Splinters", splinters, STEEL_MATTER, duration=end, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.2, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.2), (0.10, 0.85), (end, 1.5)], move=[(0.0, (0.0, 0.0, 0.0)), (0.15, (0.0, 14.0, 4.0)), (end, (0.0, 26.0, -58.0))])
+    model.layer("Sparks", make_cone_sparks(30, 1.2, 26.0, 104.0, 18.0, 2.3, 6), SPARKS, duration=0.5, strength=3.2, tint=cold, alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.8), (0.5, 0.0)],
+                scale=[(0.0, 0.2), (0.07, 0.75), (0.5, 1.15)])
+    model.layer("Dark", make_puffs(13, 46.0, 72.0, 5, squash=0.9, tip=0.5), SMOKE, duration=end, strength=1.5, tint=(0.22, 0.24, 0.33), cover=True, lit=0.6, haze=True, soft=12.0,
+                alpha=[(0.0, 0.0), (0.05, 0.7), (0.3, 0.5), (end, 0.0)], scale=[(0.0, 0.35), (0.12, 0.88), (end, 1.25)])
+    return build_show(model, "kSnipeBurstSec")
+
+
+def make_snowflake(reach: float, width: float) -> Mesh:
+    """Six arms with two pairs of barbs each, in the XY plane, one arm upright."""
+    parts = []
+    for k in range(6):
+        a = (k + 0.5) * math.tau / 6
+        c, s = math.cos(a), math.sin(a)
+        spot = lambda along, aside: (c * along - s * aside, s * along + c * aside)
+        parts.append(make_flat_line([spot(0.0, 0.0), spot(reach * 0.5, 0.0), spot(reach, 0.0)], width, taper=0.6, fade_in=0.05, fade_out=0.15))
+        for along, long in ((0.44, 0.27), (0.70, 0.19)):
+            for side in (-1.0, 1.0):
+                parts.append(make_flat_line([spot(reach * along, 0.0), spot(reach * (along + long * 0.6), side * reach * long * 0.8)], width * 0.8, taper=0.5, fade_in=0.02, fade_out=0.25))
+    return merged(parts)
+
+
+def build_ice_mark() -> bytes:
+    """Freezing Mark over an enemy: a flake of ice that keeps facing the camera, splinters circling it and cold that sinks. About 44 tall, origin in its middle."""
+    model = EffectModel("IceMark", loop=True)
+    pale = paled(FROST, 0.45)
+    faced = [model.layer("Flake", make_snowflake(14.5, 2.5), GLOW, duration=6.0, strength=1.5, tint=FROST, alpha=pulse(6.0, 0.8, 1.0)),
+             model.layer("Core", make_snowflake(14.0, 1.1), GLOW, duration=6.0, strength=1.6, tint=pale, alpha=[(0.0, 1.0), (6.0, 1.0)]),
+             model.layer("Edge", merged([make_arc(18.5, k / 6.0 + 0.02, 0.10, 1.2) for k in range(6)]), GLOW, duration=9.0, strength=1.1, tint=FROST, alpha=pulse(9.0, 0.6, 0.9), spin=(0.0, 0.0, 1.0)),
+             model.layer("Glow", make_ring(1.0, 27.0, -0.3, 0.0, segments=32), GLOW, duration=2.4, strength=0.45, tint=(0.24, 0.52, 1.0), soft=6.0, alpha=pulse(2.4, 0.6, 1.0))]
+    model.face_camera("Face", faced)
+    crystals = merged([make_crystal((math.cos(a) * 19.0, math.sin(a) * 19.0, (e - 0.5) * 12.0 - 4.0), (0.25 * math.cos(a), 0.25 * math.sin(a), 1.0), 8.0 + 3.0 * e, 1.5) for a, _, e in scatter(5, 3)])
+    model.layer("Crystals", crystals, GLOW, duration=3.4, strength=0.75, tint=(0.46, 0.78, 1.0), spin=(0.0, 0.0, 1.0))
+    for part in range(2):
+        length = 1.2 + 0.4 * part
+        model.layer(f"Fall{part}", make_flecks(7, 2.0, 13.0, -8.0, 6.0, 1.7, 12 + part * 5), SPARKS, duration=length, strength=2.2, tint=(0.80, 0.93, 1.0), alpha=[(0.0, 0.0), (length * 0.25, 0.9), (length * 0.7, 0.7), (length, 0.0)],
+                    move=[(0.0, (0.0, 0.0, 2.0)), (length, (0.0, 0.0, -34.0))])
+    return model.build()
+
+
+def build_ice_mark_burst() -> bytes:
+    """The marked enemy freezes: the flake drops from over the head into the body and breaks into splinters. Lit from its first frame, so that it takes over from the held mark.
+
+    Origin in the chest, reach about 60. The flake starts MARK_FALL above it.
+    """
+    model = EffectModel("IceMarkBurst", loop=False)
+    end, hit = SHOW_SEC["kIceMarkBurstSec"], 0.12
+    faced = [model.layer("Flake", make_snowflake(14.0, 2.8), GLOW, duration=0.15, strength=2.2, tint=paled(FROST, 0.3), alpha=[(0.0, 1.0), (hit, 1.0), (0.15, 0.0)], scale=[(0.0, 0.9), (0.05, 0.8), (hit, 0.2), (0.15, 0.06)],
+                         move=[(0.0, (0.0, MARK_FALL, 0.0)), (0.04, (0.0, 0.82 * MARK_FALL, 0.0)), (hit, (0.0, 0.0, 0.0)), (0.15, (0.0, 0.0, 0.0))]),
+             model.layer("Drop", make_flat_line([(0.0, MARK_FALL), (0.0, 0.6 * MARK_FALL), (0.0, 0.0)], 3.8, taper=0.45), GLOW, duration=0.19, strength=1.6, tint=FROST, alpha=[(0.0, 0.0), (0.04, 0.42), (0.10, 1.0), (0.19, 0.0)]),
+             model.layer("Bloom", make_snowflake(48.0, 5.0), GLOW, duration=0.46, strength=1.3, tint=FROST, soft=4.0, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.24, 0.6), (0.46, 0.0)],
+                         scale=[(0.0, 0.2), (hit, 0.2), (0.22, 1.0), (0.46, 1.2)])]
+    model.face_camera("Face", faced)
+    model.layer("Flash", merged([make_star(13, 50.0, 4.6, 13), make_glow_ball(58.0, 58.0, 0.0)]), GLOW, duration=0.30, strength=1.2, tint=paled(FROST, 0.35), soft=6.0, alpha=[(0.0, 0.0), (hit - 0.02, 0.0), (hit, 1.0), (hit + 0.07, 0.6), (0.30, 0.0)])
+    splinters = make_flakes_of_ice([(tuple(c * (16.0 + 26.0 * ((i * 0.618) % 1.0)) for c in way), (way[0] + math.sin(2.1 * i), way[1] + math.cos(1.7 * i), way[2]), 3.2 + 3.4 * ((i * 0.414) % 1.0)) for i, way in enumerate(sphere_directions(18, -0.7, 0.8, 5))], 1.2, 5)
+    model.body("Splinters", splinters, ICE_MATTER, duration=end, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (end - 0.2, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.2), (hit, 0.2), (0.24, 0.95), (end, 1.35)], move=[(0.0, (0.0, 0.0, 0.0)), (0.26, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -62.0))])
+    model.layer("Mist", make_puffs(9, 30.0, 52.0, 5, squash=0.9), SMOKE, duration=end, strength=1.5, tint=COLD_FOG, cover=True, lit=0.7, haze=True, soft=8.0, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.05, 0.6), (0.4, 0.4), (end, 0.0)],
+                scale=[(0.0, 0.3), (hit, 0.3), (0.26, 0.95), (end, 1.3)])
+    model.layer("Snow", make_flecks(26, 8.0, 56.0, -34.0, 40.0, 1.9, 9), SPARKS, duration=end, strength=2.4, tint=(0.80, 0.93, 1.0), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.6, 0.8), (end, 0.0)],
+                scale=[(0.0, 0.2), (hit, 0.2), (0.26, 0.92), (end, 1.12)], move=[(0.0, (0.0, 0.0, 0.0)), (0.26, (0.0, 0.0, 3.0)), (end, (0.0, 0.0, -30.0))])
+    return build_show(model, "kIceMarkBurstSec")
+
+
+BOMB_HEIGHT = 36.0
+
+
+def build_frost_bomb() -> bytes:
+    """Frost Bomb while it waits: a dark block of clear ice with prisms grown out of it, over a patch of frost. Cold climbs past it in thin columns, and it beats like a heart. Origin on the floor."""
+    model = EffectModel("FrostBomb", loop=True)
+    core = (0.0, 0.0, BOMB_HEIGHT)
+    prisms = [make_clear(tuple(c * 6.0 for c in way), way, 17.0 + 9.0 * ((i * 0.618) % 1.0), 4.6 + 2.6 * ((i * 0.414) % 1.0), PRISM, 8 + i, sides=5 + i % 2, rough=0.22) for i, way in enumerate(sphere_directions(13, -0.75, 0.9, 4))]
+    rock = merged([make_clear((0.0, 0.0, -19.0), (0.08, 0.04, 1.0), 38.0, 18.0, BOULDER, 5, sides=8, rough=0.20, bend=0.12, thick=True), *prisms])
+    add_ice(model, "Rock", rock, duration=6.0, spin=(0.0, 0.0, 1.0), at=core, alpha=[(0.0, 1.0), (6.0, 1.0)], edge=0.8)
+    model.layer("Heart", make_glow_ball(88.0, 88.0, 0.0), GLOW, duration=0.9, strength=0.9, tint=(0.50, 0.74, 1.0), soft=12.0, haze=True, at=core, alpha=[(0.0, 0.45), (0.10, 1.0), (0.45, 0.55), (0.9, 0.45)])
+    for part in range(3):  # Columns of cold on their way up, each round with its own beat.
+        last = 1.1 + 0.27 * part
+        stems = [((math.cos(a) * (10.0 + 24.0 * r), math.sin(a) * (10.0 + 24.0 * r), 2.0), (0.0, 0.0, 1.0), 58.0 + 44.0 * e, 15.0 + 9.0 * r) for a, r, e in scatter(5, 4 + 7 * part)]
+        model.layer(f"Column{part}", make_plumes(stems), SMOKE, duration=last, strength=1.4, tint=SNOW_FOG, soft=8.0, cover=True, lit=0.45, haze=True, alpha=[(0.0, 0.0), (last * 0.3, 0.75), (last * 0.6, 0.55), (last, 0.0)], move=[(0.0, (0.0, 0.0, -10.0)), (last, (0.0, 0.0, 34.0))])
+    drawn = make_spark_debris_cloud(20, 36.0, 74.0, -30.0, 48.0, 4.0, 1.9, WHITE, WHITE, 6)
+    for part in range(2):
+        last = 1.0 + 0.35 * part
+        model.layer(f"Drawn{part}", drawn if part else turned(drawn, 0.7), SPARKS, duration=last, strength=2.1, tint=RIME, alpha=[(0.0, 0.0), (last * 0.3, 0.9), (last * 0.8, 0.8), (last, 0.0)], scale=[(0.0, 1.15), (last, 0.25)], at=core)
+    model.layer("Frost", make_ragged_disc(62.0, 1.4, 3.0, 4, spokes=64, middle=0.8, uneven=0.5), FROST_GRAIN, duration=6.0, strength=1.9, tint=(0.80, 0.91, 1.0), cover=True, lit=0.65, alpha=[(0.0, 0.85), (6.0, 0.85)])
+    for part, turn in enumerate((2.6, 3.4)):
+        model.layer(f"Mist{part}", lifted(make_puffs(9, 40.0, 48.0, 5 + 7 * part, squash=0.42, tip=0.3, flat=4), 9.0), SMOKE, duration=turn, strength=1.4, tint=COLD_FOG, cover=True, lit=0.7, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (turn * 0.3, 0.62), (turn * 0.65, 0.5), (turn, 0.0)], spin=(0.0, 0.0, 0.3), scale=[(0.0, 0.8), (turn, 1.12)])
+    return model.build()
+
+
+def build_frost_pulse() -> bytes:
+    """One beat of a Frost Bomb: a small white plate of rime shoots out to radius 100, stays as a clear veined disc with a hard rim and fades before the next beat."""
+    model = EffectModel("FrostPulse", loop=False)
+    end = SHOW_SEC["kFrostPulseSec"]
+    grow_out = [(0.0, 0.18), (0.12, 0.72), (0.28, 0.98), (end, 1.02)]
+    hold = lambda level: [(0.0, 0.0), (0.03, level), (0.30, level * 0.85), (0.60, level * 0.6), (end, 0.0)]
+    model.layer("Plate", make_ragged_disc(100.0, 1.6, 4.4, 6, spokes=84, middle=0.9, uneven=0.25), FROST_GRAIN, duration=end, strength=2.6, tint=SNOW_FOG, cover=True, lit=0.5, alpha=hold(1.0), scale=grow_out)
+    model.layer("Glaze", make_ragged_disc(99.0, 1.2, 0.0, 6, spokes=84, middle=0.75, uneven=0.5), GLOW, duration=end, strength=1.0, tint=(0.80, 0.87, 0.95), cover=True, lit=0.6, alpha=hold(0.42), scale=grow_out)
+    model.layer("Veins", make_ragged_disc(97.0, 2.2, 2.6, 8, spokes=84, middle=0.8, uneven=0.2), CRACKS, duration=end, strength=2.8, tint=RIME, cover=True, lit=0.3, alpha=hold(1.0), scale=grow_out)
+    model.layer("Rim", torn_ring(make_ring(93.0, 102.0, 3.0, 3.0, segments=60), 4), GLOW, duration=end, strength=1.1, tint=RIME, cover=True, lit=0.4, alpha=hold(0.7), scale=grow_out)
+    model.layer("Light", make_impact_disc(112.0, 2.6), GLOW, duration=0.55, strength=0.55, tint=RIME, soft=6.0, alpha=[(0.0, 0.0), (0.03, 1.0), (0.20, 0.5), (0.55, 0.0)], scale=grow_out[:3] + [(0.55, 1.0)])
+    add_gusts(model, "Wave", make_gusts(10, 98.0, 6.0, 30.0, 6, turns=(0.12, 0.20), rise=4.0, thin=0.8, play=0.06), tint=RIME, strength=1.8, soft=6.0, line=1.0, duration=end,
+              alpha=[(0.0, 0.0), (0.03, 1.0), (0.32, 0.5), (end, 0.0)], scale=grow_out, spin=(0.0, 0.0, 0.04))
+    model.layer("Snow", make_flecks(30, 40.0, 100.0, 3.0, 26.0, 1.7, 6), SPARKS, duration=end, strength=2.3, tint=RIME, alpha=[(0.0, 0.0), (0.06, 1.0), (0.45, 0.8), (end, 0.0)], scale=grow_out,
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 9.0)), (end, (0.0, 0.0, 2.0))])
+    model.layer("Mist", lifted(make_puffs(13, 84.0, 46.0, 4, squash=0.4, tip=0.3, flat=4), 8.0), SMOKE, duration=end, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.55, haze=True, soft=8.0,
+                alpha=[(0.0, 0.0), (0.08, 0.6), (0.4, 0.4), (end, 0.0)], scale=grow_out)
+    return build_show(model, "kFrostPulseSec")
+
+
+def build_frost_bomb_burst() -> bytes:
+    """A Frost Bomb goes off, radius 100: the cold stands up in a column, a ring of smoke rolls out under it and pieces of the clear shell are thrown over a frozen crater. Origin on the floor."""
+    model = EffectModel("FrostBombBurst", loop=False)
+    end, heart = SHOW_SEC["kFrostBombBurstSec"], BOMB_HEIGHT
+    grow_out = [(0.0, 0.22), (0.05, 0.62), (0.13, 0.92), (0.30, 1.0)]
+    model.layer("Blow", raised(make_glow_ball(190.0, 170.0, 0.0), heart), GLOW, duration=0.28, strength=1.6, tint=RIME, soft=14.0, alpha=[(0.0, 1.0), (0.06, 1.0), (0.15, 0.4), (0.28, 0.0)], scale=[(0.0, 0.6), (0.05, 1.0), (0.28, 1.1)])
+    # What the eye keeps: jets of vapour that shoot up out of the middle, the outer ones shorter and leaning away.
+    for part, (count, near, far, high, wide, last, seed) in enumerate(((7, 2.0, 20.0, (130.0, 210.0), 44.0, 0.62, 5), (13, 26.0, 70.0, (60.0, 120.0), 36.0, 0.80, 12))):
+        stems = []
+        for a, r, e in scatter(count, seed):
+            out, lean = near + (far - near) * r, 0.05 + 0.30 * part
+            stems.append(((math.cos(a) * out, math.sin(a) * out, 0.0), normalize3((math.cos(a) * lean, math.sin(a) * lean, 1.0)), high[0] + (high[1] - high[0]) * e, wide * (0.8 + 0.5 * r)))
+        model.layer(f"Jets{part}", make_plumes(stems), SMOKE, duration=last, strength=2.2, tint=RIME, soft=8.0, cover=True, lit=0.35, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (last * 0.4, 0.75), (last, 0.0)],
+                    move=[(0.0, (0.0, 0.0, -90.0)), (0.09, (0.0, 0.0, -6.0)), (last, (0.0, 0.0, 24.0))])
+    add_gusts(model, "Shock", make_gusts(11, 98.0, 9.0, 34.0, 6, turns=(0.10, 0.18), rise=5.0, thin=1.0, play=0.06), tint=RIME, strength=1.4, soft=8.0, line=0.9, duration=0.50,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.7), (0.50, 0.0)], scale=[(0.0, 0.15), (0.06, 0.66), (0.16, 0.95), (0.50, 1.12)])
+    for part, (count, near, far, size, top, land, last, seed) in enumerate(((9, 26.0, 62.0, (5.0, 9.0), 92.0, 0.62, end, 5), (17, 40.0, 96.0, (3.0, 7.5), 70.0, 0.54, end - 0.3, 12), (26, 20.0, 112.0, (1.4, 3.2), 120.0, 0.74, end - 0.6, 19))):
+        shards = make_chunks(count, near, far, size[0] * 0.4, size[0] * 0.8, size, seed, long=2.4, sides=5 - part % 2, flat=0.75, clear=True)
+        add_ice(model, f"Shards{part}", shards, duration=last, alpha=[(0.0, 0.0), (0.02, 1.0), (last - 0.8, 1.0), (last, 0.0)], edge=0.65, scale=[(0.0, 0.12), (land * 0.3, 0.55), (land, 0.96), (land + 0.2, 1.0), (last, 1.0)],
+                move=[(0.0, (0.0, 0.0, heart)), (land * 0.35, (0.0, 0.0, top)), (land * 0.7, (0.0, 0.0, top * 0.62)), (land, (0.0, 0.0, 0.0)), (land + 0.09, (0.0, 0.0, 5.0)), (land + 0.2, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -1.0))])
+    model.layer("Crater", make_ragged_disc(74.0, 1.7, 3.0, 8, spokes=84, middle=0.9, uneven=0.4), CRACKS, duration=end, strength=2.0, tint=(0.50, 0.62, 0.74), cover=True, lit=0.75, alpha=[(0.0, 0.0), (0.05, 1.0), (end - 0.9, 0.8), (end, 0.0)], scale=grow_out + [(end, 1.0)])
+    model.layer("Frost", make_ragged_disc(104.0, 1.5, 4.4, 4, spokes=96, middle=0.8, uneven=0.5), FROST_GRAIN, duration=end, strength=2.0, tint=(0.84, 0.93, 1.0), cover=True, lit=0.7,
+                alpha=[(0.0, 0.0), (0.06, 0.8), (0.18, 1.0), (1.4, 0.8), (end, 0.0)], scale=grow_out + [(end, 1.0)])
+    model.layer("Roll", lifted(make_puffs(26, 92.0, 66.0, 15, squash=0.6, tip=0.5, flat=4), 13.0), SMOKE, duration=1.5, strength=1.85, tint=SNOW_FOG, soft=12.0, cover=True, lit=0.55, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 0.95), (0.35, 0.70), (0.9, 0.3), (1.5, 0.0)], scale=[(0.0, 0.20), (0.12, 0.80), (0.32, 1.0), (1.5, 1.3)])
+    model.layer("Pillar", merged([shifted(make_puffs(1, 0.1, 74.0 - 9.0 * k, 21 + k, squash=1.0, tip=0.8), (6.0 * math.cos(2.4 * k), 6.0 * math.sin(2.4 * k), 24.0 + 25.0 * k)) for k in range(6)]), SMOKE, duration=1.7, strength=1.6, tint=SNOW_FOG, soft=12.0, cover=True, lit=0.5, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 0.9), (0.35, 0.65), (1.0, 0.3), (1.7, 0.0)], scale=[(0.0, 0.3), (0.10, 0.85), (1.7, 1.25)], move=[(0.0, (0.0, 0.0, -10.0)), (1.7, (0.0, 0.0, 34.0))])
+    model.layer("Snow", make_flecks(56, 10.0, 104.0, 6.0, 128.0, 1.9, 9), SPARKS, duration=end, strength=2.3, tint=RIME, alpha=[(0.0, 0.0), (0.04, 1.0), (1.2, 0.8), (end, 0.0)], scale=[(0.0, 0.2), (0.14, 0.92), (end, 1.08)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.35, (0.0, 0.0, 14.0)), (end, (0.0, 0.0, -42.0))])
+    return build_show(model, "kFrostBombBurstSec")
+
+
+def ground_line(points: Sequence[tuple[float, float]], width: float, z: float = 2.4, **ends) -> Mesh:
+    return raised(make_flat_line(points, width, **ends), z)
+
+
+def ring_spot(radius: float, turn: float) -> tuple[float, float]:
+    return math.cos(turn * math.tau) * radius, math.sin(turn * math.tau) * radius
+
+
+def build_weakness_circle() -> bytes:
+    """Elemental Weakness while it gathers, radius 100: three broken arcs in fire, cold and lightning turn round a cracked triangle. Flat on the floor."""
+    model = EffectModel("WeaknessCircle", loop=True)
+    tints = (EMBER, FROST, VOLT)
+    for part, (radius, reach, width, turn) in enumerate(((97.0, 0.27, 5.0, 7.0), (86.0, 0.20, 2.4, -5.0))):
+        arcs = merged([tinted(raised(make_arc(radius, k / 3.0 + 0.03 * part, reach, width), 2.0 + part), *tints[k]) for k in range(3)])
+        model.layer(f"Arcs{part}", arcs, GLOW, duration=abs(turn), strength=2.0 - 0.5 * part, spin=(0.0, 0.0, math.copysign(1.0, turn)), alpha=[(0.0, 1.0), (abs(turn), 1.0)])
+    sides, glyphs = [], []
+    for k in range(3):
+        a, b = ring_spot(74.0, k / 3.0 + 0.25), ring_spot(74.0, (k + 1) / 3.0 + 0.25)
+        mid = tuple((p + q) * 0.5 for p, q in zip(a, b))
+        gap = lambda t: tuple(p + (q - p) * t for p, q in zip(a, b))
+        sides += [tinted(ground_line([gap(0.03), gap(0.22), gap(0.42)], 6.0, fade_in=0.05, fade_out=0.3), *tints[k]), tinted(ground_line([gap(0.97), gap(0.78), gap(0.56)], 6.0, fade_in=0.05, fade_out=0.3), *tints[(k + 1) % 3])]
+        glyphs.append(tinted(raised(make_ring(5.0, 13.0, 0.0, 0.4, segments=24), 3.0), *tints[k]))
+        glyphs[-1] = shifted(glyphs[-1], (*a, 0.0))
+    model.layer("Triangle", merged(sides + glyphs), GLOW, duration=9.0, strength=2.1, spin=(0.0, 0.0, -1.0), alpha=pulse(9.0, 0.9, 1.0))
+    glow = merged([shifted(tinted(make_impact_disc(62.0, 1.4), *tints[k]), (*ring_spot(56.0, k / 3.0 + 0.25), 0.0)) for k in range(3)])
+    model.layer("Glow", glow, GLOW, duration=9.0, strength=0.50, soft=5.0, spin=(0.0, 0.0, -1.0), alpha=pulse(9.0, 0.8, 1.0))
+    for k in range(3):
+        last = 1.3 + 0.2 * k
+        motes = make_spark_debris_cloud(9, 60.0, 98.0, 3.0, 14.0, 5.0, 2.2, WHITE, WHITE, 5 + k * 6)
+        model.layer(f"Motes{k}", motes, SPARKS, duration=last, strength=2.5, tint=tints[k], alpha=[(0.0, 0.0), (last * 0.3, 0.9), (last * 0.7, 0.7), (last, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 34.0))], scale=[(0.0, 1.0), (last, 0.8)])
+    return model.build()
+
+
+def build_despair_circle() -> bytes:
+    """Despair while it gathers, radius 100: a dark pool whose thorns point to the middle, a violet rim and smoke that sinks inwards. Flat on the floor."""
+    model = EffectModel("DespairCircle", loop=True)
+    model.layer("Pool", make_ragged_disc(98.0, 1.4, 0.0, 6, spokes=72, reach=0.18, middle=1.0), GLOW, duration=8.0, strength=0.09, tint=(0.24, 0.12, 0.40), cover=True, lit=0.2, alpha=pulse(8.0, 0.70, 0.82), spin=(0.0, 0.0, 1.0))
+    thorns = []
+    for k in range(13):
+        turn, long = k / 13.0, 40.0 + 22.0 * ((k * 0.618) % 1.0)
+        bend = 0.022 * (1 if k % 2 else -1)
+        thorns.append(ground_line([ring_spot(97.0, turn), ring_spot(97.0 - long * 0.5, turn + bend), ring_spot(97.0 - long, turn + bend * 0.4)], 11.0, 2.2, taper=0.05, fade_in=0.05, fade_out=0.05))
+    model.layer("Thorns", merged(thorns), GLOW, duration=11.0, strength=1.3, tint=(0.46, 0.22, 1.0), spin=(0.0, 0.0, -1.0), alpha=pulse(11.0, 0.75, 1.0))
+    model.layer("Rim", merged([raised(make_arc(98.0, k / 4.0, 0.21, 4.2), 2.6) for k in range(4)]), GLOW, duration=11.0, strength=1.3, tint=(0.50, 0.28, 1.0), spin=(0.0, 0.0, -1.0), alpha=pulse(11.0, 0.8, 1.0))
+    model.layer("Eye", merged([raised(make_arc(23.0, 0.02 + k / 2.0, 0.44, 2.6), 2.6) for k in range(2)] + [raised(make_ring(1.0, 11.0, 0.0, 0.0, segments=24), 2.8)]), GLOW, duration=1.4, strength=1.6, tint=(0.60, 0.34, 1.0),
+                alpha=[(0.0, 0.5), (0.2, 1.0), (0.7, 0.7), (1.4, 0.5)])
+    model.layer("Glow", make_impact_disc(104.0, 1.8), GLOW, duration=2.8, strength=0.42, tint=(0.44, 0.10, 0.86), soft=5.0, alpha=pulse(2.8, 0.6, 1.0))
+    for part, turn in enumerate((2.0, 2.7)):
+        model.layer(f"Smoke{part}", lifted(make_puffs(16, 80.0, 58.0, 4 + 9 * part, squash=0.5, tip=0.3, flat=4), 12.0), SMOKE, duration=turn, strength=1.7, tint=(0.22, 0.13, 0.42), cover=True, lit=0.3, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (turn * 0.3, 0.68), (turn * 0.7, 0.5), (turn, 0.0)], spin=(0.0, 0.0, -0.3), scale=[(0.0, 1.12), (turn, 0.55)])
+    add_rising_motes(model, tint=(0.76, 0.40, 1.0), count=9, radius=80.0, height=36.0, size=2.6, duration=1.7, seed=8)
+    return model.build()
+
+
+def build_curse_hit(name: str, tints: Sequence[Sequence[float]], shade: Sequence[float]) -> bytes:
+    """A curse takes hold: spectral fire in the colours of the curse flares up round the body, sparks rush in and dark smoke climbs off it. Origin in the chest."""
+    model = EffectModel(name, loop=False)
+    end, hit = SHOW_SEC["kCurseHitSec"], 0.10
+    for part in range(3):
+        tint, last = tints[part % len(tints)], end - 0.10 * (2 - part)
+        flames = make_wisp_cards_ring(5, 17.0 + 4.0 * part, 62.0 + 8.0 * part, -14.0 + 12.0 * part, WHITE)
+        model.layer(f"Flame{part}", turned(flames, 0.42 * part), WISPS, duration=last, strength=2.2, tint=tint, soft=6.0, haze=True, spin=(0.0, 0.0, 0.16 - 0.30 * (part % 2)),
+                    alpha=[(0.0, 0.0), (0.05 + 0.04 * part, 1.0), (last * 0.5, 0.75), (last, 0.0)], scale=[(0.0, 0.55), (hit, 1.0), (last, 1.18)], move=[(0.0, (0.0, 0.0, -22.0)), (hit, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 26.0))])
+        licks = raised(make_licks(7, 6.0, 44.0, 30.0, 5 + part * 6, low=-0.2, high=0.95), -6.0)
+        model.layer(f"Lick{part}", licks, SMOKE, duration=0.5, strength=1.5, tint=tint, soft=8.0, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (0.18, 0.7), (0.5, 0.0)], scale=[(0.0, 0.35), (hit, 0.95), (0.5, 1.2)])
+        rush = turned(make_spark_debris_cloud(12, 30.0, 66.0, -44.0, 46.0, 12.0, 2.4, WHITE, WHITE, 5 + part * 6), part)
+        model.layer(f"Rush{part}", rush, SPARKS, duration=0.22, strength=2.8, tint=tint, alpha=[(0.0, 0.0), (0.03, 1.0), (0.18, 0.9), (0.22, 0.0)], scale=[(0.0, 1.1), (0.22, 0.15)])
+        motes = make_spark_debris_cloud(9, 12.0, 34.0, -34.0, 34.0, 4.0, 2.2, WHITE, WHITE, 8 + part * 5)
+        model.layer(f"Motes{part}", motes, SPARKS, duration=end, strength=2.5, tint=paled(tint, 0.2), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.04, 1.0), (0.5, 0.8), (end, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 44.0))])
+    model.layer("Smoke", make_puffs(14, 20.0, 52.0, 5, squash=1.3, tip=0.3), SMOKE, duration=end, strength=1.8, tint=tuple(shade), cover=True, lit=0.3, haze=True, soft=8.0,
+                alpha=[(0.0, 0.0), (0.05, 0.7), (0.30, 0.75), (0.6, 0.4), (end, 0.0)], scale=[(0.0, 0.6), (hit, 0.95), (end, 1.25)], move=[(0.0, (0.0, 0.0, -14.0)), (end, (0.0, 0.0, 26.0))])
+    model.layer("Burst", make_glow_ball(96.0, 130.0, 0.0), GLOW, duration=0.42, strength=0.8, tint=tints[0], soft=12.0, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (0.14, 0.6), (0.42, 0.0)])
+    return build_show(model, "kCurseHitSec")
+
+
+def build_oil_splash() -> bytes:
+    """An Oil Grenade breaks open, radius 100: black gouts leap up and outwards, a crown of oil runs to the rim and heavy drops rain back. Origin on the floor."""
+    model = EffectModel("OilSplash", loop=False)
+    end, black, brown = SHOW_SEC["kOilSplashSec"], (0.07, 0.05, 0.03), (0.30, 0.20, 0.09)
+    grow_out = [(0.0, 0.25), (0.05, 0.62), (0.16, 0.92), (0.36, 1.0)]
+    for part, (count, reach, size, seed, tint, last) in enumerate(((22, 78.0, 62.0, 3, black, 0.42), (16, 96.0, 40.0, 9, brown, 0.50))):
+        model.layer(f"Gouts{part}", raised(make_gouts(count, reach, size, 6.0, 2, seed, low=0.05), 10.0), LIQUID, duration=last, strength=1.5, tint=tint, soft=6.0, cover=True, lit=0.6, haze=True,
+                    alpha=[(0.0, 0.7), (0.03, 1.0), (last * 0.5, 0.9), (last, 0.0)], scale=[(0.0, 0.35), (0.04, 0.72), (0.12, 1.0), (last, 1.14)], move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 8.0)), (last, (0.0, 0.0, -14.0))])
+    model.layer("Crown", make_splash_crown(26, 96.0, 34.0, 0.8, 8), SPLASH, duration=0.46, strength=1.3, tint=brown, soft=4.0, cover=True, lit=0.6, haze=True, alpha=[(0.0, 0.5), (0.04, 1.0), (0.18, 1.0), (0.30, 0.6), (0.46, 0.0)], scale=grow_out)
+    model.layer("Runs", make_floor_gouts(14, 8.0, 100.0, 56.0, 2), LIQUID, duration=end, strength=1.3, tint=black, cover=True, lit=0.6, alpha=[(0.0, 0.5), (0.04, 1.0), (0.4, 0.8), (end, 0.0)], scale=grow_out)
+    model.layer("Drops", raised(make_drops(40, 30.0, 108.0, 9.0, 7), 24.0), DROPS, duration=end, strength=1.5, tint=black, soft=3.0, cover=True, lit=0.6, alpha=[(0.0, 0.0), (0.03, 1.0), (0.5, 1.0), (end, 0.0)],
+                scale=[(0.0, 0.25), (0.06, 0.62), (0.2, 0.95), (end, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 0.0, 26.0)), (0.36, (0.0, 0.0, 14.0)), (end, (0.0, 0.0, -84.0))])
+    model.layer("Gloss", raised(make_drops(24, 24.0, 100.0, 7.0, 12), 26.0), DROPS, duration=0.6, strength=1.1, tint=(0.95, 0.72, 0.36), soft=3.0, alpha=[(0.0, 0.0), (0.04, 0.8), (0.3, 0.5), (0.6, 0.0)],
+                scale=[(0.0, 0.25), (0.06, 0.62), (0.2, 0.95), (0.6, 1.1)], move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 0.0, 26.0)), (0.6, (0.0, 0.0, -30.0))])
+    model.layer("Smoke", lifted(make_puffs(14, 62.0, 66.0, 5, squash=0.6, tip=0.4, flat=4), 20.0), SMOKE, duration=end, strength=1.5, tint=(0.26, 0.22, 0.17), cover=True, lit=0.8, haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.06, 0.6), (0.35, 0.4), (end, 0.0)], scale=grow_out)
+    return build_show(model, "kOilSplashSec")
+
+
+def build_wind_dance() -> bytes:
+    """Wind Dancer lets go of its stacks, radius 100: three storeys of wind whip outwards from the body and leaves and dust go with them. Origin at the feet."""
+    model = EffectModel("WindDance", loop=False)
+    end = SHOW_SEC["kWindDanceSec"]
+    for part, (z, radius, begin, last, level, seed) in enumerate(((9.0, 98.0, 0.0, 0.50, 1.0, 5), (40.0, 90.0, 0.03, 0.58, 0.9, 12), (76.0, 76.0, 0.06, 0.52, 0.7, 23))):
+        gusts = make_gusts(8, radius, z, 38.0, seed, turns=(0.20, 0.36), rise=9.0, thin=0.8, play=0.2, flare=10.0)
+        add_gusts(model, f"Wind{part}", gusts, tint=PALE_WIND, strength=1.65 * level, soft=8.0, line=0.7, duration=last, spin=(0.0, 0.0, 0.42 if part % 2 == 0 else 0.30),
+                  alpha=[(0.0, 0.0), (begin + 0.001, 0.0), (begin + 0.03, 1.0), (last * 0.55, 0.6), (last, 0.0)], scale=[(0.0, 0.18), (begin + 0.001, 0.18), (begin + 0.10, 0.74), (last * 0.6, 0.98), (last, 1.08)])
+    blades = merged([make_sweep(((r - 1.6, z - 1.2), (r, z), (r + 1.6, z + 1.2)), i / 7.0, 0.11 + 0.05 * e, head=0.4, power=0.7, steps=14) for i, (_, r0, e) in enumerate(scatter(7, 9)) for r, z in ((62.0 + 34.0 * r0, 18.0 + 58.0 * e),)])
+    model.layer("Blades", blades, GLOW, duration=0.34, strength=1.9, tint=paled(PALE_WIND, 0.4), spin=(0.0, 0.0, 0.32), alpha=[(0.0, 0.0), (0.04, 1.0), (0.16, 0.7), (0.34, 0.0)], scale=[(0.0, 0.25), (0.10, 0.82), (0.34, 1.1)])
+    model.layer("Press", make_ground_disc(99.0, 1.2, 3.0, 60, 150), SWIRL, duration=0.45, strength=1.1, tint=PALE_WIND, soft=6.0, alpha=[(0.0, 0.0), (0.03, 1.0), (0.45, 0.0)], scale=[(0.0, 0.2), (0.12, 0.85), (0.45, 1.05)])
+    leaves = make_flakes(26, 26.0, 98.0, 6.0, 70.0, 4.6, 6, tones=(120, 220))
+    model.layer("Leaves", leaves, GLOW, duration=end, strength=1.0, tint=(0.74, 0.88, 0.62), cover=True, lit=0.8, spin=(0.0, 0.0, 0.42), alpha=[(0.0, 0.0), (0.04, 1.0), (0.6, 0.9), (end, 0.0)],
+                scale=[(0.0, 0.25), (0.14, 0.82), (end, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 14.0)), (end, (0.0, 0.0, 0.0))])
+    model.layer("Dust", lifted(make_puffs(16, 86.0, 50.0, 5, squash=0.42, tip=0.3, flat=5), 10.0), SMOKE, duration=end, strength=1.5, tint=(0.62, 0.62, 0.58), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.05, 0.8), (0.35, 0.5), (end, 0.0)], scale=[(0.0, 0.3), (0.12, 0.8), (end, 1.15)], spin=(0.0, 0.0, 0.12))
+    return build_show(model, "kWindDanceSec")
+
+
+def build_ghost_dance() -> bytes:
+    """Ghost Dance spends a shroud: pale shapes peel off the body, coil up round it and thin out. Origin at the feet."""
+    model = EffectModel("GhostDance", loop=False)
+    end, soul = SHOW_SEC["kGhostDanceSec"], (0.50, 0.95, 0.90)
+    model.layer("Breath", raised(make_glow_ball(96.0, 150.0, 0.0), 62.0), GLOW, duration=0.60, strength=0.55, tint=soul, soft=14.0, haze=True, alpha=[(0.0, 0.0), (0.08, 1.0), (0.25, 0.5), (0.60, 0.0)], scale=[(0.0, 0.8), (0.60, 1.1)])
+    for part, (radius, low, high, begin, last, seed) in enumerate(((46.0, 8.0, 78.0, 0.0, 0.95, 5), (38.0, 34.0, 80.0, 0.08, 1.15, 12), (30.0, 60.0, 74.0, 0.18, end, 23))):
+        gusts = make_gusts(3, radius, 0.0, 26.0, seed, turns=(0.40, 0.62), rise=14.0, thin=0.6, play=0.2, flare=5.0)
+        add_gusts(model, f"Soul{part}", gusts, tint=soul, strength=1.5, soft=6.0, line=0.45, duration=last, spin=(0.0, 0.0, -1.15), scale=[(0.0, 1.15), (last, 0.55)],
+                  alpha=[(0.0, 0.0), (begin + 0.001, 0.0), (begin + 0.08, 1.0), (last * 0.6, 0.6), (last, 0.0)], move=[(0.0, (0.0, 0.0, low)), (begin + 0.001, (0.0, 0.0, low)), (last, (0.0, 0.0, low + high))])
+    for part, (spin, last, seed) in enumerate(((0.45, 1.0, 4), (-0.35, 1.25, 11))):
+        wisps = raised(make_wisp_cards_ring(5, 27.0, 78.0, 0.0, WHITE), 0.0)
+        model.layer(f"Shape{part}", turned(wisps, part * 0.6), WISPS, duration=last, strength=1.7, tint=(0.56, 1.0, 0.92), soft=6.0, spin=(0.0, 0.0, spin), alpha=[(0.0, 0.0), (0.10 + 0.08 * part, 1.0), (last * 0.5, 0.6), (last, 0.0)],
+                    scale=[(0.0, 0.7), (last, 1.5)], move=[(0.0, (0.0, 0.0, 42.0)), (last, (0.0, 0.0, 112.0))])
+    for part, (last, seed) in enumerate(((0.9, 5), (end, 16))):
+        motes = make_spark_debris_cloud(20, 14.0, 52.0, 4.0, 96.0, 5.0, 2.2, WHITE, WHITE, seed)
+        model.layer(f"Motes{part}", motes, SPARKS, duration=last, strength=2.6, tint=paled(soul, 0.2), spin=(0.0, 0.0, -0.4), alpha=[(0.0, 0.0), (0.10, 1.0), (last * 0.6, 0.8), (last, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 58.0))],
+                    scale=[(0.0, 1.0), (last, 0.75)])
+    return build_show(model, "kGhostDanceSec")
+
+
+# ---------------------------------------------------------------------------
+# Elemental spells redrawn against the original clips
+# ---------------------------------------------------------------------------
+# Ice is white and grey with a hint of blue and hides what is behind it; lightning is a deep violet trunk with a pale core.
+# Light alone cannot show either in daylight, so both have a covering layer under the glowing one.
+RIME = (0.88, 0.94, 1.0)
+SNOW_FOG = (0.70, 0.75, 0.81)  # Cold air, not white paint: the ice in it has to stay the brightest thing.
+ICE_LIGHT, ICE_DARK = (246, 250, 255), (132, 160, 196)
+INDIGO = (0.21, 0.19, 0.98)
+VIOLET_CORE = (0.60, 0.60, 1.0)
+ARC_LENGTH = 200.0
+
+
+def make_trail_puffs(count: int, first: float, last: float, size_from: float, size_to: float, seed: int, *, spread: float = 0.2) -> Mesh:
+    """Smoke cards strung out behind a projectile that flies along +Y, larger and thinner with distance."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        k = (i + rng.random() * 0.7) / count
+        size = size_from + (size_to - size_from) * k
+        verts, tris = make_puffs(1, 0.1, size, seed * 31 + i, squash=0.9, tip=1.0)
+        a, off = rng.uniform(0.0, math.tau), size * spread * rng.random()
+        at = (math.cos(a) * off, first + (last - first) * k, math.sin(a) * off)
+        shown = min(1.0, (1.0 - k) * 1.5) * min(1.0, 0.45 + 2.5 * k)
+        parts.append(([(tuple(p[j] + at[j] for j in range(3)), uv, (*c[:3], round(c[3] * shown))) for p, uv, c in verts], tris))
+    return merged(parts)
+
+
+def add_bolt(model: EffectModel, label: str, path: Sequence, width: float, *, duration: float, alpha: Sequence[tuple[float, float]], level: float = 1.0, **ends) -> None:
+    """One stroke of lightning: a covering violet trunk, the air it lights up and a thin pale core."""
+    dim = lambda k: [(t, v * k) for t, v in alpha]
+    model.layer(f"{label}Air", make_bolt_ribbon(path[::2], width * 4.2, **ends), GLOW, duration=duration, strength=0.80 * level, tint=INDIGO, alpha=dim(1.0))
+    model.layer(f"{label}Trunk", make_bolt_ribbon(path, width * 1.5, **ends), GLOW, duration=duration, strength=1.25, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=dim(min(1.0, 0.95 * level)))
+    model.layer(f"{label}Core", make_bolt_ribbon(path, width * 0.46, **ends), GLOW, duration=duration, strength=2.3 * level, tint=(0.80, 0.80, 1.0), alpha=dim(1.0))
+
+
+def make_coil(radius: tuple[float, float], length: tuple[float, float], turns: float, start: float, width: float, *, steps: int = 26) -> Mesh:
+    """A soft strand wound round the Y axis, from the first radius and distance to the second."""
+    path = []
+    for i in range(steps + 1):
+        k = i / steps
+        a, r = (start + turns * k) * math.tau, radius[0] + (radius[1] - radius[0]) * k
+        path.append((math.cos(a) * r, length[0] + (length[1] - length[0]) * k, math.sin(a) * r))
+    return make_bolt_ribbon(path, width, taper=0.35, fade_in=0.12, fade_out=0.55)
+
+
+def build_frost_bolt() -> bytes:
+    """Frostbolt in flight along +Y: a cold light in a clear bubble with thin blades of ice whirling into it, and a long breath of frost behind."""
+    model = EffectModel("FrostBolt", loop=True)
+    cold = (0.56, 0.76, 1.0)
+    model.layer("Heart", make_glow_ball(34.0, 34.0, 0.0), GLOW, duration=0.5, strength=1.5, tint=(0.80, 0.91, 1.0), alpha=pulse(0.5, 0.8, 1.0))
+    model.layer("Halo", make_glow_ball(118.0, 118.0, 0.0), GLOW, duration=0.9, strength=0.42, tint=(0.36, 0.58, 1.0), haze=True, alpha=pulse(0.9, 0.75, 1.0))
+    model.layer("Bubble", make_uv_sphere(17.0, 12, 18, WHITE, (2.0, 1.0), 0.8), SWIRL, duration=1.2, strength=1.5, tint=cold, rim=True, one_sided=True, alpha=steady(1.2, 0.9), spin=(0.0, 1.0, 0.0), scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    # The blades appear out at the rim, are drawn in to the light and melt there. The groups last differently long, so that some are always on their way.
+    for part, (count, last, turns, seed) in enumerate(((10, 0.62, 0.55, 3), (9, 0.74, 0.60, 14), (10, 0.86, 0.70, 25), (8, 0.97, 0.75, 36))):
+        blades = []
+        for i, (a, r, e) in enumerate(scatter(count, seed)):
+            d, y = 21.0 + 9.0 * r, -15.0 + 30.0 * e
+            along = normalize3((-math.sin(a), -0.55 + 0.5 * r, math.cos(a)))
+            mid = (math.cos(a) * d, y, math.sin(a) * d)
+            long = 13.0 + 9.0 * e
+            blade = make_clear(tuple(m - c * long * 0.5 for m, c in zip(mid, along)), along, long, 2.0 + 0.9 * r, SHARD, seed * 20 + i, sides=3 + i % 2, rough=0.30, bend=0.05)
+            blades.append(blade)
+        show = [(0.0, 0.0), (last * 0.22, 1.0), (last * 0.72, 1.0), (last, 0.0)]
+        add_ice(model, f"Blades{part}", merged(blades), duration=last, alpha=show, edge=0.9, scale=[(0.0, 1.25), (last * 0.5, 0.95), (last, 0.35)], spin=(0.0, turns, 0.0))
+    coils = merged([make_coil((25.0, 4.0), (10.0, -84.0), 0.95, k / 3.0, 11.0) for k in range(3)])
+    model.layer("Coils", coils, SWIRL, duration=0.7, strength=0.9, tint=(0.60, 0.78, 1.0), alpha=steady(0.7), spin=(0.0, 1.0, 0.0))
+    # Each bank drifts back and fades while the next one takes its place, so the loop has no seam.
+    for part, begin in enumerate((0.0, 0.5)):
+        keys = [(0.0, 0.0), (0.25, 1.0), (0.75, 1.0), (1.0, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.25, 1.0), (0.5, 0.0), (0.75, 1.0), (1.0, 1.0)]
+        drift = [(0.0, (0.0, 14.0, 0.0)), (1.0, (0.0, -26.0, 0.0))] if begin == 0.0 else [(0.0, (0.0, -6.0, 0.0)), (0.5, (0.0, -26.0, 0.0)), (0.501, (0.0, 14.0, 0.0)), (1.0, (0.0, -6.0, 0.0))]
+        model.layer(f"Mist{part}", make_trail_puffs(18, -22.0, -176.0, 34.0, 84.0, 5 + part * 8, spread=0.22), SMOKE, duration=1.0, strength=1.15, tint=(0.56, 0.68, 0.84), soft=8.0, cover=True, lit=0.45, haze=True,
+                    alpha=[(t, 0.72 * v) for t, v in keys], move=drift)
+        snow = make_orbiting_sparks(count=30, r_min=3.0, r_max=24.0, y_span=(-160.0, 10.0), size=2.6, color=WHITE, seed=9 + part * 5)
+        model.layer(f"Snow{part}", snow, SPARKS, duration=1.0, strength=2.3, tint=RIME, alpha=keys, move=[(t, (x, y * 1.6, z - 4.0 * t)) for t, (x, y, z) in drift])
+    model.layer("Wake", make_spear((0.0, -150.0, 0.0), (0.0, 12.0, 0.0), 44.0, full=0.86, level=0.6), GLOW, duration=0.7, strength=0.26, tint=(0.46, 0.66, 1.0), alpha=pulse(0.7, 0.75, 1.0), spin=(0.0, 1.0, 0.0))
+    return model.build()
+
+
+def add_frost_burst(model: EffectModel, end: float, *, hit: float = 0.0, high: float = 0.0) -> None:
+    """Cold that goes off in the air, radius 100: a white blow, one thin ring, a bank of cloud and a great deal of powder snow. No ice is left of it."""
+    at = lambda *keys: [(0.0, keys[0][1]), *((hit + t, v) for t, v in keys)] if hit else [*keys]
+    hidden = lambda *keys: [(0.0, 0.0), *([(hit, 0.0)] if hit else []), *((hit + t, v) for t, v in keys)]
+    lift = lambda mesh: raised(mesh, high)
+    model.layer("Shock", lift(make_uv_sphere(92.0, 14, 24, WHITE, (3.0, 2.0), 2.0)), SWIRL, duration=hit + 0.42, strength=1.1, tint=(0.50, 0.72, 1.0), rim=True, one_sided=True, soft=8.0,
+                alpha=hidden((0.01, 1.0), (0.14, 0.6), (0.42, 0.0)), scale=at((0.0, 0.12), (0.10, 0.70), (0.42, 1.08)))
+    model.layer("Blow", lift(make_glow_ball(156.0, 156.0, 0.0)), GLOW, duration=hit + 0.20, strength=1.2, tint=RIME, soft=12.0,
+                alpha=hidden((0.01, 1.0), (0.05, 0.9), (0.11, 0.3), (0.20, 0.0)), scale=at((0.0, 0.45), (0.05, 1.0), (0.20, 1.12)))
+    model.face_camera("Face", [model.layer("Ring", torn_ring(make_ring(88.0, 98.0, 0.0, 0.0, segments=72), 5), GLOW, duration=hit + 0.30, strength=1.0, tint=RIME, soft=6.0,
+                                           alpha=hidden((0.01, 0.9), (0.12, 0.6), (0.30, 0.0)), scale=at((0.0, 0.15), (0.08, 0.72), (0.30, 1.10)))], at=(0.0, 0.0, high))
+    for part, (count, spread, size, last, level, seed) in enumerate(((13, 34.0, 88.0, 0.75, 0.62, 4), (18, 74.0, 74.0, end - hit, 0.50, 15))):
+        model.layer(f"Cloud{part}", lift(make_puffs(count, spread, size, seed, squash=0.8, tip=0.8)), SMOKE, duration=hit + last, strength=1.4, tint=SNOW_FOG, soft=12.0, cover=True, lit=0.55, haze=True,
+                    alpha=hidden((0.03, level), (0.20, level * 0.85), (last * 0.55, level * 0.42), (last, 0.0)), scale=at((0.0, 0.25), (0.10, 0.80), (0.28, 1.0), (last, 1.25)))
+    # Powder: three crowds that thin out at different speeds, so that the snow hangs and does not fall as one sheet.
+    for part, (count, last, size, sink, seed) in enumerate(((52, end - hit - 0.45, 3.4, 26.0, 9), (52, end - hit - 0.15, 2.6, 44.0, 21), (34, end - hit, 4.2, 60.0, 33))):
+        model.layer(f"Snow{part}", lift(make_spark_debris_cloud(count, 10.0, 112.0, -56.0, 78.0, size * 1.2, size, WHITE, (255, 255, 255, 200), seed)), SPARKS, duration=hit + last, strength=2.3, tint=RIME,
+                    alpha=hidden((0.02, 1.0), (last * 0.5, 0.8), (last, 0.0)), scale=at((0.0, 0.12), (0.12, 0.84), (last, 1.18)),
+                    move=[(0.0, (0.0, 0.0, 0.0)), (hit + 0.2, (0.0, 0.0, 5.0)), (hit + last, (0.0, 0.0, -sink))])
+
+
+def build_frost_crust() -> bytes:
+    """Cold hits a body: the floor under it freezes over and a few clusters of clear prisms shoot up round the feet, all leaning the way the shot flew (+Y).
+    Powder snow is thrown low and a mist creeps out. Radius 100, at most 60 high. Origin on the floor."""
+    model = EffectModel("FrostCrust", loop=False)
+    end = SHOW_SEC["kFrostCrustSec"]
+    spread = [(0.0, 0.22), (0.08, 0.84), (0.18, 1.0), (end, 1.0)]
+    model.layer("Rime", make_ragged_disc(98.0, 1.4, 4.0, 11, spokes=84, middle=0.7, uneven=0.7), FROST_GRAIN, duration=end, strength=1.6, tint=(0.76, 0.84, 0.92), cover=True, lit=0.8,
+                alpha=[(0.0, 0.0), (0.05, 0.95), (0.7, 0.8), (end, 0.0)], scale=spread)
+    model.layer("Veins", make_ragged_disc(92.0, 1.8, 2.8, 8, middle=0.7), CRACKS, duration=end, strength=1.7, tint=RIME, cover=True, lit=0.6, alpha=[(0.0, 0.0), (0.05, 0.8), (0.6, 0.6), (end, 0.0)], scale=spread)
+    model.layer("Flash", raised(make_glow_ball(120.0, 50.0, 0.0), 12.0), GLOW, duration=0.14, strength=0.7, tint=RIME, soft=12.0, haze=True, alpha=[(0.0, 1.0), (0.05, 0.8), (0.14, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.14, 1.1)])
+    rng = random.Random(8)
+    for part, (spots, first) in enumerate((((( -14.0, -20.0, 0.75), (20.0, -10.0, 0.85)), 0.0), (((-32.0, 16.0, 0.95), (14.0, 34.0, 1.25), (44.0, 22.0, 0.8)), 0.04), (((-20.0, 56.0, 0.9), (30.0, 66.0, 0.7)), 0.09))):
+        prisms = []
+        for n, (x, y, big) in enumerate(spots):
+            for i in range(6):
+                a, off = i * 2.39996 + n + part, (0.0 if i == 0 else 7.0 + 2.0 * i) * big
+                tall = big * (50.0 if i == 0 else rng.uniform(17.0, 36.0))
+                way = normalize3((math.cos(a) * (0.0 if i == 0 else 0.42) + 0.10 * rng.gauss(0.0, 1.0) + x * 0.004, math.sin(a) * (0.0 if i == 0 else 0.30) + 0.42, 1.0))
+                prisms.append(make_clear((x + math.cos(a) * off, y + math.sin(a) * off, -4.0), way, tall, tall * 0.11 + 1.3, PRISM, 90 * part + 10 * n + i, sides=6, rough=0.14, bend=0.04))
+        last = end - 0.06 * part
+        add_ice(model, f"Prisms{part}", merged(prisms), duration=last, alpha=[(0.0, 0.0), (first, 0.0), (first + 0.01, 1.0), (last * 0.62, 1.0), (last, 0.0)], edge=0.8,
+                move=[(0.0, (0.0, -14.0, -46.0)), (first + 0.001, (0.0, -14.0, -46.0)), (first + 0.07, (0.0, 1.0, 3.0)), (first + 0.14, (0.0, 0.0, 0.0)), (last * 0.62, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -5.0))])
+    add_gusts(model, "Wave", make_gusts(9, 96.0, 4.0, 18.0, 6, turns=(0.12, 0.22), rise=3.0, thin=0.8, play=0.10), tint=RIME, strength=0.9, soft=6.0, line=0.6, duration=0.38,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.5), (0.38, 0.0)], scale=[(0.0, 0.18), (0.10, 0.80), (0.38, 1.10)])
+    model.layer("Mist", lifted(make_puffs(16, 70.0, 70.0, 6, squash=0.4, tip=0.4, flat=5), 12.0), SMOKE, duration=end, strength=1.2, tint=SNOW_FOG, soft=10.0, cover=True, lit=0.8, haze=True,
+                alpha=[(0.0, 0.0), (0.07, 0.6), (0.35, 0.45), (end, 0.0)], scale=[(0.0, 0.3), (0.12, 0.85), (end, 1.25)])
+    model.layer("Snow", make_spark_debris_cloud(40, 14.0, 92.0, 3.0, 54.0, 3.0, 2.0, WHITE, WHITE, 14), SPARKS, duration=end, strength=1.9, tint=RIME, alpha=[(0.0, 0.0), (0.06, 1.0), (0.7, 0.7), (end, 0.0)],
+                scale=[(0.0, 0.2), (0.12, 0.85), (end, 1.1)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 10.0)), (end, (0.0, 0.0, -22.0))])
+    return build_show(model, "kFrostCrustSec")
+
+
+def build_ice_rubble() -> bytes:
+    """A frozen body bursts: clear broken pieces drop round its feet, bounce once and lie in rime until they melt away. Radius 100. Origin on the floor."""
+    model = EffectModel("IceRubble", loop=False)
+    end = SHOW_SEC["kIceRubbleSec"]
+    model.layer("Rime", make_ragged_disc(90.0, 1.3, 3.8, 9, spokes=84, middle=0.75, uneven=0.6), FROST_GRAIN, duration=end, strength=1.7, tint=(0.80, 0.88, 0.95), cover=True, lit=0.75,
+                alpha=[(0.0, 0.0), (0.10, 0.9), (end * 0.6, 0.8), (end, 0.0)], scale=[(0.0, 0.3), (0.14, 0.85), (0.3, 1.0), (end, 1.0)])
+    for part, (count, near, far, size, drop, land, last, seed) in enumerate(((13, 10.0, 52.0, (4.6, 9.0), 66.0, 0.30, end, 3), (20, 30.0, 86.0, (2.8, 5.6), 44.0, 0.36, end - 0.2, 11), (30, 16.0, 98.0, (1.3, 3.0), 30.0, 0.44, end - 0.45, 19))):
+        shards = make_chunks(count, near, far, size[0] * 0.5, size[0] * 0.9, size, seed, long=3.0, sides=4, flat=0.55, clear=True)
+        add_ice(model, f"Shards{part}", shards, duration=last, alpha=[(0.0, 1.0), (last - 0.7, 1.0), (last, 0.0)], edge=0.6, scale=[(0.0, 0.18), (land * 0.5, 0.72), (land, 0.95), (land + 0.18, 1.0), (last, 1.0)],
+                move=[(0.0, (0.0, 0.0, drop * 0.7)), (land * 0.4, (0.0, 0.0, drop)), (land * 0.75, (0.0, 0.0, drop * 0.45)), (land, (0.0, 0.0, 0.0)), (land + 0.08, (0.0, 0.0, 5.0 - part)), (land + 0.17, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -1.0))])
+    model.layer("Mist", lifted(make_puffs(15, 56.0, 72.0, 6, squash=0.5, tip=0.4, flat=4), 16.0), SMOKE, duration=1.3, strength=1.4, tint=SNOW_FOG, soft=10.0, cover=True, lit=0.65, haze=True,
+                alpha=[(0.0, 0.0), (0.06, 0.75), (0.35, 0.5), (1.3, 0.0)], scale=[(0.0, 0.3), (0.12, 0.85), (1.3, 1.25)])
+    model.layer("Snow", make_spark_debris_cloud(44, 10.0, 92.0, 4.0, 90.0, 3.4, 2.2, WHITE, WHITE, 14), SPARKS, duration=1.5, strength=2.0, tint=RIME, alpha=[(0.0, 0.0), (0.06, 1.0), (0.8, 0.7), (1.5, 0.0)],
+                scale=[(0.0, 0.2), (0.12, 0.85), (1.5, 1.1)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 8.0)), (1.5, (0.0, 0.0, -40.0))])
+    return build_show(model, "kIceRubbleSec")
+
+
+def build_dart_puff() -> bytes:
+    """A Frost Dart strikes: a pinprick of light, one soft ripple of air that opens back the way it came (+Y is the way it flew), powder snow and a breath of cold. Reach about 60. Origin at the point of impact."""
+    model = EffectModel("DartPuff", loop=False)
+    end = SHOW_SEC["kDartPuffSec"]
+    model.layer("Point", merged([make_star(5, 26.0, 1.6, 4), make_glow_ball(30.0, 30.0, 0.0)]), GLOW, duration=0.12, strength=1.4, tint=RIME, soft=4.0, alpha=[(0.0, 1.0), (0.04, 0.9), (0.12, 0.0)], scale=[(0.0, 0.5), (0.03, 1.0), (0.12, 0.7)])
+    model.layer("Ripple", tipped_over(make_ring(12.0, 38.0, 0.0, -9.0, segments=40)), SWIRL, duration=0.18, strength=0.7, tint=RIME, soft=4.0, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.0)], scale=[(0.0, 0.2), (0.08, 0.85), (0.18, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (0.18, (0.0, -14.0, 0.0))])
+    model.layer("Breath", shifted(make_puffs(10, 17.0, 44.0, 5, squash=0.8, tip=0.8), (0.0, -10.0, 0.0)), SMOKE, duration=end, strength=1.5, tint=SNOW_FOG, cover=True, lit=0.45, haze=True, soft=6.0,
+                alpha=[(0.0, 0.0), (0.03, 0.8), (0.25, 0.45), (end, 0.0)], scale=[(0.0, 0.35), (0.10, 0.85), (end, 1.35)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, -10.0, 6.0))])
+    back = make_cone_sparks(34, 1.9, 6.0, 46.0, 3.4, 1.8, 9)
+    model.layer("Snow", ([((x, -y, z), uv, c) for (x, y, z), uv, c in back[0]], back[1]), SPARKS, duration=end, strength=2.2, tint=RIME, alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.7), (end, 0.0)], scale=[(0.0, 0.2), (0.12, 0.8), (end, 1.15)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -20.0))])
+    return build_show(model, "kDartPuffSec")
+
+
+def build_frost_burst() -> bytes:
+    """Where a Frostbolt or a frozen projectile breaks. Radius 100, origin at the point of impact."""
+    model = EffectModel("FrostBurst", loop=False)
+    add_frost_burst(model, SHOW_SEC["kFrostBurstSec"])
+    return build_show(model, "kFrostBurstSec")
+
+
+def build_ice_nova() -> bytes:
+    """Ice Nova, radius 300: a torn sheet of frost runs out over the floor, pushed by a low wall of powder snow. The icicles come with build_ice_after. Origin at the feet."""
+    model = EffectModel("IceNova", loop=False, size=3.0)
+    end = 1.0
+    out = [(0.0, 0.10), (0.06, 0.52), (0.14, 0.86), (0.28, 1.0)]
+    model.layer("Flash", raised(make_glow_ball(110.0, 60.0, 0.0), 10.0), GLOW, duration=0.20, strength=1.0, tint=RIME, soft=8.0, alpha=[(0.0, 1.0), (0.04, 0.8), (0.20, 0.0)], scale=[(0.0, 0.35), (0.06, 1.0), (0.20, 1.2)])
+    model.layer("Sheet", make_ragged_disc(102.0, 1.0, 3.4, 4, spokes=96, middle=0.55, uneven=0.45), FROST_GRAIN, duration=0.95, strength=1.9, tint=RIME, cover=True, lit=0.55, soft=2.0,
+                alpha=[(0.0, 0.0), (0.04, 0.9), (0.30, 0.75), (0.95, 0.0)], scale=[*out, (0.95, 1.02)])
+    add_gusts(model, "Front", make_gusts(14, 99.0, 4.0, 24.0, 6, turns=(0.08, 0.15), rise=4.0, thin=1.0, play=0.05), tint=RIME, strength=1.5, soft=4.0, line=1.0, duration=0.46,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.75), (0.46, 0.0)], scale=[*out, (0.46, 1.10)])
+    for part, (count, spread, size, high, level, seed) in enumerate(((17, 46.0, 62.0, 13.0, 0.85, 4), (36, 94.0, 50.0, 11.0, 1.0, 15))):
+        model.layer(f"Cloud{part}", lifted(make_puffs(count, spread, size, seed, squash=0.55, tip=0.35, flat=3), high, 1.0), SMOKE, duration=end - 0.15 * (1 - part), strength=1.8, tint=SNOW_FOG, soft=6.0, cover=True, lit=0.55, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, level), (0.30, level * 0.7), (end - 0.15 * (1 - part), 0.0)], scale=[*out, (end - 0.15 * (1 - part), 1.18)])
+    model.layer("Snow", make_spark_debris_cloud(72, 24.0, 104.0, 3.0, 40.0, 2.2, 1.3, WHITE, WHITE, 9), SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (0.04, 1.0), (0.5, 0.8), (end, 0.0)],
+                scale=[*out, (end, 1.1)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -10.0))])
+    return model.build()
+
+
+def build_snap(kind: str) -> bytes:
+    """Snap: the consumed ailment draws in for an instant, then bursts to radius 100."""
+    model = EffectModel(f"Snap{kind}", loop=False)
+    hit, high = 0.07, 40.0  # The ring rushes inward before the burst, which stands at the height of a body.
+    tint = {"Fire": (1.0, 0.60, 0.20), "Cold": RIME, "Lightning": VIOLET_CORE}[kind]
+    model.layer("Draw", raised(make_ring(74.0, 100.0, 0.0, 6.0), 14.0), GLOW, duration=0.12, strength=1.6, tint=tint, alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 0.8), (0.12, 0.0)], scale=[(0.0, 0.95), (hit, 0.18), (0.12, 0.10)])
+    burst = [(0.0, 0.05), (hit, 0.08), (hit + 0.09, 0.82), (0.34, 1.0)]
+    add_gusts(model, "Wave", make_gusts(13, 98.0, 8.0, 30.0, 6, turns=(0.09, 0.16), rise=5.0, thin=1.0, play=0.05), tint=tint, strength=1.6, soft=6.0, line=1.0, duration=0.52,
+              alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.28, 0.7), (0.52, 0.0)], scale=[*burst, (0.52, 1.12)])
+    if kind == "Cold":
+        add_frost_burst(model, 1.3, hit=hit, high=high)
+        model.layer("Rime", make_ragged_disc(98.0, 1.4, 3.8, 4, spokes=96, middle=0.8, uneven=0.5), FROST_GRAIN, duration=1.3, strength=2.0, tint=RIME, cover=True, lit=0.6, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.05, 0.95), (0.8, 0.7), (1.3, 0.0)],
+                    scale=[*burst, (1.3, 1.0)])
+        shell = make_uv_sphere(52.0, 14, 22, WHITE, (3.0, 2.0), 2.0)
+        model.layer("Shell", raised(shell, high), CRACKS, duration=hit + 0.36, strength=2.4, tint=RIME, rim=True, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (hit + 0.16, 0.8), (hit + 0.36, 0.0)], scale=[(0.0, 0.5), (hit, 0.5), (hit + 0.05, 0.92), (hit + 0.36, 1.06)])
+        return model.build()
+    if kind == "Fire":
+        model.layer("Blow", raised(merged([make_star(19, 100.0, 6.0, 11), make_glow_ball(150.0, 150.0, 0.0)]), high), GLOW, duration=0.30, strength=1.5, tint=(1.0, 0.72, 0.36), soft=12.0,
+                    alpha=[(0.0, 0.0), (hit, 0.2), (hit + 0.02, 1.0), (0.15, 0.55), (0.30, 0.0)], scale=[(0.0, 0.3), (hit, 0.4), (hit + 0.05, 1.0), (0.30, 1.15)])
+        model.layer("Balls", raised(make_fireballs(16, 44.0, 78.0, 5, squash=0.9), high), FIREBALL, duration=0.62, strength=1.5, tint=(1.0, 0.70, 0.34), soft=10.0,
+                    alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (0.30, 0.7), (0.62, 0.0)], scale=[*burst, (0.62, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (hit, (0.0, 0.0, 0.0)), (0.62, (0.0, 0.0, 22.0))])
+        model.layer("Licks", raised(make_licks(26, 14.0, 92.0, 46.0, 9), high * 0.7), LICKS, duration=0.55, strength=1.7, tint=(1.0, 0.62, 0.24), soft=6.0, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.28, 0.8), (0.55, 0.0)], scale=[*burst, (0.55, 1.18)])
+        model.layer("Soot", raised(make_puffs(12, 52.0, 80.0, 6, squash=0.8), high), SMOKE, duration=1.3, strength=1.2, tint=SOOT, cover=True, lit=0.8, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (0.20, 0.0), (0.36, 0.55), (0.8, 0.3), (1.3, 0.0)], scale=[(0.0, 0.5), (0.36, 1.0), (1.3, 1.3)], move=[(0.0, (0.0, 0.0, 0.0)), (1.3, (0.0, 0.0, 46.0))])
+        for part, (last, seed) in enumerate(((0.8, 5), (1.3, 16))):
+            model.layer(f"Embers{part}", make_spark_debris_cloud(36, 22.0, 118.0, 8.0, 112.0, 11.0, 3.6, WHITE, (255, 255, 255, 210), seed), SPARKS, duration=last, strength=2.7, tint=(1.0, 0.64, 0.24),
+                        alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.03, 1.0), (last * 0.55, 0.85), (last, 0.0)], scale=[*burst, (last, 1.22)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 8.0)), (last, (0.0, 0.0, -28.0 * part))])
+        return model.build()
+    model.layer("Blow", raised(make_glow_ball(150.0, 150.0, 0.0), high), GLOW, duration=0.40, strength=0.95, tint=(0.44, 0.42, 1.0), soft=12.0, alpha=[(0.0, 0.0), (hit, 0.2), (hit + 0.02, 1.0), (0.18, 0.5), (0.40, 0.0)], scale=[(0.0, 0.3), (hit, 0.4), (hit + 0.05, 1.0), (0.40, 1.1)])
+    model.layer("Ball", raised(make_uv_sphere(46.0, 12, 18, WHITE, (3.0, 2.0), 3.0), high), SWIRL, duration=0.34, strength=1.4, tint=(0.40, 0.36, 1.0), rim=True, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.34, 0.0)], scale=[*burst[:3], (0.34, 1.1)],
+                scroll=(SHADER_VAR_V_OFFSET, 0.8))
+    path = make_bolt_path((26.0, -10.0, 300.0), (0.0, 0.0, high), 0.05, 11, levels=5)
+    add_bolt(model, "Strike", path, 13.0, duration=0.36, alpha=[(0.0, 0.0), (hit - 0.01, 0.0), (hit, 1.0), (0.13, 0.35), (0.16, 0.9), (0.36, 0.0)], fade_in=0.35)
+    for part, (seed, first, last) in enumerate(((5, hit, 0.24), (13, 0.18, 0.40), (21, 0.34, 0.62))):
+        arcs = raised(make_arc_ball(15, 104.0, 7.0, seed, levels=4), high)
+        keys = [(0.0, 0.0), (first, 0.0), (first + 0.02, 1.0), ((first + last) * 0.5, 0.55), (last, 0.0)]
+        model.layer(f"Trunks{part}", arcs, GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys, scale=[(0.0, 0.6), (first, 0.6), (first + 0.05, 1.0), (last, 1.05)])
+        model.layer(f"Arcs{part}", raised(make_arc_ball(15, 104.0, 2.6, seed, levels=4), high), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys, scale=[(0.0, 0.6), (first, 0.6), (first + 0.05, 1.0), (last, 1.05)])
+    model.layer("Runners", make_floor_runners(9, 10.0, 98.0, 5.0, 3), GLOW, duration=0.46, strength=1.6, tint=VIOLET_CORE, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.24, 0.5), (0.46, 0.0)])
+    sparks = make_spark_debris_cloud(44, 24.0, 120.0, 5.0, 96.0, 13.0, 3.0, WHITE, (255, 255, 255, 205), 9)
+    model.layer("Sparks", sparks, SPARKS, duration=1.0, strength=2.9, tint=(0.70, 0.68, 1.0), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.5, 0.8), (1.0, 0.0)], scale=[*burst, (1.0, 1.25)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 6.0)), (1.0, (0.0, 0.0, -46.0))])
+    return model.build()
+
+
+def build_arc_beam(seed: int) -> bytes:
+    """One stretch of Arc from the origin to (0, 200, 0): a thick violet stroke that dims within a tenth of a second, so that the next
+    enemy is struck by the brightest thing on the screen, and flickers twice on its way out."""
+    model = EffectModel("ArcBeam", loop=False)
+    start, end = (0.0, 0.0, 0.0), (0.0, ARC_LENGTH, 0.0)
+    for part, (sway, width, keys) in enumerate(((0.060, 11.0, ((0.0, 1.0), (0.06, 1.0), (0.10, 0.25), (0.13, 0.0))),
+                                                (0.075, 10.0, ((0.0, 0.0), (0.08, 0.0), (0.09, 0.55), (0.14, 0.40), (0.19, 0.0))),
+                                                (0.085, 7.5, ((0.0, 0.0), (0.19, 0.0), (0.20, 0.45), (0.24, 0.15), (0.27, 0.30), (0.34, 0.0))))):
+        add_bolt(model, f"Stroke{part}", make_bolt_path(start, end, sway, seed * 13 + part, levels=5), width, duration=keys[-1][0], alpha=keys)
+    for part, (first, last) in enumerate(((0.05, 0.20), (0.11, 0.30), (0.18, 0.42))):
+        wire = make_bolt_path(start, end, 0.11, seed * 29 + part, levels=5)
+        model.layer(f"Wire{part}", merged([make_bolt_ribbon(wire, 3.0), tinted(make_bolt_ribbon(wire[::2], 15.0), 0.16, 0.14, 0.30)]), GLOW, duration=last, strength=1.5, tint=ARC_VOLT,
+                    alpha=[(0.0, 0.0), (first, 0.0), (first + 0.02, 0.9), ((first + last) * 0.5, 0.45), (last, 0.0)])
+    trunk = make_bolt_path(start, end, 0.060, seed * 13, levels=5)
+    rng = random.Random(seed)
+    forks = []
+    for i in range(5):
+        at = trunk[4 + i * 6]
+        a, size = rng.uniform(0.0, math.tau), rng.uniform(18.0, 40.0)
+        forks.append(make_bolt_ribbon(make_bolt_path(at, (at[0] + math.cos(a) * size, at[1] + size * 0.9, at[2] + math.sin(a) * size), 0.16, seed * 41 + i, levels=3), 5.0, taper=0.3, fade_out=0.6))
+    model.layer("Forks", merged(forks), GLOW, duration=0.16, strength=1.7, tint=VIOLET_CORE, alpha=[(0.0, 1.0), (0.06, 0.8), (0.16, 0.0)])
+    return model.build()
+
+
+def build_arc_hit() -> bytes:
+    """Where Arc strikes a body, about 60 across: a violet-white flash, short forks that jump about it and sparks that rain down.
+    The flash is gone in a tenth of a second and the later forks are fewer, so the body can be seen to jerk."""
+    model = EffectModel("ArcHit", loop=False)
+    end = SHOW_SEC["kArcHitSec"]
+    model.layer("Flash", merged([make_star(15, 74.0, 5.0, 9), make_glow_ball(84.0, 84.0, 0.0)]), GLOW, duration=0.10, strength=1.7, tint=(0.74, 0.74, 1.0), soft=8.0, alpha=[(0.0, 1.0), (0.03, 0.9), (0.10, 0.0)], scale=[(0.0, 0.7), (0.03, 1.0), (0.10, 0.6)])
+    model.layer("Air", make_glow_ball(150.0, 150.0, 0.0), GLOW, duration=0.24, strength=0.55, tint=INDIGO, soft=14.0, haze=True, alpha=[(0.0, 1.0), (0.08, 0.6), (0.24, 0.0)])
+    for part, (branches, seed, first, last, reach) in enumerate(((8, 5, 0.0, 0.13, 62.0), (6, 13, 0.09, 0.27, 56.0), (5, 21, 0.22, 0.44, 50.0))):
+        keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.015, 1.0), ((first + last) * 0.5, 0.6), (last, 0.0)]
+        model.layer(f"Trunks{part}", make_arc_ball(branches, reach, 7.5, seed, levels=4), GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys)
+        model.layer(f"Forks{part}", make_arc_ball(branches, reach, 2.8, seed, levels=4), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys)
+    for part, (count, last, drop, seed) in enumerate(((26, 0.7, 60.0, 4), (20, end, 110.0, 17))):
+        model.layer(f"Sparks{part}", make_spark_debris_cloud(count, 10.0, 66.0, -16.0, 52.0, 7.0, 2.2, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.8, tint=(0.66, 0.66, 1.0), alpha=[(0.0, 0.0), (0.02, 1.0), (last * 0.6, 0.9), (last, 0.0)],
+                    scale=[(0.0, 0.15), (0.12, 0.8), (last, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 9.0)), (last * 0.55, (0.0, 0.0, -drop * 0.25)), (last, (0.0, 0.0, -drop))])
+    return build_show(model, "kArcHitSec")
+
+
+def build_shock_burst() -> bytes:
+    """Lightning that bursts over the floor, radius 220: a violet wave, runners to the rim and nests of arcs that take turns. Origin at the feet or in the body."""
+    model = EffectModel("ShockBurst", loop=False, size=2.2)
+    end = 0.8
+    out = [(0.0, 0.10), (0.05, 0.60), (0.12, 0.90), (0.24, 1.0)]
+    model.layer("Flash", raised(merged([make_star(15, 60.0, 3.0, 9), make_glow_ball(74.0, 60.0, 0.0)]), 8.0), GLOW, duration=0.16, strength=1.6, tint=(0.74, 0.74, 1.0), soft=6.0, alpha=[(0.0, 1.0), (0.04, 0.8), (0.16, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.16, 0.8)])
+    model.layer("Air", raised(make_glow_ball(190.0, 90.0, 0.0), 10.0), GLOW, duration=0.5, strength=0.55, tint=INDIGO, soft=14.0, haze=True, alpha=[(0.0, 1.0), (0.12, 0.6), (0.2, 0.85), (0.5, 0.0)], scale=[*out, (0.5, 1.05)])
+    add_gusts(model, "Wave", make_gusts(12, 98.0, 5.0, 26.0, 6, turns=(0.09, 0.17), rise=4.0, thin=1.0, play=0.06), tint=(0.44, 0.42, 1.0), strength=1.9, soft=4.0, line=1.2, duration=0.42,
+              alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.7), (0.42, 0.0)], scale=[*out, (0.42, 1.10)])
+    for part, (seed, first, last) in enumerate(((3, 0.0, 0.17), (8, 0.12, 0.33), (15, 0.27, 0.52))):
+        keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.02, 1.0), ((first + last) * 0.5, 0.55), (last, 0.0)]
+        reach = [(0.0, 0.5), (first + 0.001, 0.5), (first + 0.06, 1.0), (last, 1.03)]
+        model.layer(f"Trunks{part}", make_floor_runners(8, 6.0, 98.0, 5.4, seed), GLOW, duration=last, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True, lit=0.0, alpha=keys, scale=reach)
+        model.layer(f"Runners{part}", make_floor_runners(8, 6.0, 98.0, 2.0, seed), GLOW, duration=last, strength=2.2, tint=(0.80, 0.80, 1.0), alpha=keys, scale=reach)
+        model.layer(f"Nest{part}", make_arc_cloud(20, 52.0, 34.0, 26.0, 2.4, seed + 1), GLOW, duration=last, strength=2.0, tint=VIOLET_CORE, alpha=keys)
+    model.layer("Sparks", make_spark_debris_cloud(46, 14.0, 104.0, 3.0, 40.0, 5.0, 1.5, WHITE, (255, 255, 255, 215), 4), SPARKS, duration=end, strength=2.8, tint=(0.66, 0.66, 1.0), alpha=[(0.0, 0.0), (0.02, 1.0), (0.4, 0.8), (end, 0.0)],
+                scale=[*out, (end, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 6.0)), (end, (0.0, 0.0, -20.0))])
+    return model.build()
+
+
+def add_flicker(model: EffectModel, label: str, frames: Sequence[Mesh], *, step: float, strength: float, tint: Sequence[float], cover: bool = False) -> None:
+    """Shapes that take turns, each for step seconds. All layers share the whole duration, so the loop closes."""
+    total = step * len(frames)
+    for i, mesh in enumerate(frames):
+        on, off = i * step, (i + 1) * step
+        keys = [(0.0, 1.0 if i == 0 else 0.0), *([(on - 0.004, 0.0), (on, 1.0)] if i else []), (off - 0.004 if i + 1 < len(frames) else total, 0.75), *([(off, 0.0), (total, 0.0)] if i + 1 < len(frames) else [])]
+        model.layer(f"{label}{i}", mesh, GLOW, duration=total, strength=strength, tint=tuple(tint), alpha=keys, **({"cover": True, "lit": 0.0} if cover else {}))
+
+
+def build_spark_proj() -> bytes:
+    """Spark in flight along +Y: a long worm of violet lightning that never holds one course, with a bright head and sparks shed behind."""
+    model = EffectModel("Spark", loop=True)
+    tail, head = (0.0, -118.0, 0.0), (0.0, 30.0, 0.0)
+    paths = [make_bolt_path((6.0 * math.sin(i * 2.1), tail[1] + 9.0 * (i % 3), 4.0 * math.cos(i * 1.7)), head, 0.13, 7 + i * 5, levels=4) for i in range(5)]
+    second = [make_bolt_path((-10.0 * math.cos(i * 1.3), -84.0, 7.0 * math.sin(i * 2.9)), head, 0.17, 51 + i * 7, levels=4) for i in range(5)]
+    add_flicker(model, "Air", [make_bolt_ribbon(p[::2], 40.0, fade_in=0.5) for p in paths], step=0.07, strength=0.85, tint=INDIGO)
+    add_flicker(model, "Trunk", [make_bolt_ribbon(p, 13.0, fade_in=0.35) for p in paths], step=0.07, strength=1.25, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Core", [merged([make_bolt_ribbon(p, 4.4, fade_in=0.35), make_bolt_ribbon(q, 2.6, fade_in=0.5)]) for p, q in zip(paths, second)], step=0.07, strength=2.3, tint=(0.80, 0.80, 1.0))
+    model.layer("Head", make_glow_ball(34.0, 34.0, 0.0), GLOW, duration=0.24, strength=1.5, tint=(0.70, 0.70, 1.0), alpha=pulse(0.24, 0.7, 1.0), at=head)
+    model.layer("Glow", make_glow_ball(96.0, 96.0, 0.0), GLOW, duration=0.31, strength=0.42, tint=INDIGO, haze=True, alpha=pulse(0.31, 0.65, 1.0), at=(0.0, 14.0, 0.0))
+    for part in range(2):
+        length = 0.35 + 0.14 * part
+        sparks = make_orbiting_sparks(count=14, r_min=3.0, r_max=17.0, y_span=(-100.0, 10.0), size=3.0, color=WHITE, seed=5 + part * 7)
+        model.layer(f"Sparks{part}", sparks, SPARKS, duration=length, strength=2.6, tint=(0.70, 0.68, 1.0), alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.6, 0.8), (length, 0.0)], move=[(0.0, (0.0, 10.0, 0.0)), (length, (0.0, -34.0, -9.0))])
+    return model.build()
+
+
+def build_ball_lightning() -> bytes:
+    """Ball Lightning in flight along +Y: a dense violet ball with a white heart in a wide blue light, arcs leaping off its skin."""
+    model = EffectModel("BallLightning", loop=True)
+    model.layer("Light", make_glow_ball(230.0, 230.0, 0.0), GLOW, duration=0.62, strength=0.50, tint=(0.24, 0.30, 1.0), haze=True, soft=20.0, alpha=pulse(0.62, 0.8, 1.0))
+    model.layer("Body", make_glow_ball(66.0, 66.0, 0.0), GLOW, duration=0.47, strength=1.2, tint=(0.40, 0.37, 1.0), cover=True, lit=0.0, alpha=pulse(0.47, 0.85, 1.0))
+    model.layer("Heart", make_glow_ball(42.0, 42.0, 0.0), GLOW, duration=0.29, strength=1.7, tint=(0.82, 0.82, 1.0), alpha=pulse(0.29, 0.8, 1.0), scale=pulse(0.29, 0.92, 1.06))
+    for part, (radius, turns) in enumerate(((30.0, 1.0), (25.0, -1.0))):
+        model.layer(f"Skin{part}", make_uv_sphere(radius, 12, 18, WHITE, (3.0, 2.0), 2.0), SWIRL, duration=1.1 + 0.4 * part, strength=1.6, tint=(0.50, 0.47, 1.0), rim=True, alpha=[(0.0, 1.0), (1.1 + 0.4 * part, 1.0)], spin=(0.3 * 0, turns, 0.0),
+                    scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    seeds = (5, 13, 21, 34)
+    add_flicker(model, "Trunk", [make_arc_ball(9, 70.0, 7.0, seed, levels=4) for seed in seeds], step=0.09, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [make_arc_ball(9, 70.0, 2.6, seed, levels=4) for seed in seeds], step=0.09, strength=2.2, tint=(0.80, 0.80, 1.0))
+    for part in range(2):
+        length = 0.6 + 0.25 * part
+        model.layer(f"Sparks{part}", make_orbiting_sparks(count=14, r_min=16.0, r_max=58.0, size=3.2, color=WHITE, seed=5 + part * 7), SPARKS, duration=length, strength=2.6, tint=(0.70, 0.68, 1.0),
+                    alpha=[(0.0, 0.0), (length * 0.25, 1.0), (length * 0.6, 0.8), (length, 0.0)], scale=[(0.0, 0.55), (length, 1.25)])
+    return model.build()
+
+
+def build_frost_dart() -> bytes:
+    """Frost Darts in flight along +Y: a needle of clear ice drawn out into one thin white line, with a breath of frost behind it."""
+    model = EffectModel("FrostDart", loop=True)
+    needle = merged([make_splinter((0.0, 12.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 54.0, 4.2, 2.4, 0.5, bright=ICE_LIGHT, dark=ICE_DARK), make_splinter((2.2, 2.0, 1.4), (0.05, 1.0, 0.03), (0.0, 0.0, 1.0), 28.0, 2.4, 1.5, 0.2, bright=ICE_LIGHT, dark=ICE_DARK)])
+    model.body("Needle", needle, ICE_MATTER, duration=0.6, alpha=[(0.0, 1.0), (0.6, 1.0)], spin=(0.0, 1.0, 0.0))
+    line = merged([make_spear((0.0, -112.0, 0.0), (0.0, 42.0, 0.0), 3.6, full=0.88), tinted(make_spear((0.0, -80.0, 0.0), (0.0, 46.0, 0.0), 13.0, full=0.86), 0.16, 0.18, 0.21)])
+    model.layer("Line", line, GLOW, duration=0.3, strength=1.5, tint=RIME, alpha=pulse(0.3, 0.85, 1.0))
+    model.layer("Trail", make_spear((0.0, -165.0, 0.0), (0.0, 20.0, 0.0), 7.0, full=0.82, level=0.7), GLOW, duration=0.3, strength=1.1, tint=RIME, cover=True, lit=0.3, alpha=[(0.0, 0.8), (0.3, 0.8)])
+    for part in range(2):
+        length = 0.32 + 0.12 * part
+        model.layer(f"Breath{part}", make_trail_puffs(7, -6.0, -128.0, 16.0, 34.0, 5 + part * 8), SMOKE, duration=length, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.5, haze=True, alpha=[(0.0, 0.0), (length * 0.3, 0.45), (length * 0.7, 0.45), (length, 0.0)],
+                    move=[(0.0, (0.0, 10.0, 0.0)), (length, (0.0, -24.0, 0.0))])
+    model.layer("Snow", make_orbiting_sparks(count=16, r_min=1.0, r_max=8.0, y_span=(-120.0, 10.0), size=2.4, color=WHITE, seed=7), SPARKS, duration=0.4, strength=2.3, tint=RIME, alpha=[(0.0, 0.0), (0.1, 1.0), (0.28, 0.8), (0.4, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (0.4, (0.0, -30.0, -4.0))])
+    return model.build()
+
+
+# ---------------------------------------------------------------------------
+# Skills that used to borrow the models of others
+# ---------------------------------------------------------------------------
+MOSS, SAP = (0.40, 0.56, 0.24), (0.72, 0.80, 0.44)
+ROOT_DARK, ROOT_PALE = (66, 70, 34), (116, 142, 56)
+MOLTEN = (1.0, 0.66, 0.26)
+
+
+def falling(mesh: Mesh) -> Mesh:
+    """A model that flies along +Y with its trail behind it, turned so that it drops: its front looks down."""
+    return [((x, z, -y), uv, c4) for (x, y, z), uv, c4 in mesh[0]], mesh[1]
+
+
+def steady(duration: float, level: float = 1.0) -> list[tuple[float, float]]:
+    return [(0.0, level), (duration, level)]
+
+
+def build_comet_fall(burning: bool = False) -> bytes:
+    """Comet on its way down: a block of clear blue ice as wide as a man is tall with short icicles below, torn snow and a cold draught drawn out above it. Origin at its lower end.
+    A burning one has used up a fire infusion: the ice stays, the trail is flame."""
+    model = EffectModel("CometFallFire" if burning else "CometFall", loop=True)
+    # One rough round block of deep blue ice with smaller ones frozen to it, and a crown of short icicles that points down.
+    lumps = [make_clear((0.0, 0.0, 6.0), (0.06, 0.03, 1.0), 100.0, 43.0, BOULDER, 5, sides=11, rough=0.17, bend=0.12, thick=True)]
+    for i, (t, k, e) in enumerate(scatter(7, 12)):
+        r, z = 30.0 + 9.0 * k, 24.0 + 56.0 * e
+        lumps.append(make_clear((math.cos(t) * r * 0.25, math.sin(t) * r * 0.25, z - 6.0), normalize3((math.cos(t), math.sin(t), 0.9 * (e - 0.4))), 37.0 + 11.0 * k, 25.0 + 9.0 * e, BOULDER, 60 + i, sides=6, rough=0.30, thick=True))
+    add_ice(model, "Rock", merged(lumps), duration=1.6, alpha=steady(1.6), edge=0.75, spin=(0.0, 0.0, 1.0))
+    teeth = []
+    for i, (t, k, e) in enumerate(scatter(13, 5)):
+        r = 6.0 + 26.0 * k
+        teeth.append(make_clear((math.cos(t) * r, math.sin(t) * r, 24.0 + 7.0 * k), normalize3((math.cos(t) * 0.42 * k, math.sin(t) * 0.42 * k, -1.0)), 24.0 + 19.0 * e, 6.0 + 2.2 * e, NEEDLE, 90 + i, sides=5, rough=0.24, bend=0.08))
+    add_ice(model, "Teeth", merged(teeth), duration=1.6, alpha=steady(1.6), edge=0.85, spin=(0.0, 0.0, 1.0))
+    model.layer("Core", raised(make_glow_ball(116.0, 116.0, 0.0), 54.0), GLOW, duration=0.6, strength=0.85, tint=(1.0, 0.52, 0.22) if burning else (0.42, 0.68, 1.0), haze=True, alpha=pulse(0.6, 0.8, 1.0))
+    model.layer("Light", raised(make_glow_ball(290.0, 330.0, 0.0), 70.0), GLOW, duration=0.5, strength=0.44, tint=(1.0, 0.50, 0.20) if burning else (0.66, 0.78, 0.92), haze=True, alpha=pulse(0.5, 0.85, 1.0))
+    for part, begin in enumerate((0.0, 0.25)):
+        keys = [(0.0, 0.0), (0.12, 1.0), (0.38, 1.0), (0.5, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.12, 1.0), (0.249, 0.0), (0.38, 1.0), (0.5, 1.0)]
+        # Air torn off the edges: long and thin, laid round the lump, not a beam in its middle.
+        drawn = [((math.cos(a) * (28.0 + 14.0 * r), math.sin(a) * (28.0 + 14.0 * r), 46.0 + 40.0 * e), normalize3((-math.cos(a) * 0.05, -math.sin(a) * 0.05, 1.0)), 210.0 + 190.0 * r, 34.0 + 22.0 * e) for a, r, e in scatter(9, 4 + part * 7)]
+        model.layer(f"Draught{part}", make_plumes(drawn), SMOKE, duration=0.5, strength=1.5, tint=SOOT if burning else (0.80, 0.87, 0.95), cover=True, lit=0.55, haze=True, alpha=[(t, 0.55 * v) for t, v in keys],
+                    move=[(0.0, (0.0, 0.0, -24.0)), (0.5, (0.0, 0.0, 60.0))])
+        model.layer(f"Fog{part}", falling(make_trail_puffs(17, -40.0, -400.0, 104.0, 150.0, 5 + part * 8)), SMOKE, duration=0.5, strength=1.9, tint=SOOT if burning else SNOW_FOG, cover=True, lit=0.55, haze=True, alpha=[(t, 0.85 * v) for t, v in keys],
+                    move=[(0.0, (0.0, 0.0, -20.0)), (0.5, (0.0, 0.0, 40.0))])
+        model.layer(f"Snow{part}", falling(make_orbiting_sparks(count=40, r_min=16.0, r_max=66.0, y_span=(-400.0, -10.0), size=5.5, color=WHITE, seed=9 + part * 5)), SPARKS, duration=0.5, strength=2.2, tint=(1.0, 0.64, 0.26) if burning else RIME, alpha=keys,
+                    move=[(0.0, (0.0, 0.0, -30.0)), (0.5, (0.0, 0.0, 90.0))])
+        chips = [make_clear((math.cos(a) * (34.0 + 22.0 * r), math.sin(a) * (34.0 + 22.0 * r), 60.0 + 190.0 * e), normalize3((math.cos(a * 3.0), math.sin(a * 5.0), 0.6)), 9.0 + 10.0 * r, 2.4 + 2.2 * e, SHARD, 140 + 20 * part + i, sides=4) for i, (a, r, e) in enumerate(scatter(14, 21 + part))]
+        # They break off, fly outwards and melt away.
+        way = [(0.0, 0.40, -20.0), (0.5, 1.20, 80.0)] if begin == 0.0 else [(0.0, 0.80, 30.0), (0.249, 1.20, 80.0), (0.25, 0.40, -20.0), (0.5, 0.80, 30.0)]
+        add_ice(model, f"Chips{part}", merged(chips), duration=0.5, alpha=keys, scale=[(t, s) for t, s, _ in way], move=[(t, (0.0, 0.0, z)) for t, _, z in way])
+    if burning:
+        rng = random.Random(5)
+        fire = merged([shifted(make_fireballs(1, 0.1, 150.0 - 80.0 * k, 5 + i), (rng.uniform(-24.0, 24.0), rng.uniform(-24.0, 24.0), 70.0 + 330.0 * k)) for i, k in enumerate(j / 13.0 for j in range(13))])
+        model.layer("Fire", fire, FIREBALL, duration=0.3, strength=0.95, ramp=FIRE_RAMP, row=0.20, haze=True, alpha=pulse(0.3, 0.8, 1.0), spin=(0.0, 0.0, 1.0))
+        tongues = [make_flame_tongue(math.cos(a) * 34.0, math.sin(a) * 34.0, 24.0 + 20.0 * e, 44.0 + 16.0 * r, 150.0 + 90.0 * r, a * 1.7, e) for a, r, e in scatter(9, 14)]
+        model.layer("Flames", merged(tongues), FLAME, duration=0.4, strength=1.05, ramp=FLAME_RAMP, row=0.42, scroll=(SHADER_VAR_V_OFFSET, 1.0), alpha=steady(0.4))
+    return model.build()
+
+
+def build_comet_burst() -> bytes:
+    """Comet striking the ground, radius 100: a white blink, a cone of shock and a spray of clear ice, then a cracked crater with splinters strewn round it that melt away. Origin on the floor."""
+    model = EffectModel("CometBurst", loop=False)
+    end = SHOW_SEC["kCometBurstSec"]
+    out = [(0.0, 0.20), (0.05, 0.62), (0.13, 0.90), (0.30, 1.0)]
+    model.layer("Blast", raised(merged([make_star(19, 142.0, 6.0, 11), make_glow_ball(190.0, 150.0, 0.0)]), 30.0), GLOW, duration=0.28, strength=1.7, tint=(0.86, 0.92, 1.0), soft=16.0,
+                alpha=[(0.0, 1.0), (0.05, 1.0), (0.12, 0.45), (0.28, 0.0)], scale=[(0.0, 0.45), (0.06, 1.0), (0.28, 1.14)])
+    model.layer("Light", raised(make_glow_ball(360.0, 240.0, 0.0), 30.0), GLOW, duration=0.7, strength=0.42, tint=(0.62, 0.76, 0.94), haze=True, soft=20.0, alpha=[(0.0, 1.0), (0.16, 0.8), (0.7, 0.0)])
+    model.layer("Rime", make_ragged_disc(106.0, 1.2, 3.6, 4, spokes=110, middle=0.9, uneven=0.45), FROST_GRAIN, duration=end, strength=1.9, tint=RIME, cover=True, lit=0.65, soft=2.0, alpha=[(0.0, 0.0), (0.05, 1.0), (end * 0.65, 0.9), (end, 0.0)], scale=[*out, (end, 1.0)])
+    add_gusts(model, "Front", make_gusts(13, 100.0, 8.0, 36.0, 6, turns=(0.09, 0.16), rise=8.0, thin=1.0, play=0.05), tint=RIME, strength=1.8, soft=8.0, line=1.0, duration=0.46, alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.7), (0.46, 0.0)],
+              scale=[*out, (0.46, 1.22)])
+    model.layer("Crater", make_ragged_disc(66.0, 1.9, 3.2, 8, spokes=84, middle=1.0, uneven=0.35), CRACKS, duration=end, strength=2.2, tint=(0.44, 0.56, 0.70), cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.05, 1.0), (end - 0.8, 0.9), (end, 0.0)], scale=[*out, (end, 1.0)])
+    model.layer("Cracks", make_ground_cracks(11, 6.0, 104.0, 7.0, 7), GLOW, duration=end, strength=1.0, tint=(0.05, 0.075, 0.11), cover=True, lit=0.9, alpha=[(0.0, 0.0), (0.04, 0.95), (end - 1.0, 0.8), (end, 0.0)], scale=[(0.0, 0.25), (0.08, 1.0), (end, 1.0)])
+    model.layer("Chill", raised(make_ground_cracks(11, 6.0, 104.0, 3.0, 7), 0.4), GLOW, duration=1.3, strength=1.3, tint=(0.46, 0.70, 1.0), alpha=[(0.0, 0.0), (0.04, 1.0), (0.35, 0.7), (1.3, 0.0)], scale=[(0.0, 0.25), (0.08, 1.0), (1.3, 1.0)])
+    wall = [((math.cos(k / 28 * math.tau) * r, math.sin(k / 28 * math.tau) * r, z), (k / 7.0, v), (255, 255, 255, shown)) for r, z, v, shown in ((26.0, 0.0, 1.0, 0), (54.0, 30.0, 0.6, 255), (96.0, 74.0, 0.1, 0)) for k in range(29)]
+    model.layer("Cone", (wall, [f for row in range(2) for k in range(28) for p in (row * 29 + k,) for f in ((p, p + 1, p + 30), (p, p + 30, p + 29))]), SWIRL, duration=0.5, strength=2.0, tint=(0.62, 0.80, 1.0), soft=8.0,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.75), (0.5, 0.0)], scale=[(0.0, 0.20), (0.10, 0.86), (0.5, 1.45)], spin=(0.0, 0.0, 0.08))
+    # Long pieces of its shell that are flung out low and flat, then crowds of splinters that go high and rain down.
+    for part, (count, near, far, size, long, top, land, last, seed) in enumerate(((11, 52.0, 96.0, (5.0, 8.5), 3.0, 46.0, 0.54, end, 9), (15, 40.0, 112.0, (2.6, 5.4), 3.0, 78.0, 0.68, end - 0.1, 16), (17, 30.0, 126.0, (2.0, 4.4), 3.0, 112.0, 0.82, end - 0.2, 23), (20, 22.0, 134.0, (1.3, 3.0), 3.0, 146.0, 0.94, end - 0.3, 31), (20, 16.0, 120.0, (1.1, 2.6), 3.0, 186.0, 1.08, end - 0.4, 38))):
+        shards = make_chunks(count, near, far, size[0] * 0.3, size[0] * 0.7, size, seed, long=long, sides=4, flat=0.7, clear=True)
+        add_ice(model, f"Shards{part}", shards, duration=last, alpha=[(0.0, 0.0), (0.02, 1.0), (last - 0.9, 1.0), (last, 0.0)], edge=0.65, scale=[(0.0, 0.12), (land * 0.3, 0.55), (land, 0.96), (land + 0.2, 1.0), (last, 1.0)],
+                move=[(0.0, (0.0, 0.0, 12.0)), (land * 0.35, (0.0, 0.0, top)), (land * 0.7, (0.0, 0.0, top * 0.62)), (land, (0.0, 0.0, 0.0)), (land + 0.09, (0.0, 0.0, 6.0 - part)), (land + 0.2, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -1.0))])
+    # The block itself, split into three heavy pieces that lie deep in the crater and rubble that rolled away from them.
+    lumps = [make_clear((math.cos(t) * r, math.sin(t) * r, -deep), normalize3((math.cos(t + lean), math.sin(t + lean), up)), long, wide, BOULDER, 300 + i, sides=6, rough=0.34, bend=0.14, thick=True)
+             for i, (t, lean, r, deep, up, long, wide) in enumerate(((0.5, 0.3, 24.0, 12.0, 0.9, 74.0, 26.0), (2.9, -0.5, 30.0, 10.0, 0.45, 60.0, 21.0), (4.6, 0.8, 34.0, 9.0, 0.30, 52.0, 17.0)))]
+    lumps += [make_clear((math.cos(t) * (48.0 + 44.0 * k), math.sin(t) * (48.0 + 44.0 * k), -3.0), normalize3((math.cos(t * 3.0), math.sin(t * 5.0), 0.5)), 12.0 + 16.0 * e * e, 5.0 + 6.5 * e * e, BOULDER, 320 + i, sides=5, rough=0.34, thick=True) for i, (t, k, e) in enumerate(scatter(13, 44))]
+    add_ice(model, "Lumps", merged(lumps), duration=end, alpha=[(0.0, 0.0), (0.03, 1.0), (end - 0.9, 1.0), (end, 0.0)], edge=0.75, scale=[(0.0, 0.35), (0.06, 0.85), (0.16, 1.0), (end, 1.0)])
+    # Ice dust that stays low and clears within half a second, so that the lumps and the cracks show.
+    for part, (count, spread, size, high, last, thick, seed) in enumerate(((16, 74.0, 74.0, 12.0, end - 0.6, 0.62, 4), (22, 108.0, 62.0, 9.0, end - 1.0, 0.70, 17))):
+        model.layer(f"Cloud{part}", lifted(make_puffs(count, spread, size, seed, squash=0.5, tip=0.4, flat=4), high), SMOKE, duration=last, strength=1.6, tint=SNOW_FOG, soft=14.0, cover=True, lit=0.6, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, thick), (0.25, thick * 0.6), (0.6, thick * 0.3), (last, 0.0)], scale=[*out, (last, 1.30)])
+    model.layer("Snow", make_spark_debris_cloud(80, 20.0, 128.0, 6.0, 120.0, 6.0, 3.4, WHITE, WHITE, 9), SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (0.04, 1.0), (end * 0.5, 0.8), (end, 0.0)], scale=[*out, (end, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 14.0)), (end, (0.0, 0.0, -60.0))])
+    return build_show(model, "kCometBurstSec")
+
+
+def build_storm_orb() -> bytes:
+    """Orb of Storms hanging in the air: a white-hot core inside a clear blue shell, with arcs that crawl over it. Radius 40, origin in its middle."""
+    model = EffectModel("StormOrb", loop=True)
+    model.layer("Light", make_glow_ball(330.0, 330.0, 0.0), GLOW, duration=0.9, strength=0.52, tint=(0.22, 0.32, 1.0), haze=True, soft=24.0, alpha=pulse(0.9, 0.82, 1.0))
+    model.layer("Body", make_glow_ball(104.0, 104.0, 0.0), GLOW, duration=0.7, strength=1.1, tint=(0.34, 0.38, 1.0), cover=True, lit=0.0, alpha=pulse(0.7, 0.8, 0.95))
+    model.layer("Heart", make_glow_ball(56.0, 56.0, 0.0), GLOW, duration=0.37, strength=2.1, tint=(0.84, 0.88, 1.0), alpha=pulse(0.37, 0.85, 1.0), scale=pulse(0.37, 0.93, 1.05))
+    shell = [make_arc(42.0, k / 4.0 + 0.02 * k, 0.21, 4.2, fade=0.2) for k in range(4)]
+    model.face_camera("Shell", [model.layer("Rim", merged(shell), GLOW, duration=1.4, strength=1.5, tint=(0.56, 0.66, 1.0), alpha=pulse(1.4, 0.75, 1.0), spin=(0.0, 0.0, 1.0)),
+                                model.layer("Rim2", make_ring(33.0, 45.0, 0.0, 0.0), GLOW, duration=1.1, strength=0.75, tint=(0.36, 0.44, 1.0), alpha=pulse(1.1, 0.7, 1.0))])
+    for part, (radius, turns) in enumerate(((40.0, 1.0), (35.0, -1.0))):
+        model.layer(f"Skin{part}", make_uv_sphere(radius, 12, 18, WHITE, (3.0, 2.0), 2.0), SWIRL, duration=2.1 + 0.6 * part, strength=1.5, tint=(0.46, 0.52, 1.0), rim=True, alpha=steady(2.1 + 0.6 * part), spin=(0.0, 0.0, turns), scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    seeds = (5, 13, 21, 34, 55)
+    add_flicker(model, "Trunk", [make_arc_ball(8, 78.0, 6.0, seed, levels=4) for seed in seeds], step=0.10, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [make_arc_ball(8, 78.0, 2.4, seed, levels=4) for seed in seeds], step=0.10, strength=2.2, tint=(0.80, 0.82, 1.0))
+    return model.build()
+
+
+def rim_arcs(count: int, radius: float, width: float, seed: int) -> Mesh:
+    """Short strokes of lightning that lie on the floor along a circle, with gaps between them."""
+    rng = random.Random(seed)
+    parts = []
+    for i in range(count):
+        a = (i + rng.uniform(-0.3, 0.3)) / count * math.tau
+        b, r0, r1 = a + rng.uniform(0.25, 0.55), radius * rng.uniform(0.86, 1.0), radius * rng.uniform(0.86, 1.0)
+        path = make_bolt_path((math.cos(a) * r0, math.sin(a) * r0, 3.0), (math.cos(b) * r1, math.sin(b) * r1, 3.0 + 7.0 * rng.random()), 0.14, seed * 17 + i, levels=4, floor=1.5)
+        parts.append(make_bolt_ribbon(path, width, fade_in=0.2, fade_out=0.3))
+    return merged(parts)
+
+
+def build_storm_ground() -> bytes:
+    """Charged ground, radius 100: scorched floor with small bolts that jump out of it, crawl a little way and die, and sparks that hop where they strike. For Orb of Storms and Blade Conduit."""
+    model = EffectModel("StormGround", loop=True)
+    model.layer("Scorch", make_ragged_disc(98.0, 1.4, 2.4, 6, spokes=84, middle=0.75, uneven=0.7), SMOKE, duration=6.0, strength=0.35, tint=(0.16, 0.15, 0.17), cover=True, lit=0.7, soft=1.5, alpha=steady(6.0, 0.62))
+    rng = random.Random(9)
+    # Eight pictures of a tenth of a second or so each. In every one a few bolts leave the floor at new places, and the edge gets its share so that the radius can be read.
+    frames, halos = [], []
+    for s in range(8):
+        thin, wide = [], []
+        for i in range(6):
+            a, r = rng.uniform(0.0, math.tau), 92.0 * math.sqrt(rng.uniform(0.70, 1.0) if i < 3 else rng.uniform(0.02, 0.60))
+            b, long = (a + math.pi * 0.5 + rng.gauss(0.0, 0.3) if i < 3 else rng.uniform(0.0, math.tau)), rng.uniform(22.0, 46.0)
+            foot, end = (math.cos(a) * r, math.sin(a) * r, 1.0), (math.cos(a) * r + math.cos(b) * long, math.sin(a) * r + math.sin(b) * long, 1.0)
+            top = tuple(0.5 * (p + q) for p, q in zip(foot[:2], end[:2])) + (rng.uniform(7.0, 22.0),)
+            path = make_bolt_path(foot, top, 0.16, s * 31 + i, levels=3, floor=0.8) + make_bolt_path(top, end, 0.16, s * 47 + i, levels=3, floor=0.8)[1:]
+            thin.append(make_bolt_ribbon(path, 1.25, fade_in=0.10, fade_out=0.35))
+            wide.append(tinted(make_bolt_ribbon(path[::2], 9.0, fade_in=0.15, fade_out=0.35), 0.34, 0.34, 0.50))
+            spot = make_glow_ball(20.0, 12.0, 0.0)
+            wide.append(tinted(([(tuple(c + f for c, f in zip(p, foot)), uv, c4) for p, uv, c4 in spot[0]], spot[1]), 0.30, 0.32, 0.46))
+        frames.append(merged(thin))
+        halos.append(merged(wide))
+    add_flicker(model, "Bolt", frames, step=0.115, strength=2.4, tint=(0.86, 0.90, 1.0))
+    add_flicker(model, "Halo", halos, step=0.115, strength=0.8, tint=(0.66, 0.72, 1.0))
+    for part, (last, count, seed) in enumerate(((0.55, 12, 5), (0.7, 10, 16), (0.45, 8, 27))):
+        model.layer(f"Sparks{part}", make_spark_debris_cloud(count, 8.0, 96.0, 1.0, 12.0, 6.0, 1.1, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.6, tint=(0.80, 0.84, 1.0), alpha=[(0.0, 0.0), (0.04, 1.0), (last * 0.6, 0.8), (last, 0.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.4, (0.0, 0.0, 14.0)), (last, (0.0, 0.0, -4.0))])
+    return model.build()
+
+
+def grained(face: Sequence[Sequence[float]], points: Sequence[Sequence[float]], tile: float) -> list[tuple[float, float]]:
+    """Where a grained texture lies on points of one flat face when it is laid on from the side.
+
+    A face that runs along that side view would smear the grain into parallel lines, so it takes the grain from the front, the end or above instead."""
+    a, b, c = face
+    n = normalize3(cross3(tuple(q - p for p, q in zip(a, b)), tuple(q - p for p, q in zip(a, c))))
+    if abs(0.7 * n[0] - n[1]) > 0.45:
+        return [((x + 0.7 * y) / tile, z / tile) for x, y, z in points]
+    u, v = max(((1, 2), (0, 2), (0, 1)), key=lambda pair: abs(n[3 - sum(pair)]))
+    return [(p[u] / tile, p[v] / tile) for p in points]
+
+
+def rimed(mesh: Mesh, tile: float, grow: float = 1.02) -> Mesh:
+    """A skin just outside the mesh for a grained texture, so that plain faces look like frosted ice."""
+    verts, tris = [], []
+    for face in mesh[1]:
+        points = [(x * grow, y * grow + (0.6 if y > 0.0 else -0.6), z) for x, y, z in (mesh[0][i][0] for i in face)]
+        tris.append((len(verts), len(verts) + 1, len(verts) + 2))
+        verts += [(p, uv, (255, 255, 255, mesh[0][i][2][3])) for i, p, uv in zip(face, points, grained(points, points, tile))]
+    return verts, tris
+
+
+def foot_rime(mesh: Mesh, tile: float) -> Mesh:
+    """Frost on the feet of closed pieces that stand on the floor. It clings to their faces and ends in an uneven line 8 to 16 up."""
+    skin, faces = swollen(outward(mesh), 0.24)
+    verts, tris = [], []
+    for face in faces:
+        points = [skin[i][0] for i in face]
+        left = [12.0 + 2.5 * math.sin(x * 0.28) + 1.5 * math.cos(y * 0.51) - z for x, y, z in points]
+        kept = []
+        for i in range(3):
+            a, b = left[i - 1], left[i]
+            if (a > 0.0) != (b > 0.0):
+                kept.append((tuple(p + (q - p) * a / (a - b) for p, q in zip(points[i - 1], points[i])), 0))
+            if b > 0.0:
+                kept.append((points[i], round(255 * min(1.0, b / 10.0))))
+        first = len(verts)
+        verts += [(p, uv, (255, 255, 255, shown)) for (p, shown), uv in zip(kept, grained(points, [p for p, _ in kept], tile))]
+        tris += [(first, first + i - 1, first + i) for i in range(2, len(kept))]
+    return verts, tris
+
+
+def build_ice_wall(seed: int) -> bytes:
+    """One stretch of Frost Wall, 78 wide along X and up to 165 tall: a few thick pillars of old glacier ice grown into one another, broad at the foot and blunt at the top. Origin on the floor; +Y is the caster's forward."""
+    rng = random.Random(seed)
+    model = EffectModel("IceWall", loop=True)
+    pillars, stubs = [], []
+    for i in range(4):
+        x, high = -31.0 + 20.6 * i + rng.uniform(-3.0, 3.0), rng.uniform(118.0, 165.0) if i in (1, 2) else rng.uniform(84.0, 138.0)
+        pillars.append(make_hewn((x, rng.uniform(-5.0, 5.0), -5.0), (rng.uniform(-0.10, 0.10), rng.uniform(-0.08, 0.08), 1.0), high, rng.uniform(17.0, 21.5), PILLAR, seed * 5 + i, sides=7, rough=0.20, bend=0.45))
+    for i in range(6):
+        side = 1.0 if i % 2 else -1.0
+        stubs.append(make_hewn((-34.0 + 13.6 * i + rng.uniform(-3.0, 3.0), side * rng.uniform(11.0, 17.0), -4.0), (rng.uniform(-0.12, 0.12), side * rng.uniform(0.10, 0.30), 1.0), rng.uniform(30.0, 68.0), rng.uniform(8.5, 13.0), PILLAR, seed * 11 + i, sides=6, rough=0.24, bend=0.3))
+    wall = merged(pillars)
+    # Solid, unlike the other ice. See-through walls showed the enemies behind them and looked like tinted plastic next to this one (compared in game at noon, against the sun, at dusk and at night, 2026-12-31).
+    model.body("Pillars", wall, GLACIER_MATTER, duration=2.0, alpha=steady(2.0))
+    model.body("Stubs", merged(stubs), GLACIER_MATTER, duration=2.0, alpha=steady(2.0))
+    # Rime lies on the upper parts only: it fades out towards the foot, where the ice is dark.
+    coat = rimed(wall, 54.0, 1.015)
+    model.layer("Grain", ([(p, uv, (255, 255, 255, round(255 * min(1.0, max(0.0, (p[2] - 24.0) / 90.0))))) for p, uv, _ in coat[0]], coat[1]), FROST_GRAIN, duration=2.0, strength=1.4, tint=RIME, cover=True, lit=0.6, alpha=steady(2.0, 0.8))
+    # A flat patch of frost on the floor showed as a white line wherever the ground fell away under the wall, so it clings to the ice instead.
+    model.layer("Rime", foot_rime(merged([*pillars, *stubs]), 30.0), FROST_GRAIN, duration=2.0, strength=1.9, tint=RIME, cover=True, lit=0.65, alpha=steady(2.0, 0.55))
+    for part, begin in enumerate((0.0, 1.0)):
+        keys = [(0.0, 0.0), (0.5, 1.0), (1.5, 1.0), (2.0, 0.0)] if begin == 0.0 else [(0.0, 1.0), (0.5, 1.0), (0.999, 0.0), (1.5, 1.0), (2.0, 1.0)]
+        model.layer(f"Breath{part}", lifted(make_puffs(7, 36.0, 48.0, seed + part * 9, squash=0.5, tip=0.3), 12.0), SMOKE, duration=2.0, strength=1.7, tint=SNOW_FOG, soft=8.0, cover=True, lit=0.6, haze=True, alpha=[(t, 0.42 * v) for t, v in keys])
+    return model.build()
+
+
+def build_wall_break() -> bytes:
+    """One stretch of Frost Wall comes down: thick blocks topple outwards from where the pillars stood, 78 wide along X, in a bank of ice dust. Origin on the floor."""
+    model = EffectModel("WallBreak", loop=False)
+    end = SHOW_SEC["kWallBreakSec"]
+    rng = random.Random(8)
+    # Three heights of block. The top ones start highest, are flung furthest and land last.
+    for part, (count, low, size, out, land, last) in enumerate(((8, 24.0, (11.0, 17.0), 0.85, 0.34, end), (8, 66.0, (8.0, 13.0), 1.15, 0.46, end - 0.1), (9, 108.0, (5.0, 9.0), 1.45, 0.58, end - 0.2))):
+        blocks = []
+        for i in range(count):
+            x, y, s = -36.0 + 72.0 * (i + rng.uniform(0.1, 0.9)) / count, rng.choice((-1.0, 1.0)) * rng.uniform(12.0, 44.0) * out, rng.uniform(*size)
+            way = normalize3((rng.gauss(0.0, 1.0), rng.gauss(0.0, 1.0), rng.gauss(0.0, 0.5)))
+            blocks.append(make_hewn((x * (1.0 + 0.25 * out) - way[0] * s, y - way[1] * s, s * 0.45 - way[2] * s), way, s * 2.6, s * 0.85, BLOCK if i % 2 else CHUNK, 40 * part + i, sides=6 - part % 2, rough=0.30, bend=0.1))
+        deep = max(p[2] for p, _, _ in merged(blocks)[0]) + 4.0
+        # The slab's picture keeps its gloss in the alpha channel, so this ice cannot fade. The blocks sink into the floor instead.
+        model.body(f"Blocks{part}", merged(blocks), GLACIER_MATTER, duration=last, alpha=steady(last), scale=[(0.0, 0.62), (land, 0.97), (land + 0.2, 1.0), (last, 1.0)],
+                   move=[(0.0, (0.0, 0.0, low)), (land * 0.35, (0.0, 0.0, low * 0.93)), (land * 0.7, (0.0, 0.0, low * 0.55)), (land, (0.0, 0.0, 0.0)), (land + 0.09, (0.0, 0.0, 6.0)), (land + 0.19, (0.0, 0.0, 0.0)), (last - 0.8, (0.0, 0.0, 0.0)), (last - 0.4, (0.0, 0.0, -0.3 * deep)), (last, (0.0, 0.0, -deep))])
+    model.body("Crumbs", make_chunks(38, 8.0, 70.0, 1.0, 3.0, (1.6, 4.2), 23), ICE_MATTER, duration=end - 0.3, alpha=[(0.0, 0.0), (0.02, 1.0), (end - 0.8, 1.0), (end - 0.3, 0.0)], scale=[(0.0, 0.25), (0.40, 0.95), (0.60, 1.0), (end - 0.3, 1.0)],
+               move=[(0.0, (0.0, 0.0, 50.0)), (0.16, (0.0, 0.0, 62.0)), (0.40, (0.0, 0.0, 20.0)), (0.54, (0.0, 0.0, 0.0)), (end - 0.8, (0.0, 0.0, 0.0)), (end - 0.3, (0.0, 0.0, -5.0))])
+    model.layer("Flash", raised(make_glow_ball(120.0, 160.0, 0.0), 70.0), GLOW, duration=0.16, strength=0.7, tint=RIME, soft=12.0, haze=True, alpha=[(0.0, 1.0), (0.05, 0.7), (0.16, 0.0)])
+    bank = merged([shifted(make_puffs(5, 30.0, 62.0 + 8.0 * k, 5 + k, squash=0.8, tip=0.6), (0.0, 0.0, 22.0 + 40.0 * k)) for k in range(4)])
+    model.layer("Dust", bank, SMOKE, duration=1.4, strength=1.6, tint=SNOW_FOG, soft=12.0, cover=True, lit=0.6, haze=True, alpha=[(0.0, 0.0), (0.05, 0.9), (0.4, 0.6), (1.4, 0.0)], scale=[(0.0, 0.55), (0.16, 0.92), (1.4, 1.3)], move=[(0.0, (0.0, 0.0, 0.0)), (1.4, (0.0, 0.0, -26.0))])
+    model.layer("Snow", make_spark_debris_cloud(56, 6.0, 84.0, 6.0, 150.0, 3.6, 2.3, WHITE, WHITE, 14), SPARKS, duration=end, strength=2.0, tint=RIME, alpha=[(0.0, 0.0), (0.05, 1.0), (0.8, 0.7), (end, 0.0)], scale=[(0.0, 0.5), (0.16, 0.92), (end, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -60.0))])
+    model.layer("Rime", make_ragged_disc(84.0, 1.3, 3.8, 9, spokes=84, middle=0.8, uneven=0.6), FROST_GRAIN, duration=end, strength=1.7, tint=(0.80, 0.88, 0.95), cover=True, lit=0.7, alpha=[(0.0, 0.6), (0.2, 0.95), (end * 0.6, 0.8), (end, 0.0)], scale=[(0.0, 0.6), (0.3, 1.0), (end, 1.0)])
+    return build_show(model, "kWallBreakSec")
+
+
+def twisted_roots(strands: Sequence[Sequence[Sequence[float]]], batch: Carved, tones: Sequence[tuple[int, int, int]]) -> None:
+    for i, rows in enumerate(strands):
+        batch.tube(tones[i % len(tones)], *rows, sides=6, phase=0.7 * i)
+
+
+def add_leaves(batch: Carved, spots: Sequence[tuple[Sequence[float], float]], size: float) -> None:
+    """Pointed leaves standing off a root; each is a thin closed splinter so that it shows from both sides."""
+    for i, (at, turn) in enumerate(spots):
+        axis = normalize3((math.cos(turn), math.sin(turn), 0.55 + 0.4 * ((i * 7) % 5) / 5.0))
+        verts, tris = make_splinter(tuple(a + b * size * 0.45 for a, b in zip(at, axis)), axis, (axis[1], -axis[0], 0.4), size * (0.8 + 0.4 * ((i * 3) % 4) / 4.0), size * 0.24, 0.16, 0.3, bright=(150, 186, 66), dark=(58, 92, 30))
+        first = len(batch.vertices)
+        batch.vertices.extend(verts)
+        batch.triangles.extend(tuple(k + first for k in t) for t in tris)
+
+
+def build_vine() -> bytes:
+    """A stretch of Entangle, 100 along +Y from the origin: thick roots wound round each other over torn ground, with leaves and flowers that glow."""
+    model = EffectModel("Vine", loop=True)
+    batch = Carved()
+    strands = []
+    for i, (reach, thick, waves, high) in enumerate(((13.0, 5.4, 1.0, 9.0), (17.0, 4.2, 1.5, 13.0), (21.0, 3.0, 2.0, 16.0), (27.0, 2.2, 1.5, 20.0), (9.0, 4.4, 2.0, 17.0), (31.0, 1.8, 2.5, 13.0), (15.0, 1.8, 3.0, 24.0))):
+        phase = i * 1.31
+        strands.append([(math.sin(phase + waves * math.tau * t) * reach * (0.35 + 0.65 * math.sin(math.pi * min(1.0, max(0.0, t)))), -8.0 + 116.0 * t,
+                         1.0 + high * math.sin(phase * 1.7 + (waves + 0.5) * math.pi * t) ** 2, thick * (1.0 - 0.35 * abs(2.0 * t - 1.0) ** 2)) for t in (k / 22.0 for k in range(23))])
+    twisted_roots(strands, batch, (ROOT_DARK, (84, 104, 42), ROOT_PALE))
+    rng = random.Random(4)
+    spots = [(strands[i % 7][2 + (i * 5) % 19][:3], rng.uniform(0.0, math.tau)) for i in range(38)]
+    add_leaves(batch, spots, 13.0)
+    batch.hang(model, "Roots", 2.0, BARK_MATTER, alpha=steady(2.0))
+    model.layer("Soil", make_ground_cracks(6, 4.0, 46.0, 7.0, 5), GLOW, duration=2.0, strength=0.05, tint=(0.14, 0.12, 0.09), cover=True, lit=0.4, alpha=steady(2.0, 0.8), at=(0.0, 50.0, 0.0))
+    blooms = [spots[i][0] for i in (1, 6, 11, 16, 20, 27, 33)]
+    model.layer("Blooms", merged([make_glow_at((x, y, z + 9.0), 17.0) for x, y, z in blooms]), GLOW, duration=1.6, strength=0.8, tint=(1.0, 0.86, 0.42), alpha=pulse(1.6, 0.7, 1.0))
+    model.layer("Glow", raised(make_glow_ball(120.0, 60.0, 0.0), 12.0), GLOW, duration=2.2, strength=0.16, tint=MOSS, haze=True, soft=8.0, alpha=pulse(2.2, 0.7, 1.0), at=(0.0, 50.0, 0.0))
+    motes = make_orbiting_sparks(count=16, r_min=6.0, r_max=30.0, y_span=(0.0, 100.0), size=3.8, color=WHITE, seed=9)
+    model.layer("Motes", motes, SPARKS, duration=1.4, strength=2.4, tint=(1.0, 0.84, 0.36), alpha=[(0.0, 0.0), (0.35, 1.0), (0.9, 0.8), (1.4, 0.0)], move=[(0.0, (0.0, 0.0, 6.0)), (1.4, (0.0, 0.0, 34.0))])
+    return model.build()
+
+
+def build_vine_bind(kind: int = 0) -> bytes:
+    """Roots that hold a body, radius 30 and 110 tall, with leaves and glowing flowers. Origin at the feet. Kind 0 climbs round the legs to the chest, 1 ties the legs
+    in thick loops and sends thin shoots up one side, 2 grips the hips from both sides and lets go above them."""
+    model = EffectModel("VineBind", loop=True)
+    batch = Carved()
+    # Turns, top, thickness, distance and how steeply the root starts: below 1 it is up at once, above 1 it lies in loops first.
+    roots = (((1.6, 112.0, 3.9, 23.0, 0.9), (-1.3, 92.0, 3.4, 27.0, 0.9), (1.9, 74.0, 3.8, 29.0, 0.9), (-1.7, 104.0, 2.6, 24.0, 0.9), (1.2, 60.0, 4.2, 31.0, 0.9), (-2.3, 118.0, 1.9, 22.0, 0.9), (2.6, 96.0, 1.7, 26.0, 0.9)),
+             ((2.7, 46.0, 5.2, 27.0, 1.5), (-2.2, 38.0, 4.8, 30.0, 1.4), (1.6, 58.0, 4.0, 26.0, 1.2), (0.45, 116.0, 2.2, 22.0, 0.7), (0.30, 104.0, 1.8, 25.0, 0.6), (-0.40, 92.0, 2.4, 24.0, 0.7), (3.2, 30.0, 3.4, 33.0, 1.3)),
+             ((-0.8, 72.0, 5.0, 25.0, 0.6), (0.8, 70.0, 4.6, 26.0, 0.6), (-1.1, 82.0, 3.2, 24.0, 0.7), (1.1, 64.0, 3.6, 28.0, 0.7), (-0.5, 56.0, 4.2, 30.0, 0.5), (0.6, 88.0, 2.0, 27.0, 0.8), (-1.6, 78.0, 1.8, 29.0, 1.0)))[kind]
+    strands = []
+    for i, (turns, top, thick, wide, steep) in enumerate(roots):
+        phase = i * math.tau / 7.0 * 3.0 + 1.3 * kind
+        wide += 2.4 * math.sin(2.0 * i)
+        # The roots of the third kind arch away from the body at the tips.
+        far = lambda t: wide + 20.0 * (1.0 - t) ** 5 + 2.6 * math.sin(17.0 * t + i) + (15.0 * max(0.0, t - 0.7) / 0.3 if kind == 2 else 0.0)
+        strands.append([(math.cos(phase + turns * math.tau * t) * far(t), math.sin(phase + turns * math.tau * t) * far(t) * 0.86, -4.0 + top * t ** steep + 5.0 * math.sin(9.0 * t + i),
+                         thick * (1.0 - 0.66 * t)) for t in (k / 34.0 for k in range(35))])
+    twisted_roots(strands, batch, (ROOT_DARK, (84, 104, 42), ROOT_PALE))
+    rng = random.Random(8 + kind)
+    spots = [(strands[i % 7][2 + (i * 5) % 31][:3], rng.uniform(0.0, math.tau)) for i in range(46)]
+    add_leaves(batch, spots, 12.0)
+    batch.hang(model, "Roots", 2.0, BARK_MATTER, alpha=steady(2.0))
+    model.layer("Blooms", merged([make_glow_at(spots[i][0], 15.0) for i in (2, 7, 9, 14, 19, 23, 26)]), GLOW, duration=1.4, strength=0.8, tint=(1.0, 0.86, 0.42), alpha=pulse(1.4, 0.7, 1.0))
+    model.layer("Glow", raised(make_glow_ball(110.0, 130.0, 0.0), 52.0), GLOW, duration=1.9, strength=0.14, tint=MOSS, haze=True, soft=10.0, alpha=pulse(1.9, 0.7, 1.0))
+    add_rising_motes(model, tint=(1.0, 0.84, 0.36), count=16, radius=42.0, height=92.0, size=4.0, duration=1.3, seed=11)
+    return model.build()
+
+
+def add_sword(batch: "Carved", foot: Sequence[float], way: Sequence[float], tall: float, wide: float, turn: float) -> None:
+    """The upper part of a broadsword from foot along way: a flat body with a groove of darker steel, ground edges and a short point. turn sets which way the flat faces."""
+    side = normalize3(cross3(way, (math.sin(turn), -math.cos(turn), 0.0)))
+    at = lambda t, off=0.0: tuple(foot[k] + way[k] * tall * t + side[k] * off for k in range(3))
+    rows = ((0.0, 1.0), (0.45, 0.94), (0.80, 0.82), (0.92, 0.55), (1.0, 0.03))
+    for sign in (-1.0, 1.0):
+        # Each half is a thin wedge from the thick middle out to the edge, so that the light breaks along the middle and on both bevels.
+        batch.tube((126, 130, 138), *((*at(t, sign * wide * 0.23 * w), wide * 0.27 * w, wide * 0.13 * max(w, 0.2)) for t, w in rows), sides=5)
+        batch.tube((206, 211, 219), *((*at(t, sign * wide * 0.47 * w), wide * 0.08 * w, wide * 0.045 * max(w, 0.2)) for t, w in rows), sides=4)
+    batch.tube((74, 77, 85), *((*at(t), wide * 0.07 * w, wide * 0.15) for t, w in rows[:4]), sides=4)
+
+
+def build_rend_blades() -> bytes:
+    """Earthrend breaking out of the ground, radius 100: old swords stab up through the floor with their edges still hot, throw sparks and earth, and are drawn down again. Origin on the floor."""
+    model = EffectModel("RendBlades", loop=False)
+    end = SHOW_SEC["kRendBladesSec"]
+    model.layer("Flash", raised(merged([make_star(15, 84.0, 5.0, 9), make_glow_ball(120.0, 96.0, 0.0)]), 22.0), GLOW, duration=0.20, strength=1.7, tint=(1.0, 0.80, 0.46), soft=10.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.20, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.20, 1.1)])
+    # Old swords, each at its own slant and turn. They stab up through the floor, stand for a moment with their edges still hot, and are drawn down again.
+    for part, (count, near, far, long, wide, first, gone, seed) in enumerate(((6, 8.0, 40.0, (92.0, 132.0), 10.5, 0.0, 1.05, 7), (8, 48.0, 88.0, (54.0, 88.0), 8.0, 0.04, 0.92, 19))):
+        steel, hot = Carved(), []
+        for i, (a, r, e) in enumerate(scatter(count, seed)):
+            a = (i + 0.5 * r) / count * math.tau
+            out, tall = near + (far - near) * e, long[0] + (long[1] - long[0]) * ((i * 0.618) % 1.0)
+            foot, way = (math.cos(a) * out, math.sin(a) * out, -12.0), normalize3((math.cos(a) * (0.18 + 0.22 * r), math.sin(a) * (0.18 + 0.22 * r), 1.0))
+            add_sword(steel, foot, way, tall, wide * (0.85 + 0.3 * r), a + 0.9 * (i % 3))
+            hot.append(make_spear(foot, tuple(f + w * (tall + 5.0) for f, w in zip(foot, way)), wide * 2.6, full=0.5))
+        rise = [(0.0, (0.0, 0.0, -long[1] - 14.0)), *([(first, (0.0, 0.0, -long[1] - 14.0))] if first else []), (first + 0.07, (0.0, 0.0, 6.0)), (first + 0.13, (0.0, 0.0, 0.0)), (gone - 0.22, (0.0, 0.0, -2.0)), (gone, (0.0, 0.0, -long[1] - 14.0))]
+        steel.hang(model, f"Swords{part}", gone, STEEL_MATTER, alpha=[(0.0, 1.0), (gone - 0.02, 1.0), (gone, 0.0)], move=rise)
+        model.layer(f"Hot{part}Edge", merged(hot), GLOW, duration=0.62, strength=1.0, tint=(1.0, 0.72, 0.34), soft=4.0, alpha=[(0.0, 0.0), (first + 0.03, 0.9), (first + 0.14, 0.7), (0.62, 0.0)], move=[(t, p) for t, p in rise[:-2]] + [(0.62, (0.0, 0.0, -1.0))])
+    model.layer("Breaks", make_ground_cracks(9, 6.0, 98.0, 7.0, 5), GLOW, duration=end, strength=0.05, tint=(0.14, 0.11, 0.08), cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 0.95), (end * 0.6, 0.8), (end, 0.0)])
+    model.layer("Hot", shifted(make_ground_cracks(9, 6.0, 98.0, 3.4, 5), (0.0, 0.0, 0.5)), GLOW, duration=0.9, strength=2.3, tint=MOLTEN, alpha=[(0.0, 0.0), (0.02, 1.0), (0.35, 0.8), (0.9, 0.0)])
+    for part, (count, last, top, seed) in enumerate(((40, 0.75, 34.0, 5), (34, end, 12.0, 16))):
+        model.layer(f"Sparks{part}", make_spark_debris_cloud(count, 14.0, 112.0, 8.0, 128.0, 12.0, 2.6, WHITE, (255, 255, 255, 210), seed), SPARKS, duration=last, strength=2.9, tint=(1.0, 0.76, 0.36), alpha=[(0.0, 0.0), (0.03, 1.0), (last * 0.6, 0.85), (last, 0.0)],
+                    scale=[(0.0, 0.25), (0.10, 0.85), (last, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.35, (0.0, 0.0, top)), (last, (0.0, 0.0, -70.0))])
+    model.layer("Dust", lifted(make_puffs(18, 74.0, 74.0, 4, squash=0.55, tip=0.35, flat=3), 18.0), SMOKE, duration=end, strength=1.5, tint=(0.52, 0.45, 0.37), soft=12.0, cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.06, 0.8), (0.4, 0.5), (end, 0.0)],
+                scale=[(0.0, 0.3), (0.12, 0.85), (end, 1.15)])
+    return build_show(model, "kRendBladesSec")
+
+
+def build_buried_blade() -> bytes:
+    """The blade Earthrend leaves standing: a huge broken sword of old steel driven up through the floor, gold light in its fuller. 150 tall, origin on the floor."""
+    model = EffectModel("BuriedBlade", loop=True)
+    blade = Carved()
+    steel, edge = (112, 116, 124), (196, 202, 212)
+    rows = [(0.0, 0.0, -10.0), (1.0, 0.5, 34.0), (3.0, 1.0, 78.0), (6.0, 1.5, 118.0), (10.0, 2.0, 150.0)]
+    width = (17.0, 16.0, 14.0, 11.0, 1.2)
+    blade.tube(steel, *((x, y, z, w, w * 0.26) for (x, y, z), w in zip(rows, width)), sides=4, phase=0.0)
+    blade.tube(edge, *((x + w * 0.80, y, z, 2.4, 1.2) for (x, y, z), w in zip(rows[:4], width)), sides=4)
+    blade.tube(edge, *((x - w * 0.80, y, z, 2.4, 1.2) for (x, y, z), w in zip(rows[:4], width)), sides=4)
+    for i, (a, r, e) in enumerate(scatter(7, 3)):
+        foot = (math.cos(a) * (14.0 + 16.0 * r), math.sin(a) * (14.0 + 16.0 * r), -4.0)
+        tip = (foot[0] * (1.4 + 0.4 * e), foot[1] * (1.4 + 0.4 * e), 20.0 + 34.0 * e)
+        blade.tube(steel if i % 2 else (88, 92, 100), (*foot, 6.0, 2.2), (*(0.5 * (p + q) for p, q in zip(foot, tip)), 4.6, 1.6), (*tip, 0.5, 0.4), sides=4, phase=a)
+    blade.hang(model, "Steel", 2.0, STEEL_MATTER, alpha=steady(2.0))
+    lumps, shadow = make_clods(14, 14.0, 44.0, 6.0, (118, 100, 80), 6, sunk=0.4)
+    model.body("Lumps", lumps, EARTH_MATTER, duration=2.0, alpha=steady(2.0))
+    model.layer("Shade", shadow, GLOW, duration=2.0, strength=0.0, cover=True, soft=1.0, alpha=steady(2.0, 0.6))
+    model.layer("Breaks", make_ground_cracks(7, 6.0, 66.0, 6.0, 5), GLOW, duration=2.0, strength=0.05, tint=(0.14, 0.11, 0.08), cover=True, lit=0.4, alpha=steady(2.0, 0.9))
+    model.layer("Hot", shifted(make_ground_cracks(7, 6.0, 66.0, 2.6, 5), (0.0, 0.0, 0.5)), GLOW, duration=1.8, strength=1.6, tint=MOLTEN, alpha=pulse(1.8, 0.55, 1.0))
+    fuller = merged([make_spear((0.0, y, 6.0), (7.0, y, 138.0), 5.0, full=0.35) for y in (-5.4, 6.4)])
+    model.layer("Fuller", fuller, GLOW, duration=1.8, strength=2.0, tint=(1.0, 0.78, 0.40), alpha=pulse(1.8, 0.6, 1.0))
+    model.layer("Glow", raised(make_glow_ball(110.0, 170.0, 0.0), 70.0), GLOW, duration=1.8, strength=0.34, tint=MOLTEN, haze=True, soft=12.0, alpha=pulse(1.8, 0.65, 1.0))
+    add_rising_motes(model, tint=(1.0, 0.76, 0.36), count=12, radius=34.0, height=120.0, size=2.8, duration=1.2, seed=5)
+    return model.build()
+
+
+def build_rend_crack() -> bytes:
+    """The split that Earthrend cuts ahead of itself, 100 along +Y from the origin: a bright seam in broken ground out of which short blades stab, with sparks and dust."""
+    model = EffectModel("RendCrack", loop=False)
+    end = SHOW_SEC["kRendCrackSec"]
+    seam = make_bolt_path((0.0, -4.0, 0.0), (0.0, 104.0, 0.0), 0.07, 6, levels=4)
+    flat = [(x + z, y) for x, y, z in seam]
+    model.layer("Split", ground_line(flat, 15.0, fade_in=0.05, fade_out=0.05), GLOW, duration=end, strength=0.05, tint=(0.12, 0.10, 0.08), cover=True, lit=0.4, alpha=[(0.0, 1.0), (end * 0.6, 0.9), (end, 0.0)])
+    model.layer("Seam", ground_line(flat, 5.0, 3.0, fade_in=0.05, fade_out=0.05), GLOW, duration=0.9, strength=2.4, tint=(1.0, 0.76, 0.38), alpha=[(0.0, 1.0), (0.2, 0.9), (0.9, 0.0)])
+    model.layer("Light", ground_line(flat, 44.0, 4.0, fade_in=0.1, fade_out=0.1), GLOW, duration=0.6, strength=0.8, tint=MOLTEN, soft=4.0, alpha=[(0.0, 1.0), (0.2, 0.6), (0.6, 0.0)])
+    # Short blades stab up out of the split one after another and are drawn down again: the big one at the end is still to come.
+    for part, (begin, picks) in enumerate(((0.0, flat[1:len(flat) // 2:3]), (0.07, flat[len(flat) // 2::3]))):
+        steel, hot = Carved(), []
+        for i, (x, y) in enumerate(picks):
+            side, tall = -1.0 if (i + part) % 2 else 1.0, 34.0 + 20.0 * ((i * 0.618 + 0.3 * part) % 1.0)
+            foot, way = (x, y, -8.0), normalize3((0.42 * side, 0.30, 1.0))
+            add_sword(steel, foot, way, tall, 6.5, 0.8 * side)
+            hot.append(make_spear(foot, tuple(f + w * (tall + 3.0) for f, w in zip(foot, way)), 13.0, full=0.5))
+        rise = [(0.0, (0.0, 0.0, -56.0)), *([(begin, (0.0, 0.0, -56.0))] if begin else []), (begin + 0.05, (0.0, 0.0, 4.0)), (begin + 0.10, (0.0, 0.0, 0.0)), (0.52, (0.0, 0.0, -2.0)), (0.72, (0.0, 0.0, -56.0))]
+        steel.hang(model, f"Blades{part}", 0.72, STEEL_MATTER, alpha=[(0.0, 1.0), (0.70, 1.0), (0.72, 0.0)], move=rise)
+        model.layer(f"Hot{part}Edge", merged(hot), GLOW, duration=0.36, strength=0.9, tint=(1.0, 0.72, 0.34), soft=4.0, alpha=[(0.0, 0.0), (begin + 0.03, 0.9), (0.36, 0.0)], move=rise[:-2] + [(0.36, (0.0, 0.0, 0.0))])
+    lumps, _ = make_clods(12, 4.0, 48.0, 4.4, (124, 104, 82), 5)
+    model.body("Lumps", lumps, EARTH_MATTER, duration=end, alpha=[(0.0, 1.0), (end - 0.3, 1.0), (end, 0.0)], move=[(0.0, (0.0, 50.0, 0.0)), (0.14, (0.0, 50.0, 30.0)), (0.42, (0.0, 50.0, 0.0)), (end, (0.0, 50.0, -3.0))])
+    model.layer("Dust", shifted(lifted(make_puffs(9, 42.0, 52.0, 4, squash=0.55, tip=0.3), 12.0), (0.0, 50.0, 0.0)), SMOKE, duration=end, strength=1.5, tint=(0.52, 0.45, 0.37), soft=10.0, cover=True, lit=0.9, haze=True,
+                alpha=[(0.0, 0.0), (0.06, 0.7), (0.4, 0.45), (end, 0.0)])
+    model.layer("Sparks", shifted(make_spark_debris_cloud(24, 4.0, 52.0, 4.0, 62.0, 9.0, 2.2, WHITE, WHITE, 5), (0.0, 50.0, 0.0)), SPARKS, duration=0.7, strength=2.9, tint=(1.0, 0.76, 0.36), alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.8), (0.7, 0.0)],
+                move=[(0.0, (0.0, 0.0, -20.0)), (0.2, (0.0, 0.0, 14.0)), (0.7, (0.0, 0.0, -36.0))])
+    return build_show(model, "kRendCrackSec")
+
+
+def build_mana_tempest() -> bytes:
+    """Mana Tempest, radius 100: a wheel of dark blue storm cloud turns round the caster, a violet light in its eye, lightning running through it. Origin on the floor."""
+    model = EffectModel("ManaTempest", loop=True)
+    for part, (turn, high, near, far, size, seed) in enumerate(((3.2, 11.0, 0.52, 0.94, 58.0, 4), (2.4, 20.0, 0.42, 0.84, 46.0, 9), (4.0, 7.0, 0.70, 1.0, 50.0, 17))):
+        rng = random.Random(seed)
+        puffs = []
+        for i in range(18):
+            a, r = i / 18.0 * math.tau + rng.uniform(-0.12, 0.12), 100.0 * rng.uniform(near, far) - size * 0.22
+            wide = size * rng.uniform(0.85, 1.2)
+            # Long flat cards laid along the wheel, so that the cloud streams round instead of standing in puffs.
+            puffs.append(make_card((math.cos(a) * r, math.sin(a) * r, high * rng.uniform(0.6, 1.3)), (-math.sin(a) * wide * 0.85, math.cos(a) * wide * 0.85, 0.0), (math.cos(a) * wide * 0.42, math.sin(a) * wide * 0.42, rng.uniform(-0.2, 0.2) * wide), (0.0, 0.0, 1.0, 1.0)))
+        model.layer(f"Cloud{part}", merged(puffs), SMOKE, duration=turn, strength=1.5, tint=((0.21, 0.21, 0.29), (0.28, 0.27, 0.38), (0.16, 0.16, 0.22))[part], cover=True, lit=0.45, soft=6.0, alpha=steady(turn, 0.80), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((1.5, 92.0, 16.0, 5), (1.1, 66.0, 24.0, 12))):
+        add_gusts(model, f"Wind{part}", make_gusts(5, radius, z, 20.0, seed, turns=(0.22, 0.4), rise=8.0, thin=0.6, play=0.2), tint=(0.56, 0.58, 0.84), strength=0.7, soft=6.0, line=0.5, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Eye", make_impact_disc(78.0, 3.0), GLOW, duration=1.3, strength=0.12, tint=(0.46, 0.42, 1.0), soft=4.0, alpha=pulse(1.3, 0.75, 1.0))
+    model.layer("Shaft", raised(make_glow_ball(70.0, 120.0, 0.0), 40.0), GLOW, duration=1.7, strength=0.16, tint=(0.44, 0.40, 1.0), haze=True, soft=12.0, alpha=pulse(1.7, 0.7, 1.0))
+    seeds = (3, 8, 15, 27, 41)
+    def bolts(width: float, s: int) -> Mesh:
+        return merged([rim_arcs(3, 84.0, width, s), raised(rim_arcs(2, 58.0, width, s + 1), 22.0)])
+    add_flicker(model, "Trunk", [bolts(7.0, s) for s in seeds], step=0.13, strength=1.2, tint=(0.33, 0.30, 1.0), cover=True)
+    add_flicker(model, "Arc", [bolts(2.8, s) for s in seeds], step=0.13, strength=2.3, tint=(0.82, 0.82, 1.0))
+    add_rising_motes(model, tint=(0.60, 0.52, 1.0), count=14, radius=80.0, height=70.0, size=2.8, duration=1.2, seed=7)
+    return model.build()
+
+
+def funnel(z0: float, z1: float, r0: float, r1: float, bow: float, *, sides: int = 28, rows: int = 10, tiles: float = 2.0, turns: float = 0.35) -> Mesh:
+    """An open tube that widens between two heights and leans to one side, its texture wound round it. It fades towards both ends."""
+    verts, tris = [], []
+    for j in range(rows + 1):
+        t = j / rows
+        r, z, off = r0 + (r1 - r0) * t ** 1.5, z0 + (z1 - z0) * t, bow * math.sin(math.pi * t)
+        level = round(255 * min(1.0, t * 5.0) * min(1.0, (1.0 - t) * 2.6))
+        for i in range(sides + 1):
+            a = i / sides * math.tau
+            verts.append(((math.cos(a) * r + off, math.sin(a) * r, z), (i / sides * tiles + turns * t * tiles, t * 1.6), (255, 255, 255, level)))
+    for j in range(rows):
+        for i in range(sides):
+            p = j * (sides + 1) + i
+            tris += [(p, p + 1, p + sides + 2), (p, p + sides + 2, p + sides + 1)]
+    return verts, tris
+
+
+def build_tornado() -> bytes:
+    """Tornado, radius 100 at the floor: a leaning funnel of sand 340 tall, narrow at its foot and wide above, ribbed where the wind winds round it, that stands in a skirt of dust. Streaks of air and scraps are carried round it."""
+    model = EffectModel("Tornado", loop=True)
+
+    def coil(low: float, high: float, foot: float, head: float, ribs: int, depth: float, wind: float, tiles: float, seed: int) -> Mesh:
+        """The skin of the funnel. Its ribs climb it as a screw does, so when it turns they seem to run up."""
+        rng, sides, rows, verts, tris = random.Random(seed), 60, 26, [], []
+        lean = [(9.0 * math.sin(2.2 * t + seed), 7.0 * math.sin(2.9 * t + 1.7 * seed)) for t in (j / rows for j in range(rows + 1))]
+        ragged = [rng.uniform(0.55, 1.0) for _ in range(sides)]
+        ragged.append(ragged[0])
+        for j in range(rows + 1):
+            t = j / rows
+            for i in range(sides + 1):
+                a = i / sides * math.tau
+                rib = math.sin(ribs * a - wind * math.tau * t)
+                r = (foot + (head - foot) * t ** 1.55) * (1.0 + depth * rib)
+                fade = min(1.0, t * 7.0) * min(1.0, (1.0 - t) * (1.6 + 2.6 * ragged[i]))
+                tone = round(178 + 70 * rib)
+                verts.append(((math.cos(a) * r + lean[j][0] * t, math.sin(a) * r + lean[j][1] * t, low + (high - low) * t), (i / sides * tiles - wind / ribs * tiles * t, t * 2.2), (tone, tone, tone, round(255 * fade))))
+        for j in range(rows):
+            for i in range(sides):
+                p = j * (sides + 1) + i
+                tris += [(p, p + 1, p + sides + 2), (p, p + sides + 2, p + sides + 1)]
+        return verts, tris
+
+    # The dense inside first, then the ribbed skin over it. Both take the light of the scene.
+    for part, (turn, foot, head, ribs, depth, wind, level, tone, seed) in enumerate(((0.50, 11.0, 62.0, 2, 0.10, 1.4, 0.92, (0.43, 0.36, 0.29), 3), (0.66, 16.0, 88.0, 3, 0.13, 2.2, 0.80, (0.58, 0.50, 0.41), 5), (0.85, 24.0, 112.0, 4, 0.10, 2.8, 0.42, (0.66, 0.59, 0.51), 8))):
+        skin = coil(0.0, 340.0 - 14.0 * (2 - part), foot, head, ribs, depth, wind, 3.0 + part, seed)
+        model.layer(f"Skin{part}", skin, SMOKE if part == 0 else SWIRL, duration=turn, strength=2.2 if part == 0 else 1.7, tint=tone, cover=True, lit=0.95, haze=True, soft=12.0, alpha=steady(turn, level), spin=(0.0, 0.0, 1.0))
+    for part, (turn, count, low, high, size, seed) in enumerate(((0.62, 22, 8.0, 150.0, 40.0, 6), (0.74, 26, 130.0, 325.0, 66.0, 21))):
+        rng, puffs = random.Random(seed), []
+        for i in range(count):
+            z = low + (high - low) * (i + rng.random()) / count
+            a, r = i * 2.39996 + rng.uniform(-0.4, 0.4), (14.0 + 78.0 * (z / 340.0) ** 1.55) * rng.uniform(0.75, 1.02)
+            wide = size * rng.uniform(0.75, 1.15)
+            # Drawn out along the turn, and leaning up it, as dust is that has been spun for a while.
+            puffs.append(make_card((math.cos(a) * r, math.sin(a) * r, z), (-math.sin(a) * wide * 0.72, math.cos(a) * wide * 0.72, wide * 0.22), (math.cos(a) * wide * 0.10, math.sin(a) * wide * 0.10, -wide * 0.34), (0.0, 0.0, 1.0, 1.0)))
+        model.layer(f"Column{part}", merged(puffs), SMOKE, duration=turn, strength=1.6, tint=((0.48, 0.41, 0.33), (0.57, 0.50, 0.42))[part], cover=True, lit=0.95, soft=12.0, alpha=steady(turn, (0.80, 0.62)[part]), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, width, seed) in enumerate(((0.55, 96.0, 10.0, 30.0, 5), (0.48, 56.0, 30.0, 20.0, 12), (0.42, 30.0, 86.0, 15.0, 23), (0.46, 44.0, 160.0, 18.0, 31), (0.50, 74.0, 244.0, 22.0, 44))):
+        add_gusts(model, f"Gust{part}", make_gusts(4, radius, z, width, seed, turns=(0.24, 0.46), rise=20.0, thin=0.6, play=0.16), tint=(0.76, 0.71, 0.64), strength=0.50, soft=8.0, line=0.4, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    for part, (turn, spread, size, high, seed) in enumerate(((1.1, 84.0, 70.0, 15.0, 4), (0.85, 46.0, 60.0, 26.0, 15))):
+        model.layer(f"Dust{part}", lifted(make_puffs(17, spread, size, seed, squash=0.5, tip=0.3, flat=4), high), SMOKE, duration=turn, strength=1.6, tint=(0.51, 0.44, 0.36), soft=12.0, cover=True, lit=0.9, haze=True, alpha=steady(turn, 0.72), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((0.7, 74.0, 24.0, 5), (0.6, 42.0, 96.0, 9), (0.66, 64.0, 200.0, 13))):
+        scraps, _ = make_clods(9, radius * 0.7, radius * 1.1, 3.0, (112, 98, 82), seed)
+        model.body(f"Scraps{part}", scraps, EARTH_MATTER, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0), at=(0.0, 0.0, z))
+    return model.build()
+
+
+def build_contagion() -> bytes:
+    """Contagion on a body, 120 tall: dark smoke clings to it in patches and violet vapour climbs off it, with bright motes. Origin at the feet."""
+    model = EffectModel("Contagion", loop=True)
+    for part, (length, begin, high, size, seed) in enumerate(((1.5, 0.0, 34.0, 44.0, 4), (1.5, 0.5, 66.0, 38.0, 9), (1.1, 0.0, 92.0, 30.0, 17), (1.1, 0.5, 16.0, 40.0, 23))):
+        keys = [(0.0, 0.0), (length * 0.3, 1.0), (length * 0.65, 0.85), (length, 0.0)] if begin == 0.0 else [(0.0, 1.0), (length * 0.15, 0.85), (length * 0.499, 0.0), (length * 0.8, 1.0), (length, 1.0)]
+        cloud = lifted(make_puffs(5, 22.0, size, seed, squash=1.0, tip=0.6), high)
+        model.layer(f"Smoke{part}", cloud, SMOKE, duration=length, strength=1.5, tint=(0.23, 0.17, 0.27), cover=True, lit=0.6, haze=True, soft=10.0, alpha=[(t, 0.55 * v) for t, v in keys], move=[(0.0, (0.0, 0.0, -8.0)), (length, (0.0, 0.0, 22.0))])
+        # Thin tongues of vapour that climb off the shoulders and the arms.
+        stems = [((math.cos(a) * 17.0, math.sin(a) * 13.0, high - 12.0), normalize3((math.cos(a) * 0.3, math.sin(a) * 0.3, 1.0)), 30.0 + 26.0 * e, 9.0 + 6.0 * r) for a, r, e in scatter(4, seed + 3)]
+        model.layer(f"Stems{part}", make_plumes(stems), SMOKE, duration=length, strength=1.25, tint=DREAD, haze=True, soft=8.0, alpha=[(t, 0.6 * v) for t, v in keys], move=[(0.0, (0.0, 0.0, -10.0)), (length, (0.0, 0.0, 30.0))])
+    model.layer("Glow", raised(make_glow_ball(120.0, 170.0, 0.0), 62.0), GLOW, duration=0.9, strength=0.10, tint=DREAD, haze=True, soft=12.0, alpha=pulse(0.9, 0.7, 1.0))
+    add_rising_motes(model, tint=(0.70, 0.52, 0.88), count=16, radius=42.0, height=110.0, size=3.4, duration=1.1, seed=7)
+    return model.build()
+
+
+def build_earth_burst() -> bytes:
+    """Ground broken by a slam that runs on, radius 100: earth thrown up in a wall, black breaks, lumps that fall back and brown dust. Origin on the floor."""
+    model = EffectModel("EarthBurst", loop=False)
+    end = SHOW_SEC["kEarthBurstSec"]
+    out = [(0.0, 0.24), (0.05, 0.62), (0.13, 0.90), (0.30, 1.0)]
+    model.layer("Breaks", make_ground_cracks(10, 5.0, 98.0, 9.0, 5), GLOW, duration=end, strength=0.05, tint=(0.13, 0.11, 0.09), cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.02, 1.0), (end * 0.65, 0.9), (end, 0.0)], scale=[(0.0, 0.5), (0.07, 1.0), (end, 1.0)])
+    model.layer("Torn", make_ragged_disc(88.0, 1.0, 3.0, 6, spokes=80, middle=0.95, uneven=0.5), SMOKE, duration=end, strength=0.45, tint=(0.36, 0.30, 0.24), cover=True, lit=0.9, alpha=[(0.0, 0.0), (0.04, 0.85), (end * 0.6, 0.7), (end, 0.0)], scale=[*out, (end, 1.0)])
+    for part, (count, radius, size, lean, last, seed) in enumerate(((22, 70.0, 60.0, 0.55, 0.50, 5), (15, 38.0, 74.0, 0.30, 0.62, 12))):
+        model.layer(f"Wall{part}", make_splash_crown(count, radius, size, lean, seed), SPLASH, duration=last, strength=1.8, tint=(0.52, 0.43, 0.33), soft=5.0, cover=True, lit=0.85, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (last, 0.0)],
+                    scale=[(0.0, 0.30), (0.06, 0.78), (0.16, 1.0), (last, 1.12)], move=[(0.0, (0.0, 0.0, -12.0)), (0.14, (0.0, 0.0, 0.0)), (0.26, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, -30.0))])
+    up = [normalize3((math.cos(a) * (0.25 + 0.6 * r), math.sin(a) * (0.25 + 0.6 * r), 1.0)) for a, r, _ in scatter(17, 9)]
+    model.layer("Plumes", make_flung(up, 8.0, 104.0, 58.0, 7, cells=(4, 4), tall=True), DUST, duration=0.85, strength=1.8, tint=(0.54, 0.46, 0.36), soft=8.0, cover=True, lit=0.85, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (0.5, 0.45), (0.85, 0.0)],
+                scale=[(0.0, 0.25), (0.06, 0.72), (0.18, 1.0), (0.85, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.25, (0.0, 0.0, 0.0)), (0.85, (0.0, 0.0, -24.0))])
+    for part, (count, r0, r1, size, top, last, seed) in enumerate(((14, 8.0, 60.0, 7.5, 66.0, 0.74, 5), (18, 30.0, 92.0, 4.6, 42.0, 0.60, 18))):
+        lumps, _ = make_clods(count, r0, r1, size, (118, 98, 76), seed)
+        model.body(f"Lumps{part}", lumps, STONE_MATTER, duration=end, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.3, 1.0), (end, 0.0)], scale=[(0.0, 0.35), (last * 0.5, 0.82), (last, 1.0), (end, 1.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last * 0.22, (0.0, 0.0, top * 0.75)), (last * 0.45, (0.0, 0.0, top)), (last * 0.72, (0.0, 0.0, top * 0.62)), (last, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -3.0))])
+    for part, (count, spread, size, high, last, seed) in enumerate(((16, 58.0, 84.0, 24.0, end, 4), (15, 90.0, 60.0, 12.0, end - 0.3, 17))):
+        model.layer(f"Dust{part}", lifted(make_puffs(count, spread, size, seed, squash=0.55, tip=0.35, flat=3), high), SMOKE, duration=last, strength=1.5, tint=(0.50, 0.43, 0.35), soft=14.0, cover=True, lit=0.9, haze=True,
+                    alpha=[(0.0, 0.0), (0.05, 0.9), (0.35, 0.7), (last * 0.6, 0.34), (last, 0.0)], scale=[*out, (last, 1.20)])
+    return build_show(model, "kEarthBurstSec")
+
+
+def build_shock_ring() -> bytes:
+    """A shock wave through the air, radius 100: a low wall of dust races outwards behind a brief thin line of light. Origin at the feet."""
+    model = EffectModel("ShockRing", loop=False)
+    end = SHOW_SEC["kShockRingSec"]
+    race = [(0.0, 0.10), (0.05, 0.48), (0.12, 0.80), (0.22, 0.96), (0.34, 1.04)]
+    line = torn_ring(merged([make_arc_ring(97.0, 3.0, 5), make_ring(95.0, 98.0, 0.0, 3.0)]), 6)
+    model.layer("Line", raised(line, 9.0), GLOW, duration=0.24, strength=0.85, tint=(1.0, 0.84, 0.66), soft=5.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.10, 0.7), (0.24, 0.0)], scale=[*race[:3], (0.24, 0.97)])
+    model.layer("Air", raised(make_ring(58.0, 100.0, 0.0, 4.0), 14.0), SWIRL, duration=0.34, strength=0.45, tint=(0.80, 0.72, 0.62), soft=5.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.6), (0.34, 0.0)], scale=race)
+    add_gusts(model, "Dust", make_gusts(14, 94.0, 7.0, 34.0, 6, turns=(0.08, 0.15), rise=7.0, thin=1.0, play=0.07), tint=(0.70, 0.60, 0.49), strength=1.0, soft=8.0, line=0.0, duration=0.45, alpha=[(0.0, 0.0), (0.03, 1.0), (0.2, 0.7), (0.45, 0.0)],
+              scale=[*race[:-1], (0.45, 1.12)])
+    model.layer("Cloud", lifted(make_puffs(34, 88.0, 56.0, 4, squash=0.55, tip=0.3, flat=3), 14.0), SMOKE, duration=end, strength=1.9, tint=(0.52, 0.44, 0.36), soft=10.0, cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.06, 0.75), (0.3, 0.5), (end, 0.0)],
+                scale=[*race[:-1], (end, 1.15)])
+    return build_show(model, "kShockRingSec")
+
+
+def build_fire_cry() -> bytes:
+    """A war cry that burns, radius 100: red light bursts from the chest, a torn ring of fire runs out over the floor and embers hang in the air. Origin at the feet."""
+    model = EffectModel("FireCry", loop=False)
+    end = SHOW_SEC["kFireCrySec"]
+    race = [(0.0, 0.08), (0.08, 0.42), (0.18, 0.74), (0.32, 0.95), (0.50, 1.04)]
+    model.layer("Shout", raised(make_glow_ball(46.0, 46.0, 0.0), 24.0), GLOW, duration=0.5, strength=0.55, tint=(1.0, 0.54, 0.24), soft=8.0, alpha=[(0.0, 1.0), (0.12, 0.8), (0.5, 0.0)], scale=[(0.0, 0.5), (0.08, 1.0), (0.5, 1.3)])
+    model.layer("Line", raised(merged([make_arc_ring(97.0, 2.8, 5), torn_ring(make_ring(94.0, 99.0, 0.0, 4.0), 4)]), 5.0), GLOW, duration=0.50, strength=2.4, tint=(1.0, 0.58, 0.22), soft=3.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.28, 0.9), (0.50, 0.0)], scale=race)
+    # A wall of flame that runs outwards. Its tongues are drawn from the inside dark red to yellow, so they never look like one flat colour.
+    for part, (count, radius, tall, last, seed) in enumerate(((22, 90.0, 46.0, 0.62, 4), (16, 66.0, 62.0, 0.74, 11))):
+        tongues = [make_flame_tongue(math.cos(a) * radius * (0.9 + 0.2 * r), math.sin(a) * radius * (0.9 + 0.2 * r), -4.0, 24.0 + 12.0 * e, tall * (0.6 + 0.7 * r), a * 1.7, e) for i, (_, r, e) in enumerate(scatter(count, seed)) for a in ((i + 0.6 * r) / count * math.tau,)]
+        model.layer(f"Wall{part}", merged(tongues), FLAME, duration=last, strength=1.15, ramp=FLAME_RAMP, row=0.42, soft=5.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), alpha=[(0.0, 0.0), (0.04, 1.0), (last * 0.5, 0.9), (last, 0.0)], scale=race[:-1] + [(last, 1.04)])
+    model.layer("Fire", raised(make_fireballs(10, 24.0, 42.0, 5, squash=0.9), 16.0), FIREBALL, duration=0.40, strength=1.0, tint=(1.0, 0.66, 0.34), soft=6.0, haze=True, alpha=[(0.0, 0.0), (0.03, 0.9), (0.16, 0.5), (0.40, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (0.40, 1.3)])
+    model.layer("Floor", make_impact_disc(104.0, 1.5), GLOW, duration=0.8, strength=0.30, tint=(1.0, 0.52, 0.22), soft=3.0, alpha=[(0.0, 0.8), (0.1, 1.0), (0.8, 0.0)])
+    for part, (last, seed) in enumerate(((0.9, 5), (end, 16))):
+        model.layer(f"Embers{part}", make_spark_debris_cloud(46, 10.0, 100.0, 2.0, 44.0, 3.4, 1.3, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.7, tint=(1.0, 0.56, 0.20), alpha=[(0.0, 0.0), (0.05, 1.0), (last * 0.6, 0.85), (last, 0.0)],
+                    scale=[*race, (last, 1.08)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 20.0))])
+    model.layer("Soot", lifted(make_puffs(14, 74.0, 34.0, 6, squash=0.6, tip=0.3), 9.0), SMOKE, duration=end, strength=1.2, tint=SOOT, cover=True, lit=0.8, haze=True, soft=6.0, alpha=[(0.0, 0.0), (0.2, 0.0), (0.4, 0.5), (end, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 14.0))])
+    return build_show(model, "kFireCrySec")
+
+
+def add_burning_rock(model: EffectModel, size: float, tail: float) -> None:
+    lumps, _ = make_clods(5, 0.0, size * 0.35, size, (74, 52, 42), 7)
+    model.body("Rock", lumps, STONE_MATTER, duration=0.6, alpha=steady(0.6), spin=(1.0, 0.0, 0.0))
+    model.layer("Heart", make_glow_ball(size * 5.0, size * 5.0, 0.0), GLOW, duration=0.24, strength=1.7, tint=(1.0, 0.66, 0.28), alpha=pulse(0.24, 0.85, 1.0))
+    model.layer("Tail", falling(merged([make_spear((0.0, -tail, 0.0), (0.0, size, 0.0), size * 3.4, full=0.90), make_spear((0.0, -tail * 0.6, 0.0), (0.0, size * 0.6, 0.0), size * 1.5, full=0.86)])), GLOW, duration=0.2, strength=1.4, tint=(1.0, 0.52, 0.16), alpha=pulse(0.2, 0.8, 1.0))
+    rng = random.Random(5)
+    fire = merged([shifted(make_fireballs(1, 0.1, size * (4.4 - 2.4 * k), 5 + i), (rng.uniform(-1.0, 1.0) * size * 0.5, rng.uniform(-1.0, 1.0) * size * 0.5, tail * 0.75 * k)) for i, k in enumerate(j / 9.0 for j in range(9))])
+    model.layer("Fire", fire, FIREBALL, duration=0.3, strength=1.4, tint=(1.0, 0.62, 0.28), alpha=pulse(0.3, 0.8, 1.0), spin=(0.0, 0.0, 1.0))
+    model.layer("Sparks", falling(make_orbiting_sparks(count=22, r_min=size * 0.4, r_max=size * 2.0, y_span=(-tail, 0.0), size=size * 0.34, color=WHITE, seed=9)), SPARKS, duration=0.4, strength=2.6, tint=(1.0, 0.64, 0.24), alpha=[(0.0, 0.0), (0.1, 1.0), (0.28, 0.8), (0.4, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.4, (0.0, 0.0, tail * 0.3))])
+
+
+def build_ember_rock() -> bytes:
+    """A burning rock in the air, 20 across, its trail above it. Origin in its middle; it is looped along its flight."""
+    model = EffectModel("EmberRock", loop=True)
+    add_burning_rock(model, 10.0, 120.0)
+    return model.build()
+
+
+def build_fire_streak(cold: bool = False) -> bytes:
+    """A bolt of Firestorm that has just come down: a slanting ribbon of flame 430 long, thick and torn at its foot in the origin and frayed out above, with a clot of fire at its head. The burst itself is another model.
+    A cold infusion adds bolts of frost of the same shape."""
+    model = EffectModel("FrostStreak" if cold else "FireStreak", loop=False)
+    end = SHOW_SEC["kFireStreakSec"]
+    lean = lambda mesh: tilted(mesh, math.radians(24.0))
+    fade = [(0.0, 1.0), (0.08, 0.95), (0.20, 0.55), (0.36, 0.0)]
+    rng = random.Random(12)
+    if cold:
+        shards = [make_clear((0.0, 0.0, 2.0), (0.05, 0.02, 1.0), 74.0, 8.5, SHARD, 31, sides=6, rough=0.22, bend=0.08)]
+        shards += [make_clear((rng.uniform(-13.0, 13.0), rng.uniform(-13.0, 13.0), 60.0 + 26.0 * i), normalize3((rng.gauss(0.0, 0.3), rng.gauss(0.0, 0.3), 1.0)), rng.uniform(12.0, 24.0), rng.uniform(2.0, 3.8), SHARD, 40 + i, sides=4) for i in range(9)]
+        add_ice(model, "Shards", lean(merged(shards)), duration=0.24, edge=0.8, alpha=[(0.0, 1.0), (0.10, 1.0), (0.24, 0.0)])
+        for part, (seed, wide) in enumerate(((5, 1.0), (17, 0.7))):
+            model.layer(f"Fog{part}", lean(falling(make_trail_puffs(16, -6.0, -390.0, 58.0 * wide, 30.0 * wide, seed))), SMOKE, duration=end, strength=1.9, tint=SNOW_FOG, cover=True, lit=0.55, haze=True, soft=6.0, alpha=[(0.0, 0.95), (0.12, 0.8), (end, 0.0)])
+        model.layer("Core", lean(falling(make_spear((0.0, -230.0, 0.0), (0.0, 0.0, 0.0), 10.0, full=0.92))), GLOW, duration=0.16, strength=1.3, tint=(0.80, 0.90, 1.0), alpha=[(0.0, 1.0), (0.05, 0.8), (0.16, 0.0)])
+    else:
+        # Tongues of the same flame, one inside the other and each a little out of line, so that the edge is torn and never straight.
+        tongues = [make_flame_tongue(rng.uniform(-6.0, 6.0) * (1.0 + k), rng.uniform(-6.0, 6.0) * (1.0 + k), 78.0 * k - 4.0, 74.0 - 9.0 * k, 210.0 + 18.0 * k, rng.uniform(0.0, math.pi), rng.random(), lean=rng.uniform(-0.05, 0.05)) for k in range(4)]
+        model.layer("Flame", lean(merged(tongues)), FLAME, duration=0.36, strength=1.25, ramp=FLAME_RAMP, row=0.42, soft=5.0, scroll=(SHADER_VAR_V_OFFSET, 0.9), alpha=fade)
+        clots = [shifted(make_fireballs(1, 0.1, 64.0 - 8.5 * k, 7 + k), (rng.uniform(-5.0, 5.0), rng.uniform(-5.0, 5.0), 10.0 + 30.0 * k)) for k in range(6)]
+        model.layer("Head", lean(merged(clots)), FIREBALL, duration=0.30, strength=0.95, ramp=FIRE_RAMP, row=0.20, soft=6.0, haze=True, alpha=[(0.0, 1.0), (0.06, 0.9), (0.16, 0.45), (0.30, 0.0)])
+        model.layer("Core", lean(falling(make_spear((0.0, -150.0, 0.0), (0.0, 0.0, 0.0), 11.0, full=0.90))), GLOW, duration=0.14, strength=0.9, tint=(1.0, 0.74, 0.42), alpha=[(0.0, 1.0), (0.05, 0.8), (0.14, 0.0)])
+        model.layer("Soot", lean(falling(make_trail_puffs(10, -60.0, -400.0, 44.0, 26.0, 9))), SMOKE, duration=end, strength=1.2, tint=SOOT, cover=True, lit=0.8, haze=True, alpha=[(0.0, 0.0), (0.10, 0.35), (0.22, 0.45), (end, 0.0)])
+    model.layer("Sparks", lean(falling(make_orbiting_sparks(count=36, r_min=4.0, r_max=34.0, y_span=(-400.0, 0.0), size=4.2, color=WHITE, seed=9))), SPARKS, duration=end, strength=2.5, tint=RIME if cold else (1.0, 0.60, 0.22), alpha=[(0.0, 1.0), (end * 0.5, 0.8), (end, 0.0)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -26.0))])
+    return build_show(model, "kFireStreakSec")
+
+
+def build_snipe_draw() -> bytes:
+    """While a Snipe shot is drawn: thin white crescents of wind wheel round the archer and close in. Radius 70, origin at the chest, +Y ahead. The view ahead stays clear."""
+    model = EffectModel("SnipeDraw", loop=True)
+    for part, (length, begin, radius, z, seed, tip) in enumerate(((0.9, 0.0, 66.0, -20.0, 5, (0.30, 0.10)), (0.9, 0.5, 58.0, 6.0, 12, (-0.34, 0.16)), (0.7, 0.0, 72.0, -44.0, 23, (0.12, -0.26)))):
+        keys = [(0.0, 0.0), (length * 0.25, 1.0), (length * 0.7, 0.9), (length, 0.0)] if begin == 0.0 else [(0.0, 1.0), (length * 0.2, 0.9), (length * 0.499, 0.0), (length * 0.75, 1.0), (length, 1.0)]
+        gusts = make_gusts(3, radius, 0.0, 13.0, seed, turns=(0.20, 0.36), rise=3.0, thin=0.6, play=0.16)
+        lean = lambda mesh: tipped_over(mesh, (tip[0], tip[1], 0.0))
+        add_gusts(model, f"Wind{part}", (lean(gusts[0]), lean(gusts[1])), tint=(0.94, 0.97, 1.0), strength=1.8, soft=6.0, line=1.1, duration=length, alpha=keys, spin=(0.0, 0.0, 0.6), scale=[(0.0, 1.15), (length, 0.72)] if begin == 0.0 else
+                  [(0.0, 0.93), (length * 0.499, 0.72), (length * 0.5, 1.15), (length, 0.93)], at=(0.0, 0.0, z))
+    specks = make_orbiting_sparks(count=16, r_min=34.0, r_max=74.0, size=2.4, color=WHITE, seed=7)
+    model.layer("Specks", specks, SPARKS, duration=0.6, strength=2.2, tint=(0.92, 0.95, 1.0), alpha=[(0.0, 0.0), (0.2, 0.9), (0.45, 0.7), (0.6, 0.0)], scale=[(0.0, 1.1), (0.6, 0.45)])
+    return model.build()
+
+
+def build_breaker_hit() -> bytes:
+    """Armour Breaker on a body: a white-hot blow, bent scraps of armour no larger than a hand thrown off, sparks and the pale air of the swing round it. Radius 100, origin at the chest, +Y the way of the blow."""
+    model = EffectModel("BreakerHit", loop=False)
+    end = SHOW_SEC["kBreakerHitSec"]
+    model.layer("Blow", merged([make_star(21, 96.0, 6.0, 11), make_glow_ball(120.0, 120.0, 0.0)]), GLOW, duration=0.20, strength=1.9, tint=(1.0, 0.90, 0.74), soft=10.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.10, 0.35), (0.20, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.20, 1.1)])
+    ghost = [(0.0, 0.0), (0.02, 1.0), (0.14, 0.8), (0.42, 0.0)]
+    for part, (lean, radius, turn) in enumerate(((0.5, 82.0, 0.10), (-0.6, 70.0, 0.62))):
+        arc = tipped_over(make_crescent(radius, 26.0, turn, 0.42, front=1.8), (lean, 0.25, 0.0))
+        model.layer(f"Ghost{part}", arc, SWIRL, duration=0.42, strength=0.8, tint=(0.92, 0.88, 0.82), alpha=[(t + 0.05 * part if t else 0.0, v) for t, v in ghost[:-1]] + [(0.42, 0.0)], spin=(0.0, 0.0, 0.12), scale=[(0.0, 0.8), (0.12, 1.0), (0.42, 1.08)])
+    # Bent scraps of plate, no larger than a hand, on three different paths.
+    for part, (count, radius, low, high, far, up, seed) in enumerate(((6, 20.0, -26.0, 2.0, 2.3, 16.0, 5), (6, 24.0, -2.0, 30.0, 2.9, 30.0, 14), (5, 16.0, 10.0, 40.0, 3.6, 8.0, 23))):
+        # Each piece is cut from the shell of a chest, so it is only slightly bent, and then moved in to where the blow lands.
+        scraps = []
+        for i, (a, r, e) in enumerate(scatter(count, seed)):
+            piece = make_scrap(1, 46.0, -2.0, 2.0, seed * 10 + i, dark=(52, 54, 60), bright=(186, 192, 202))
+            middle = [sum(p[k] for p, _, _ in piece[0]) / len(piece[0]) for k in range(3)]
+            spot = (math.cos(a) * radius, math.sin(a) * radius, low + (high - low) * e)
+            scraps.append(([(tuple(at + 0.40 * (p[k] - middle[k]) for k, at in enumerate(spot)), uv, c) for p, uv, c in piece[0]], piece[1]))
+        scraps = merged(scraps)
+        model.body(f"Plates{part}", scraps, STEEL_MATTER, duration=end, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.2, 1.0), (end, 0.0)], scale=[(0.0, 0.5), (0.10, 0.5 + 0.22 * far), (end, 0.5 * far)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 8.0 + 4.0 * part, up)), (0.45, (0.0, 16.0 + 7.0 * part, up - 26.0)), (end, (0.0, 26.0 + 9.0 * part, -100.0))], spin=(0.30 - 0.25 * part, 0.12 * part, 0.15))
+    model.layer("Sparks", make_spark_debris_cloud(40, 12.0, 104.0, -40.0, 70.0, 13.0, 2.2, WHITE, (255, 255, 255, 210), 5), SPARKS, duration=0.6, strength=2.9, tint=(1.0, 0.82, 0.52), alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.85), (0.6, 0.0)], scale=[(0.0, 0.2), (0.10, 0.85), (0.6, 1.2)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.15, (0.0, 0.0, 6.0)), (0.6, (0.0, 0.0, -50.0))])
+    model.layer("Wisps", merged([make_puffs(6, 40.0, 56.0, 5, tip=0.8)]), SMOKE, duration=end, strength=1.0, tint=(0.50, 0.44, 0.37), cover=True, lit=0.9, haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.08, 0.7), (0.3, 0.45), (end, 0.0)], scale=[(0.0, 0.5), (0.15, 1.0), (end, 1.25)])
+    return build_show(model, "kBreakerHitSec")
+
+
+def build_armour_shatter() -> bytes:
+    """The last of a foe's armour gives way: a blink of white needles, short streaks, a thin ring and a burst of steel flakes that tumble off every side of the body and fall. Radius 100, origin at the chest."""
+    model = EffectModel("ArmourShatter", loop=False)
+    end = SHOW_SEC["kArmourShatterSec"]
+    model.layer("Needles", merged([make_star(9, 128.0, 3.4, 23), make_glow_ball(58.0, 58.0, 0.0)]), GLOW, duration=0.22, strength=1.9, tint=(0.90, 0.95, 1.0), soft=10.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.12, 0.3), (0.22, 0.0)], scale=[(0.0, 0.45), (0.04, 1.0), (0.22, 1.08)])
+    model.layer("Ring", torn_ring(make_ring(58.0, 64.0, 0.0, 0.3, segments=64), 6), GLOW, duration=0.25, strength=0.5, tint=(0.84, 0.90, 1.0), alpha=[(0.0, 0.0), (0.03, 1.0), (0.25, 0.0)], scale=[(0.0, 0.35), (0.12, 1.1), (0.25, 1.35)])
+    # Flakes no longer than a finger, three clouds of them on their own paths.
+    for part, (count, radius, reach, up, seed) in enumerate(((16, 17.0, 3.6, 10.0, 6), (16, 15.0, 4.8, 34.0, 17), (14, 13.0, 6.2, 20.0, 29))):
+        flakes = []
+        for i, (a, r, e) in enumerate(scatter(count, seed)):
+            piece = make_scrap(1, 46.0, -2.0, 2.0, seed * 20 + i, dark=(58, 60, 66), bright=(176, 182, 192))
+            middle = [sum(p[k] for p, _, _ in piece[0]) / len(piece[0]) for k in range(3)]
+            spot, size = (math.cos(a) * radius, math.sin(a) * radius, -24.0 + 48.0 * e), (0.10 + 0.13 * r * r) / reach * 2.0
+            flakes.append(([(tuple(at + size * (p[k] - middle[k]) for k, at in enumerate(spot)), uv, c) for p, uv, c in piece[0]], piece[1]))
+        model.body(f"Flakes{part}", merged(flakes), STEEL_MATTER, duration=end, alpha=[(0.0, 0.0), (0.01, 1.0), (end - 0.25, 1.0), (end, 0.0)], scale=[(0.0, 0.8), (0.12, 0.62 * reach), (0.4, 0.86 * reach), (end, reach)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 0.0, up)), (0.45, (0.0, 0.0, up - 14.0)), (end, (0.0, 0.0, -88.0))], spin=(0.12 - 0.1 * part, 0.10 * part, 0.22 - 0.18 * part))
+    model.layer("Sparks", make_spark_debris_cloud(34, 10.0, 96.0, -36.0, 60.0, 11.0, 1.8, WHITE, (255, 255, 255, 210), 8), SPARKS, duration=0.55, strength=2.6, tint=(1.0, 0.86, 0.62), alpha=[(0.0, 0.0), (0.02, 1.0), (0.25, 0.8), (0.55, 0.0)], scale=[(0.0, 0.2), (0.10, 0.85), (0.55, 1.2)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.15, (0.0, 0.0, 6.0)), (0.55, (0.0, 0.0, -44.0))])
+    model.layer("Dust", merged([make_puffs(6, 24.0, 44.0, 13, tip=0.8)]), SMOKE, duration=end, strength=0.9, tint=(0.46, 0.45, 0.44), cover=True, lit=0.9, haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.08, 0.5), (0.3, 0.3), (end, 0.0)], scale=[(0.0, 0.5), (0.15, 1.0), (end, 1.3)])
+    return build_show(model, "kArmourShatterSec")
+
+
+def build_tornado_element(cold: bool) -> bytes:
+    """What a Tornado picks up from the ground it crosses, laid over the plain model: flames, or snow and rime. Radius 100, 330 tall."""
+    model = EffectModel("TornadoCold" if cold else "TornadoFire", loop=True)
+    tint, glow = (RIME, (0.62, 0.76, 0.94)) if cold else ((1.0, 0.48, 0.17), (1.0, 0.44, 0.15))
+    for part, (z1, r0, r1, bow, turn) in enumerate(((300.0, 24.0, 84.0, 10.0, 0.55), (210.0, 32.0, 68.0, -6.0, 0.70))):
+        model.layer(f"Body{part}", funnel(0.0, z1, r0, r1, bow, tiles=3.0, turns=0.6), SMOKE if cold else FLAME, duration=turn, strength=0.8 if cold else 1.6, tint=tint, soft=10.0, haze=cold, alpha=steady(turn, 0.5 if cold else 0.8), spin=(0.0, 0.0, 1.0))
+    for part, (turn, radius, z, seed) in enumerate(((0.50, 92.0, 12.0, 6), (0.44, 48.0, 90.0, 13), (0.50, 70.0, 200.0, 27))):
+        add_gusts(model, f"Gust{part}", make_gusts(4, radius, z, 30.0, seed, turns=(0.24, 0.46), rise=18.0, thin=0.6, play=0.2), tint=tint, strength=1.8, soft=8.0, line=1.0, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Glow", raised(make_glow_ball(220.0, 330.0, 0.0), 130.0), GLOW, duration=0.6, strength=0.36, tint=glow, haze=True, soft=14.0, alpha=pulse(0.6, 0.75, 1.0))
+    model.layer("Motes", make_spark_debris_cloud(50, 20.0, 84.0, 6.0, 280.0, 6.0, 3.0, WHITE, WHITE, 9), SPARKS, duration=0.8, strength=2.6, tint=tint, alpha=steady(0.8), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_rainfall() -> bytes:
+    """A downpour, radius 100 and 420 tall: thin slanting drops, rings where they land and spray on the floor. Origin on the floor."""
+    model = EffectModel("Rainfall", loop=True)
+    for part, (length, begin, seed) in enumerate(((0.42, 0.0, 5), (0.35, 0.10, 12), (0.47, 0.20, 23), (0.39, 0.15, 31))):
+        rng = random.Random(seed)
+        drops = []
+        for _ in range(34):
+            a, r, z = rng.random() * math.tau, 98.0 * math.sqrt(rng.random()), rng.uniform(0.0, 420.0)
+            drops.append(make_spear((math.cos(a) * r, math.sin(a) * r, z), (math.cos(a) * r + 5.0, math.sin(a) * r, z + rng.uniform(34.0, 60.0)), 1.5, full=0.5))
+        fall = [(0.0, (0.0, 0.0, 200.0 * (1.0 - begin / length))), (length, (0.0, 0.0, -200.0 - 200.0 * begin / length))]
+        model.layer(f"Drops{part}", merged(drops), GLOW, duration=length, strength=0.75, tint=(0.62, 0.72, 0.88), soft=2.0, alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.8, 1.0), (length, 0.0)], move=fall)
+    for part, (length, seed) in enumerate(((0.5, 7), (0.38, 19))):
+        rng = random.Random(seed)
+        rings = []
+        for _ in range(20):
+            a, r = rng.random() * math.tau, 96.0 * math.sqrt(rng.random())
+            rings.append(shifted(make_ring(2.6, 4.6, 0.0, 0.2, segments=10), (math.cos(a) * r, math.sin(a) * r, 1.6)))
+        model.layer(f"Rings{part}", merged(rings), GLOW, duration=length, strength=0.9, tint=(0.66, 0.76, 0.90), soft=1.0, alpha=[(0.0, 0.0), (length * 0.15, 1.0), (length, 0.0)])
+    model.layer("Wet", make_ragged_disc(104.0, 1.0, 3.0, 6, spokes=60, middle=1.0, uneven=0.3), SMOKE, duration=2.0, strength=0.4, tint=(0.16, 0.19, 0.24), cover=True, lit=0.8, soft=2.0, alpha=steady(2.0, 0.55))
+    model.layer("Spray", lifted(make_puffs(16, 88.0, 46.0, 6, squash=0.4, tip=0.3, flat=3), 8.0), SMOKE, duration=1.6, strength=1.1, tint=(0.60, 0.68, 0.78), cover=True, lit=0.8, haze=True, soft=8.0, alpha=pulse(1.6, 0.22, 0.38))
+    return model.build()
+
+
+CONFLUX_TINTS = {"Fire": ((1.0, 0.72, 0.34), (1.0, 0.40, 0.10)), "Cold": ((0.86, 0.95, 1.0), (0.42, 0.68, 1.0)), "Lightning": ((0.80, 0.82, 1.0), (0.30, 0.30, 1.0))}
+
+
+def build_conflux(kind: str) -> bytes:
+    """The element Elemental Conflux favours now: three small motes of it that circle the waist, 44 out, each with a short tail. Origin at the waist."""
+    model = EffectModel(f"Conflux{kind}", loop=True)
+    core, glow = CONFLUX_TINTS[kind]
+    spots = [(math.cos(k / 3.0 * math.tau) * 44.0, math.sin(k / 3.0 * math.tau) * 44.0, 6.0 * (k - 1)) for k in range(3)]
+    turn = dict(duration=1.8, alpha=steady(1.8), spin=(0.0, 0.0, 1.0))
+    model.layer("Heart", merged([make_glow_at(p, 7.0) for p in spots]), GLOW, strength=2.0, tint=core, **turn)
+    model.layer("Glow", merged([make_glow_at(p, 24.0) for p in spots]), GLOW, strength=0.8, tint=glow, **turn)
+    tails = [shifted(make_arc(44.0, k / 3.0 - 0.17, 0.17, 3.6, fade=0.95), (0.0, 0.0, 6.0 * (k - 1))) for k in range(3)]
+    model.layer("Tail", merged(tails), GLOW, strength=1.3, tint=glow, **turn)
+    if kind == "Lightning":
+        for part, seed in enumerate((3, 11)):
+            strokes = [make_bolt_ribbon(make_bolt_path(p, (p[0] * 0.72, p[1] * 0.72, p[2] + (12.0 if (k + part) % 2 else -12.0)), 0.3, seed + k, levels=3), 1.2, fade_out=0.6) for k, p in enumerate(spots)]
+            model.layer(f"Arc{part}", merged(strokes), GLOW, strength=2.0, tint=core, duration=1.8, alpha=crackle(*((0.12 * part + 0.36 * k, 0.12 * part + 0.36 * k + 0.16, 1.0) for k in range(5)), end=1.8), spin=(0.0, 0.0, 1.0))
+    else:
+        rows = make_orbiting_sparks(count=14, r_min=36.0, r_max=52.0, y_span=(-10.0, 10.0), size=2.4, color=WHITE, seed=7)
+        model.layer("Specks", rows, SPARKS, strength=2.2, tint=core, **turn)
+    return model.build()
+
+
+# ---------------------------------------------------------------------------
+# What a skill shows while its condition holds, or when it uses one up
+# ---------------------------------------------------------------------------
+FRENZY, ENDURANCE, POWER = (0.46, 1.0, 0.30), (1.0, 0.50, 0.18), (0.36, 0.52, 1.0)
+RUST_DARK, RUST_PALE = (44, 32, 25), (214, 178, 138)
+
+
+def solid_fill(mesh: Mesh) -> Mesh:
+    """The mesh without a texture: every corner takes the solid middle of GLOW, so that a patch covers what is under it."""
+    return [(p, FLAT, c) for p, _, c in mesh[0]], mesh[1]
+
+
+def soft_shafts(feet: Sequence[tuple[float, float, float]], tips: Sequence[tuple[float, float, float]], width: float) -> tuple[Mesh, Mesh]:
+    """Shafts of light: a thin heart and a wide veil for each, so that they glow instead of cutting."""
+    return (merged([make_spear(a, b, width * 0.5, full=0.30, level=0.8) for a, b in zip(feet, tips)]), merged([make_spear(a, b, width * 3.2, full=0.30, level=0.6) for a, b in zip(feet, tips)]))
+
+
+def rolled(mesh: Mesh, angle: float) -> Mesh:
+    """Turned about +Y, the way ahead."""
+    return tipped_over(mesh, (0.0, angle, 0.0))
+
+
+def build_evis_open() -> bytes:
+    """The blow that opens Eviscerate: two long gold cuts cross in front of the player, and streaks of air shoot out past the target. Origin at the player's chest, +Y ahead, reach 110."""
+    model = EffectModel("EvisOpen", loop=False)
+    end, hit = SHOW_SEC["kEvisOpenSec"], (0.0, 74.0, 0.0)
+    for part, (tilt, begin) in enumerate(((0.80, 0.0), (-0.80, 0.045))):
+        keys = lambda *k, b=begin: [(0.0, 0.0), *([(b, 0.0)] if b else []), *((b + t, v) for t, v in k)]
+        model.layer(f"Edge{part}", rolled(merged([make_crescent(108.0, 9.0, 0.25, 0.46, tall=3.2), make_fine_cuts(5, 108.0, 0.25, 0.45, width=2.6, depth=38.0, seed=3 + part)]), tilt), GLOW, duration=begin + 0.21, strength=2.7,
+                    tint=BLADE_LIGHT, alpha=keys((0.012, 1.0), (0.08, 0.8), (0.21, 0.0)))
+        model.layer(f"Sheen{part}", rolled(make_crescent(106.0, 50.0, 0.25, 0.47, grain=(0.05, 0.45, 0.3 * part, 1.6)), tilt), SWIRL, duration=begin + 0.34, strength=1.35, tint=BLADE_EDGE, soft=5.0, alpha=keys((0.02, 1.0), (0.12, 0.5), (0.34, 0.0)))
+        model.layer(f"Mark{part}", shifted(rolled(make_spear((-100.0, 0.0, 0.0), (100.0, 0.0, 0.0), 4.4, full=0.5), tilt), hit), GLOW, duration=end, strength=2.0, tint=BLADE_LIGHT, alpha=keys((0.012, 1.0), (0.20, 0.6), (end - begin, 0.0)))
+    model.layer("Flash", shifted(merged([make_star(17, 92.0, 3.0, 9), make_glow_ball(48.0, 48.0, 0.0)]), hit), GLOW, duration=0.18, strength=2.0, tint=BLADE_LIGHT, soft=6.0, alpha=[(0.0, 0.2), (0.05, 1.0), (0.10, 0.45), (0.18, 0.0)])
+    streaks = [tinted(make_spear((x, 48.0 + 26.0 * r, z), (x * 2.1, 118.0 + 62.0 * e, z * 2.1), 2.4 + 1.8 * r, full=0.7), *(0.45 + 0.55 * e,) * 3)
+               for a, r, e in scatter(16, 8) for x, z in ((math.cos(a) * (14.0 + 26.0 * r), math.sin(a) * (12.0 + 22.0 * r)),)]
+    model.layer("Streaks", merged(streaks), GLOW, duration=0.26, strength=1.4, tint=BLADE_LIGHT, alpha=[(0.0, 0.0), (0.05, 1.0), (0.12, 0.6), (0.26, 0.0)], move=[(0.0, (0.0, -26.0, 0.0)), (0.10, (0.0, 0.0, 0.0)), (0.26, (0.0, 30.0, 0.0))])
+    model.layer("Sparks", shifted(make_cone_sparks(24, 1.4, 20.0, 104.0, 6.6, 2.4, 11, lift=0.35), hit), SPARKS, duration=0.58, strength=2.5, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.05, 0.0), (0.08, 1.0), (0.3, 0.75), (0.58, 0.0)],
+                scale=[(0.0, 0.6), (0.05, 0.6), (0.18, 0.95), (0.58, 1.12)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 6.0)), (0.58, (0.0, 0.0, -22.0))])
+    return build_show(model, "kEvisOpenSec")
+
+
+def build_evis_mark() -> bytes:
+    """Where a cut of Eviscerate went through the target: a flash of needles and sparks, and a straight gold line far longer than the body. It is broad for a tenth of a second, then a thread that hangs in the air for a second, so that one target wears several at once. Origin on the target's skin, +Y the way of the blow, the line along X. EvisGore brings the blood."""
+    model = EffectModel("EvisMark", loop=False)
+    end, across = SHOW_SEC["kEvisMarkSec"], ((-146.0, -4.0, 0.0), (146.0, -4.0, 0.0))
+    model.layer("Mark", make_spear(*across, 5.2, full=0.5), GLOW, duration=end, strength=2.6, tint=BLADE_LIGHT, alpha=[(0.0, 0.3), (0.012, 1.0), (0.12, 0.8), (0.42, 0.5), (0.72, 0.22), (end, 0.0)], scale=[(0.0, 0.45), (0.05, 0.9), (0.16, 1.0), (end, 1.02)])
+    model.layer("Heat", make_spear(*across, 30.0, full=0.5), GLOW, duration=0.36, strength=0.75, tint=BLADE_EDGE, soft=3.0, alpha=[(0.0, 0.6), (0.015, 1.0), (0.12, 0.45), (0.36, 0.0)])
+    model.layer("Needles", shifted(merged([make_star(13, 74.0, 2.6, 5), make_glow_ball(30.0, 30.0, 0.0)]), (0.0, -5.0, 0.0)), GLOW, duration=0.13, strength=2.4, tint=BLADE_LIGHT, soft=3.0, alpha=[(0.0, 0.7), (0.015, 1.0), (0.06, 0.5), (0.13, 0.0)])
+    model.layer("Sparks", make_cone_sparks(18, 1.3, 16.0, 112.0, 6.0, 2.2, 7, lift=0.2), SPARKS, duration=0.44, strength=2.5, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.015, 1.0), (0.2, 0.7), (0.44, 0.0)],
+                scale=[(0.0, 0.60), (0.12, 0.96), (0.44, 1.10)], move=[(0.0, (0.0, 0.0, 0.0)), (0.44, (0.0, 0.0, -18.0))])
+    return build_show(model, "kEvisMarkSec")
+
+
+def build_evis_glint() -> bytes:
+    """The blade catches the light: as the strong attack that opens Eviscerate is drawn back, and as the sword is swung clean at the end. Origin on the blade."""
+    model = EffectModel("EvisGlint", loop=False)
+    end = SHOW_SEC["kEvisGlintSec"]
+    glint = merged([make_flat_line(((0.0, -44.0), (0.0, 0.0), (0.0, 44.0)), 3.0, fade_in=0.5, fade_out=0.5), make_flat_line(((-26.0, 0.0), (0.0, 0.0), (26.0, 0.0)), 2.4, fade_in=0.5, fade_out=0.5)])
+    model.face_camera("Glint", [model.layer("Gleam", glint, GLOW, duration=end, strength=2.8, tint=BLADE_LIGHT, alpha=[(0.0, 0.0), (0.05, 1.0), (0.11, 0.7), (end, 0.0)], scale=[(0.0, 0.3), (0.06, 1.0), (end, 0.7)]),
+                                model.layer("GleamGlow", make_glow_ball(30.0, 30.0, 0.0), GLOW, duration=end, strength=0.9, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.05, 1.0), (end, 0.0)])], (0.0, 0.0, 0.0))
+    return build_show(model, "kEvisGlintSec")
+
+
+def build_evis_finish() -> bytes:
+    """The cut that kills: one long gold line where the body was cut through, sheets of blood thrown every way, and a red cloud that swells round the body and sinks. Origin in the target's chest, +Y the way of the blow, radius 130."""
+    model = EffectModel("EvisFinish", loop=False)
+    end = SHOW_SEC["kEvisFinishSec"]
+    through = ((-128.0, 0.0, -50.0), (126.0, 6.0, 70.0))
+    model.layer("Mist", merged([make_puffs(9, 46.0, 88.0, 3, squash=0.8, tip=0.8), shifted(make_puffs(5, 34.0, 70.0, 12, squash=0.7, tip=0.6), (0.0, 44.0, -8.0))]), SMOKE, duration=1.1, strength=1.05, tint=GORE_MIST, cover=True, lit=0.85, haze=True, soft=12.0,
+                alpha=[(0.0, 0.0), (0.05, 0.82), (0.30, 0.58), (1.1, 0.0)], scale=[(0.0, 0.30), (0.14, 0.88), (0.45, 1.12), (1.1, 1.30)], move=[(0.0, (0.0, 0.0, 0.0)), (1.1, (0.0, 14.0, -26.0))], spin=(0.0, 0.0, 0.03))
+    model.layer("Cut", make_spear(*through, 6.4, full=0.5), GLOW, duration=0.42, strength=2.6, tint=BLADE_LIGHT, alpha=[(0.0, 0.8), (0.015, 1.0), (0.12, 0.6), (0.42, 0.0)], scale=[(0.0, 0.7), (0.04, 1.0), (0.42, 1.03)])
+    model.layer("Heat", make_spear(*through, 30.0, full=0.5), GLOW, duration=0.20, strength=0.7, tint=BLADE_EDGE, soft=4.0, alpha=[(0.0, 1.0), (0.07, 0.5), (0.20, 0.0)])
+    model.layer("Needles", merged([make_star(13, 84.0, 2.4, 9), make_glow_ball(38.0, 38.0, 0.0)]), GLOW, duration=0.10, strength=2.1, tint=BLADE_LIGHT, soft=6.0, alpha=[(0.0, 0.8), (0.015, 1.0), (0.05, 0.4), (0.10, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.10, 1.1)])
+    model.layer("Sparks", make_cone_sparks(20, 2.6, 16.0, 118.0, 5.4, 2.0, 5, lift=0.2), SPARKS, duration=0.5, strength=2.2, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.02, 1.0), (0.24, 0.7), (0.5, 0.0)], scale=[(0.0, 0.6), (0.14, 0.95), (0.5, 1.1)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.0, 0.0, -18.0))])
+    model.layer("Streams", merged([make_gouts(17, 108.0, 27.0, 6.0, 4, 11, low=-0.3), make_spurts(9, 0.8, 132.0, 32.0, 8.0, 4, 4, lift=0.25)]), STREAMS, duration=0.72, strength=1.9, tint=GORE, soft=5.0, cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.03, 1.0), (0.32, 0.9), (0.72, 0.0)],
+                scale=[(0.0, 0.40), (0.09, 0.90), (0.72, 1.14)], move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 0.0, 5.0)), (0.72, (0.0, 0.0, -56.0))])
+    model.layer("Drops", make_drops(46, 26.0, 126.0, 8.0, 7), DROPS, duration=end, strength=1.5, tint=GORE, soft=3.0, cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.04, 1.0), (0.85, 0.9), (end, 0.0)],
+                scale=[(0.0, 0.5), (0.11, 0.90), (end, 1.08)], move=[(0.0, (0.0, 0.0, 0.0)), (0.24, (0.0, 0.0, 14.0)), (0.60, (0.0, 0.0, -24.0)), (end, (0.0, 0.0, -96.0))])
+    return build_show(model, "kEvisFinishSec")
+
+
+def build_evis_gore() -> bytes:
+    """The blood that every cut of Eviscerate throws out behind the target: torn sheets that follow the blade, drops that fall, and a red breath of mist. Origin on the target's skin, +Y the way of the blow, the blade ran along X."""
+    model = EffectModel("EvisGore", loop=False)
+    end = SHOW_SEC["kEvisGoreSec"]
+    model.layer("Mist", shifted(make_puffs(5, 24.0, 58.0, 9, squash=0.7, tip=0.9), (0.0, 26.0, 0.0)), SMOKE, duration=0.5, strength=1.0, tint=GORE_MIST, cover=True, lit=0.85, haze=True, soft=8.0,
+                alpha=[(0.0, 0.0), (0.03, 0.78), (0.18, 0.50), (0.5, 0.0)], scale=[(0.0, 0.35), (0.10, 0.85), (0.5, 1.30)], move=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.0, 22.0, -8.0))])
+    model.layer("Streams", make_spurts(11, 0.95, 92.0, 25.0, 3.0, 4, 6, lift=0.18), STREAMS, duration=0.5, strength=1.8, tint=GORE, soft=4.0, cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.02, 1.0), (0.22, 0.9), (0.5, 0.0)],
+                scale=[(0.0, 0.35), (0.07, 0.88), (0.5, 1.16)], move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 4.0, 3.0)), (0.5, (0.0, 14.0, -40.0))])
+    model.layer("Drops", shifted(make_drops(22, 16.0, 78.0, 6.4, 5), (0.0, 30.0, 4.0)), DROPS, duration=end, strength=1.5, tint=GORE, soft=3.0, cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.03, 1.0), (0.5, 0.9), (end, 0.0)],
+                scale=[(0.0, 0.45), (0.09, 0.90), (end, 1.10)], move=[(0.0, (0.0, 0.0, 0.0)), (0.16, (0.0, 12.0, 9.0)), (0.42, (0.0, 26.0, -22.0)), (end, (0.0, 36.0, -78.0))])
+    return build_show(model, "kEvisGoreSec")
+
+
+def build_evis_bloom() -> bytes:
+    """The sword is swung clean and every wound of the flurry bursts open late: a thin white line parts the body, then blood fountains up and outwards at once, then a second time, over a thick red cloud. Origin in the target's chest, +Y away from the swordsman, radius 170."""
+    model = EffectModel("EvisBloom", loop=False)
+    end = SHOW_SEC["kEvisBloomSec"]
+    parts = merged([make_spear((-92.0, 0.0, -26.0), (92.0, 0.0, 34.0), 4.6, full=0.5), make_spear((-70.0, 0.0, 44.0), (74.0, 0.0, -40.0), 3.8, full=0.5)])
+    model.layer("Lines", parts, GLOW, duration=0.16, strength=2.8, tint=BLADE_LIGHT, alpha=[(0.0, 0.6), (0.015, 1.0), (0.07, 0.8), (0.16, 0.0)], scale=[(0.0, 0.6), (0.05, 1.0), (0.16, 1.05)])
+    model.layer("Mist", merged([make_puffs(12, 62.0, 112.0, 21, squash=0.8, tip=0.8), shifted(make_puffs(5, 34.0, 84.0, 30, squash=0.9, tip=0.5), (0.0, 0.0, 56.0))]), SMOKE, duration=1.3, strength=1.1, tint=GORE_MIST, cover=True, lit=0.85, haze=True, soft=14.0,
+                alpha=[(0.0, 0.0), (0.02, 0.0), (0.09, 0.88), (0.42, 0.62), (1.3, 0.0)], scale=[(0.0, 0.25), (0.02, 0.25), (0.18, 0.90), (0.55, 1.14), (1.3, 1.34)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 10.0)), (1.3, (0.0, 12.0, -30.0))], spin=(0.0, 0.0, 0.03))
+    for part, (count, low, long, wide, begin, seed) in enumerate(((20, -0.1, 138.0, 34.0, 0.0, 17), (12, 0.55, 176.0, 38.0, 0.11, 29))):
+        last, grown = 0.86 + begin, begin + (0.13 if part else 0.07)  # the first wave comes with the swing of the sword itself
+        wait = [(0.0, 0.0), (begin, 0.0)] if part else [(0.0, 0.7)]
+        model.layer(f"Streams{part}", make_gouts(count, long, wide, 6.0, 4, seed, low=low), STREAMS, duration=last, strength=1.95, tint=GORE, soft=5.0, cover=True, lit=0.8,
+                    alpha=[*wait, (begin + 0.03, 1.0), (begin + 0.40, 0.9), (last, 0.0)], scale=[*([(0.0, 0.25)] if part else []), (begin, 0.25), (grown, 0.92), (last, 1.16)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (begin + 0.20, (0.0, 0.0, 12.0)), (last, (0.0, 0.0, -66.0))])
+    model.layer("Drops", make_drops(64, 34.0, 168.0, 9.0, 19, low=-0.1), DROPS, duration=end, strength=1.5, tint=GORE, soft=3.0, cover=True, lit=0.8, alpha=[(0.0, 0.0), (0.04, 0.0), (0.08, 1.0), (1.05, 0.9), (end, 0.0)],
+                scale=[(0.0, 0.3), (0.04, 0.3), (0.20, 0.90), (end, 1.10)], move=[(0.0, (0.0, 0.0, 0.0)), (0.32, (0.0, 0.0, 26.0)), (0.75, (0.0, 0.0, -24.0)), (end, (0.0, 0.0, -118.0))])
+    return build_show(model, "kEvisBloomSec")
+
+
+def build_evis_pool() -> bytes:
+    """Under a body that Eviscerate cut through: the blood that fell runs far out over the floor, stays while the fight goes on, and soaks away. Origin on the floor, +Y the way of the blow."""
+    model = EffectModel("EvisPool", loop=False)
+    end = SHOW_SEC["kEvisPoolSec"]
+    model.layer("Runs", merged([make_floor_gouts(13, 6.0, 132.0, 50.0, 2), make_floor_gouts(7, 0.0, 58.0, 54.0, 5)]), LIQUID, duration=end, strength=1.0, tint=GORE, cover=True, lit=0.9, alpha=[(0.0, 0.0), (0.12, 0.0), (0.24, 0.95), (3.4, 0.88), (end, 0.0)],
+                scale=[(0.0, 0.30), (0.12, 0.30), (0.46, 0.96), (1.6, 1.04), (end, 1.05)])
+    return build_show(model, "kEvisPoolSec")
+
+
+def build_evis_dash() -> bytes:
+    """The step between two cuts of Eviscerate, 200 long along +Y from the origin, chest high: a sheaf of fine lines over a soft band of gold that swells towards where the player now stands."""
+    model = EffectModel("EvisDash", loop=False)
+    end = SHOW_SEC["kEvisDashSec"]
+    lines = []
+    for i, (a, r, e) in enumerate(scatter(15, 6)):
+        x, z = math.cos(a) * (5.0 + 16.0 * r), -10.0 + 56.0 * math.sin(a) * (0.3 + 0.7 * r)
+        begin = 86.0 * ((i * 0.382) % 1.0)
+        lines.append(tinted(make_spear((x, begin, z), (x * 0.8, min(205.0, begin + 56.0 + 80.0 * e), z * 0.9), 1.3 + 1.1 * r, full=0.70), *(0.35 + 0.65 * e,) * 3))
+    model.layer("Lines", merged(lines), GLOW, duration=0.13, strength=1.7, tint=paled(BLADE_LIGHT, 0.4), alpha=[(0.0, 0.8), (0.02, 1.0), (0.06, 0.6), (0.13, 0.0)], move=[(0.0, (0.0, -13.0, 0.0)), (0.13, (0.0, 20.0, 0.0))])
+    model.layer("Body", merged([make_spear((x, 0.0, z), (x * 0.7, 204.0, z * 0.8), w, full=0.90) for x, z, w in ((0.0, 14.0, 42.0), (-4.0, -26.0, 30.0))]), GLOW, duration=end, strength=0.42, tint=BLADE_EDGE, soft=6.0, alpha=[(0.0, 1.0), (0.07, 0.55), (end, 0.0)])
+    return build_show(model, "kEvisDashSec")
+
+
+# Where the body is halfway through each of the four cuts of the skill_evis clips, in game units from the feet: hip, neck, head,
+# right shoulder, elbow and hand, the left three, right hip, knee and ankle, the left three, right and left toe, then the hilt and
+# the point of the right and the left blade.
+EVIS_STANCES = {
+    "one": (
+        ((-9, 8, 61), (-19, 15, 101), (-23, 17, 106), (-15, 31, 95), (-21, 40, 75), (-28, 47, 62), (-24, 2, 97), (-41, 1, 82), (-52, 12, 84), (-4, 12, 60), (-15, 13, 26), (-9, -14, 22), (-13, 3, 62), (-28, 19, 34), (-30, 15, 6), (-7, -16, 12), (-35, 22, 0), (-34, 47, 58), (-41, 114, 51), (-54, 19, 87), (-56, -12, 148)),
+        ((0, -10, 60), (3, -5, 103), (6, 0, 108), (15, -13, 106), (37, -8, 105), (52, -4, 105), (-8, 3, 97), (-17, 16, 81), (-8, 28, 75), (6, -12, 60), (28, -7, 32), (24, -19, 7), (-6, -8, 60), (-18, 8, 31), (-34, 8, 8), (33, -17, 1), (-33, 16, 2), (59, -6, 102), (79, 58, 98), (-2, 31, 72), (21, 29, 137)),
+        ((0, 0, 40), (2, 18, 79), (-2, 21, 84), (2, 33, 73), (-20, 35, 72), (-36, 31, 74), (-3, 5, 83), (-2, -17, 81), (-7, -32, 80), (5, 3, 38), (17, 16, 6), (33, -7, 8), (-5, -3, 43), (-30, 21, 34), (-30, 16, 7), (38, -2, 0), (-35, 23, 0), (-42, 30, 79), (-60, 95, 76), (-12, -38, 78), (-67, 1, 79)),
+        ((0, 4, 42), (8, 23, 79), (10, 28, 84), (22, 15, 77), (41, 27, 82), (49, 41, 85), (-5, 27, 76), (-20, 27, 59), (-21, 40, 50), (5, 0, 42), (29, 10, 18), (19, -15, 10), (-6, 9, 42), (-9, 41, 28), (-15, 24, 7), (23, -14, 0), (-14, 33, 0), (56, 42, 83), (42, 108, 91), (-20, 44, 43), (25, 86, 72)),
+    ),
+    "dual": (
+        ((3, -8, 67), (-7, -9, 109), (-13, -11, 113), (-8, 5, 100), (-12, 16, 80), (-21, 23, 69), (-8, -25, 108), (-29, -31, 103), (-44, -30, 107), (0, -2, 67), (-10, -10, 34), (0, -9, 8), (6, -14, 68), (-11, -27, 39), (-15, -29, 12), (-5, -13, -1), (-20, -35, 5), (-26, 24, 66), (-51, 87, 61), (-51, -28, 106), (-35, 33, 133)),
+        ((3, -7, 53), (-3, 4, 94), (0, 10, 98), (-1, -7, 100), (6, -25, 112), (14, -33, 123), (-8, 16, 87), (-25, 19, 72), (-37, 22, 62), (6, -13, 54), (30, -18, 28), (20, -33, 7), (0, -1, 52), (-15, 21, 28), (-33, 13, 8), (28, -29, 0), (-37, 20, 1), (20, -38, 124), (73, 1, 141), (-41, 20, 56), (-51, 84, 36)),
+        ((4, -18, 59), (0, -11, 103), (-4, -6, 107), (13, -3, 100), (14, 18, 90), (14, 33, 96), (-11, -18, 102), (-17, -34, 88), (-30, -41, 80), (11, -17, 59), (18, -24, 25), (17, -48, 10), (-2, -19, 59), (-7, 3, 32), (-9, 2, 4), (22, -46, 1), (-13, 11, -1), (13, 37, 100), (-35, 41, 52), (-35, -41, 75), (-36, -108, 70)),
+        ((-36, 6, 53), (-45, 12, 94), (-49, 16, 99), (-30, 12, 94), (-13, -2, 87), (0, 4, 81), (-59, 14, 85), (-51, 32, 74), (-55, 47, 71), (-30, 9, 55), (-3, 20, 35), (20, 18, 19), (-42, 4, 52), (-70, 3, 31), (-87, -5, 10), (27, 24, 13), (-95, -3, 3), (5, 5, 75), (-15, 70, 79), (-51, 53, 67), (-102, 97, 76)),
+    ),
+    "two": (
+        ((2, 0, 66), (-12, 0, 108), (-17, 1, 113), (-2, 13, 109), (-4, 23, 88), (-17, 30, 82), (-25, -5, 97), (-33, 8, 80), (-27, 23, 78), (7, 3, 67), (10, -3, 32), (17, -28, 22), (-4, -3, 65), (-10, 13, 34), (-9, 11, 6), (21, -34, 14), (-16, 18, 2), (-23, 33, 79), (-15, 85, 123), (-23, 28, 73), (-11, 71, 124)),
+        ((0, -22, 57), (21, -16, 96), (28, -16, 98), (14, -25, 103), (35, -29, 94), (47, -20, 92), (29, -9, 81), (46, -17, 68), (54, -24, 80), (0, -28, 58), (23, -35, 32), (18, -31, 5), (0, -15, 56), (-17, -17, 25), (-42, -19, 12), (26, -36, 0), (-45, -14, 4), (54, -19, 89), (48, 48, 86), (54, -27, 87), (53, 36, 113)),
+        ((0, 1, 58), (-4, 3, 103), (-10, 4, 107), (-5, 21, 97), (-18, 22, 78), (-33, 18, 82), (-12, -9, 98), (-29, -10, 83), (-35, 5, 83), (3, 7, 59), (18, 11, 26), (37, 2, 8), (-3, -4, 58), (-26, 7, 33), (-30, 7, 6), (35, 10, 1), (-40, 8, 5), (-41, 17, 83), (-51, 83, 88), (-41, 8, 79), (-9, 68, 87)),
+        ((-7, -4, 66), (-8, 2, 109), (-4, 1, 115), (-6, -12, 112), (15, -13, 103), (27, -1, 104), (-2, 15, 97), (17, 4, 91), (29, -6, 94), (-4, -10, 65), (19, -11, 39), (19, -15, 11), (-9, 2, 66), (-15, 14, 33), (-32, 14, 11), (20, -11, 1), (-33, 23, 4), (34, -1, 102), (31, 67, 106), (33, -9, 100), (33, 52, 131)),
+    ),
+}
+
+
+def build_evis_ghost(grip: str, cut: int) -> bytes:
+    """The body Eviscerate leaves behind when it steps on: the stance of the cut it has just made, drawn in strokes of gold light that run along the limbs and overshoot them, over a faint glow that fills the shape. Origin at the feet, +Y the way it faced."""
+    model = EffectModel("EvisGhost", loop=False)
+    end = SHOW_SEC["kEvisGhostSec"]
+    j, rng, strokes, shape = EVIS_STANCES[grip][cut], random.Random(11 + cut), [], []
+    mix = lambda a, b, t: tuple(p + (q - p) * t for p, q in zip(a, b))
+
+    def limb(a, b, wide_a, wide_b, count, level=1.0):
+        """Strokes round the way from a to b, thicker and brighter on the outline, and one soft beam for the mass between them."""
+        axis = normalize3(tuple(q - p for p, q in zip(a, b)))
+        across = normalize3(cross3(axis, (0.31, 0.88, 0.36)))
+        up = cross3(axis, across)
+        for i in range(count):
+            turn = math.tau * (i + rng.uniform(-0.3, 0.3)) / count
+            c, d, edge = math.cos(turn), math.sin(turn), rng.uniform(0.72, 1.0)
+            near = lambda t, wide: tuple(p + wide * edge * (c * u + d * v) for p, u, v in zip(mix(a, b, t), across, up))
+            begin, stop = rng.uniform(-0.12, 0.25), rng.uniform(0.80, 1.18)
+            bright = level * rng.uniform(0.45, 1.0)
+            strokes.append(tinted(make_spear(near(begin, wide_a), near(stop, wide_b), rng.uniform(1.8, 3.4), full=rng.uniform(0.4, 0.7), steps=6), bright, bright, bright))
+        shape.append(tinted(make_spear(mix(a, b, -0.22), mix(a, b, 1.22), (wide_a + wide_b) * 1.7, full=0.5, steps=8), level, level, level))
+
+    hip, neck, head = j[:3]
+    limb(hip, neck, 10.0, 14.0, 16)
+    limb(j[6], j[3], 6.0, 6.0, 6)
+    crown = normalize3(tuple(b - a for a, b in zip(neck, head)))
+    limb(mix(neck, head, 0.6), tuple(h + 17.0 * c for h, c in zip(head, crown)), 6.0, 6.6, 9)
+    for a, b, c in ((3, 4, 5), (6, 7, 8)):
+        limb(j[a], j[b], 6.0, 4.6, 6)
+        limb(j[b], j[c], 4.6, 3.2, 5)
+    for a, b, c, d in ((9, 10, 11, 15), (12, 13, 14, 16)):
+        limb(j[a], j[b], 8.6, 6.0, 7, 0.9)
+        limb(j[b], j[c], 6.0, 3.8, 6, 0.7)
+        limb(j[c], j[d], 3.6, 2.4, 3, 0.5)
+    blades = [make_spear(hilt, mix(hilt, point, 1.12), 5.4, full=0.35) for hilt, point in ((j[17], j[18]), (j[19], j[20]))[:2 if grip == "dual" else 1]]
+    drift = [(0.0, (0.0, 0.0, 0.0)), (end, (0.0, -7.0, 3.0))]
+    model.layer("Strokes", merged(strokes), GLOW, duration=end, strength=1.7, tint=BLADE_LIGHT, alpha=[(0.0, 0.0), (0.025, 1.0), (0.12, 0.65), (0.24, 0.25), (end, 0.0)], move=drift)
+    model.layer("Shape", merged(shape), GLOW, duration=end, strength=0.34, tint=BLADE_EDGE, soft=5.0, alpha=[(0.0, 0.0), (0.025, 1.0), (0.10, 0.6), (0.26, 0.2), (end, 0.0)], move=drift)
+    model.layer("Blades", merged(blades), GLOW, duration=end, strength=2.0, tint=BLADE_LIGHT, alpha=[(0.0, 0.0), (0.025, 1.0), (0.14, 0.6), (end, 0.0)], move=drift)
+    return build_show(model, "kEvisGhostSec")
+
+
+def build_evis_burst() -> bytes:
+    """The sword is swung clean after the last cut of Eviscerate and what is left of the frenzy bursts out: a star of needles at the chest, cuts that flash all round the player, a thin ring that races over the ground and sparks that rise. Origin at the feet, +Y ahead."""
+    model = EffectModel("EvisBurst", loop=False)
+    end, chest = SHOW_SEC["kEvisBurstSec"], (0.0, 0.0, 78.0)
+    model.layer("Needles", shifted(merged([make_star(23, 128.0, 3.2, 13), make_glow_ball(64.0, 64.0, 0.0)]), chest), GLOW, duration=0.20, strength=2.1, tint=BLADE_LIGHT, soft=6.0, alpha=[(0.0, 0.5), (0.02, 1.0), (0.08, 0.5), (0.20, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.20, 1.12)])
+    for part, (tilt, turn) in enumerate(((0.55, 0.12), (-0.62, 0.45), (0.10, 0.78))):
+        model.layer(f"Cut{part}", shifted(rolled(merged([make_crescent(118.0, 7.0, turn, 0.42, tall=2.6), make_fine_cuts(3, 118.0, turn, 0.40, width=2.2, seed=5 + part)]), tilt), chest), GLOW, duration=0.24, strength=2.1, tint=BLADE_LIGHT,
+                    alpha=[(0.0, 0.0), (0.012 + 0.02 * part, 1.0), (0.10, 0.7), (0.24, 0.0)])
+    model.layer("Ring", torn_ring(make_ring(88.0, 102.0, 3.0, 0.5, segments=72), 9), GLOW, duration=0.42, strength=1.3, tint=BLADE_EDGE, soft=3.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.18, 0.6), (0.42, 0.0)], scale=[(0.0, 0.25), (0.10, 0.95), (0.42, 1.65)])
+    model.layer("Sparks", shifted(make_star(30, 104.0, 2.0, 21), chest), GLOW, duration=0.12, strength=1.2, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.03, 1.0), (0.12, 0.0)])
+    for part, way in enumerate((0.0, math.tau / 3, 2 * math.tau / 3)):
+        flying = make_cone_sparks(13, 1.25, 26.0, 132.0, 6.8, 2.3, 17 + part, lift=0.55)
+        c, s = math.cos(way), math.sin(way)
+        flying = ([((x * c - y * s, x * s + y * c, z), uv, colour) for (x, y, z), uv, colour in flying[0]], flying[1])
+        model.layer(f"Embers{part}", shifted(flying, chest), SPARKS, duration=end, strength=2.4, tint=BLADE_EDGE, alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.7), (end, 0.0)],
+                    scale=[(0.0, 0.4), (0.16, 0.92), (end, 1.14)], move=[(0.0, (0.0, 0.0, 0.0)), (0.22, (0.0, 0.0, 8.0)), (end, (0.0, 0.0, -34.0))])
+    return build_show(model, "kEvisBurstSec")
+
+
+def build_evis_step() -> bytes:
+    """Where Eviscerate left the ground: a breath of pale air at the height of the shoulders and hips is drawn after the body (+Y is the way it went) and gone at once, and a burst of dust rolls outwards and hangs, so that a chain leaves the whole field in haze. Origin at the feet."""
+    model = EffectModel("EvisStep", loop=False)
+    end = SHOW_SEC["kEvisStepSec"]
+    ghost = make_plumes([((x, -12.0, z), normalize3((0.0, 1.0, lift)), long, wide) for x, z, lift, long, wide in
+                         ((-7.0, 46.0, 0.03, 62.0, 24.0), (8.0, 72.0, 0.0, 74.0, 30.0), (-3.0, 98.0, -0.03, 60.0, 24.0))])
+    model.layer("Ghost", ghost, SMOKE, duration=0.14, strength=0.9, tint=paled(BLADE_LIGHT, 0.45), soft=4.0, alpha=[(0.0, 0.9), (0.05, 0.6), (0.14, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 24.0, 0.0))])
+    model.layer("Dust", lifted(make_puffs(10, 34.0, 52.0, 5, squash=0.55, tip=0.35, flat=3), 9.0), SMOKE, duration=end, strength=1.3, tint=(0.60, 0.56, 0.51), cover=True, lit=0.95, haze=True, soft=9.0,
+                alpha=[(0.0, 0.0), (0.03, 0.62), (0.22, 0.40), (end, 0.0)], scale=[(0.0, 0.30), (0.10, 0.85), (0.32, 1.16), (end, 1.50)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, -12.0, 5.0))], spin=(0.0, 0.0, 0.05))
+    return build_show(model, "kEvisStepSec")
+
+
+def build_evis_dust() -> bytes:
+    """The start and the end of the flurry: dust is kicked off the floor all round. Origin at the feet, +Y ahead, radius 100."""
+    model = EffectModel("EvisDust", loop=False)
+    end = SHOW_SEC["kEvisDustSec"]
+    for part, (count, spread, size, high, last, seed) in enumerate(((14, 58.0, 54.0, 12.0, end, 5), (11, 82.0, 42.0, 8.0, end - 0.25, 14))):
+        model.layer(f"Dust{part}", lifted(make_puffs(count, spread, size, seed, squash=0.5, tip=0.35, flat=3), high), SMOKE, duration=last, strength=1.5, tint=(0.60, 0.56, 0.51), cover=True, lit=0.95, haze=True, soft=10.0,
+                    alpha=[(0.0, 0.0), (0.04, 0.75), (0.30, 0.48), (last, 0.0)], scale=[(0.0, 0.25), (0.10, 0.72), (0.30, 0.96), (last, 1.22)], spin=(0.0, 0.0, 0.05 - 0.09 * part))
+    add_gusts(model, "Wave", make_gusts(8, 98.0, 7.0, 22.0, 8, turns=(0.13, 0.24), rise=4.0, thin=0.7, play=0.10), tint=(1.0, 0.88, 0.72), strength=0.9, soft=6.0, line=0.6, duration=0.40,
+              alpha=[(0.0, 0.0), (0.03, 1.0), (0.16, 0.55), (0.40, 0.0)], scale=[(0.0, 0.18), (0.12, 0.80), (0.40, 1.08)])
+    return build_show(model, "kEvisDustSec")
+
+
+def build_evis_zone() -> bytes:
+    """How far the flurry reaches: a fine gold line on the floor that never closes, with brighter runs that chase each other along it. Origin on the floor, radius 100."""
+    model = EffectModel("EvisZone", loop=True)
+    model.layer("Line", torn_ring(make_ring(98.6, 100.4, 2.0, 0.3, segments=96), 4), GLOW, duration=4.0, strength=0.45, tint=BLADE_EDGE, soft=2.0, alpha=steady(4.0), spin=(0.0, 0.0, 0.25))
+    runs = [make_sweep(((98.6, 2.0), (99.6, 2.3), (100.6, 2.0)), i / 3.0, -0.20, head=0.03, power=1.3, steps=24) for i in range(3)]
+    model.layer("Runs", merged(runs), GLOW, duration=1.3, strength=0.8, tint=BLADE_LIGHT, soft=2.0, alpha=steady(1.3), spin=(0.0, 0.0, 1.0))
+    model.layer("Glow", torn_ring(make_ring(90.0, 100.6, 1.2, 0.4, segments=72), 9), GLOW, duration=1.3, strength=0.07, tint=BLADE_EDGE, soft=3.0, alpha=pulse(1.3, 0.7, 1.0))
+    return model.build()
+
+
+SPEND_LOOKS = {"Frenzy": (FRENZY, 3), "Endurance": (ENDURANCE, 3), "Power": (POWER, 3), "Fire": ((1.0, 0.52, 0.16), 2), "Cold": ((0.62, 0.84, 1.0), 2), "Lightning": ((0.62, 0.60, 1.0), 2)}
+
+
+def build_spend(kind: str) -> bytes:
+    """A charge or an infusion is used up: what circled the body snaps into the chest and its force goes out as one thin ring.
+    Frenzy is a pair of barbs, Endurance broken plates, Power round lights, an infusion its own element. Origin in the chest, reach 80."""
+    model = EffectModel(f"Spend{kind}", loop=False)
+    end, hit = SHOW_SEC["kSpendSec"], 0.15
+    tint, count = SPEND_LOOKS[kind]
+    spots = [(math.cos(a) * 58.0, math.sin(a) * 58.0, 14.0 * math.sin(2.1 * i + 0.6)) for i, a in ((i, (i + 0.25) / count * math.tau) for i in range(count))]
+    gone = [(0.0, 0.0), (0.02, 1.0), (hit, 1.0), (hit + 0.02, 0.0)]
+    rush = dict(duration=hit + 0.02, spin=(0.0, 0.0, 0.22), scale=[(0.0, 1.0), (0.05, 0.92), (hit, 0.10), (hit + 0.02, 0.05)])
+    if kind in ("Frenzy", "Endurance", "Cold"):
+        parts = []
+        for i, p in enumerate(spots):
+            inward = normalize3(tuple(-c for c in p))
+            bright, dark = {"Frenzy": ((208, 255, 160), (62, 128, 40)), "Endurance": ((255, 196, 120), (120, 48, 18)), "Cold": (ICE_LIGHT, ICE_DARK)}[kind]
+            for k in range(3):
+                off = tuple(c + d for c, d in zip(p, (6.0 * math.cos(2.1 * k + i), 6.0 * math.sin(2.1 * k + i), 6.0 * (k - 1))))
+                size, wide, thick = {"Frenzy": (30.0, 2.8, 1.8), "Endurance": (17.0, 6.6, 3.4), "Cold": (24.0, 3.8, 2.6)}[kind]
+                parts.append(make_splinter(off, inward, (0.0, 0.0, 1.0), size * (1.0 - 0.18 * k), wide, thick, 0.3 * k, bright=bright, dark=dark))
+        model.layer("Pieces", merged(parts), GLOW, strength=1.4, cover=True, solid=True, lit=0.15, alpha=gone, **rush)
+    elif kind == "Fire":
+        balls = merged([shifted(make_fireballs(3, 5.0, 28.0, 5 + i), p) for i, p in enumerate(spots)])
+        model.layer("Pieces", balls, FIREBALL, strength=1.6, tint=(1.0, 0.70, 0.34), alpha=gone, **rush)
+    elif kind == "Lightning":
+        balls = merged([shifted(make_arc_ball(8, 21.0, 2.6, 5 + 8 * i, levels=3), p) for i, p in enumerate(spots)])
+        model.layer("Pieces", balls, GLOW, strength=2.2, tint=(0.82, 0.82, 1.0), alpha=gone, **rush)
+    else:
+        model.layer("Pieces", merged([make_glow_at(p, 15.0) for p in spots]), GLOW, strength=2.4, tint=paled(tint, 0.55), alpha=gone, **rush)
+    model.layer("Halo", merged([make_glow_at(p, 46.0) for p in spots]), GLOW, strength=1.0, tint=tint, soft=5.0, alpha=gone, **rush)
+    streaks = merged([make_spear(p, tuple(0.08 * c for c in p), 7.0, full=0.25) for p in spots])
+    model.layer("Streaks", streaks, GLOW, duration=0.24, strength=1.5, tint=paled(tint, 0.25), spin=(0.0, 0.0, 0.05), soft=3.0, alpha=[(0.0, 0.0), (0.06, 0.0), (hit, 1.0), (0.24, 0.0)])
+    model.layer("Flash", merged([make_star(13, 62.0, 4.4, 9), make_glow_ball(74.0, 74.0, 0.0)]), GLOW, duration=0.36, strength=1.5, tint=paled(tint, 0.38), soft=6.0, alpha=[(0.0, 0.0), (hit - 0.02, 0.0), (hit, 1.0), (0.22, 0.4), (0.36, 0.0)],
+                scale=[(0.0, 0.4), (hit, 0.5), (0.19, 1.0), (0.36, 1.15)])
+    add_gusts(model, "Ring", make_gusts(6, 80.0, 0.0, 17.0, 6, turns=(0.14, 0.24), rise=4.0, thin=0.9, play=0.08), tint=tint, strength=1.8, soft=5.0, line=2.2, duration=0.44, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.30, 0.75), (0.44, 0.0)],
+              scale=[(0.0, 0.15), (hit, 0.15), (0.26, 0.86), (0.44, 1.06)], spin=(0.0, 0.0, 0.10))
+    model.layer("Motes", make_spark_debris_cloud(24, 16.0, 62.0, -30.0, 36.0, 5.0, 2.0, WHITE, WHITE, 9), SPARKS, duration=end, strength=2.8, tint=paled(tint, 0.10), alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.45, 0.85), (end, 0.0)],
+                scale=[(0.0, 0.1), (hit, 0.1), (0.28, 0.85), (end, 1.12)], move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 4.0)), (end, (0.0, 0.0, 22.0 if kind == "Fire" else -22.0))])
+    return build_show(model, "kSpendSec")
+
+
+def build_glory_ready() -> bytes:
+    """Glory is full: a ring of gold runs out from the feet, thin shafts of light rise round the body and sparks climb after them. Origin at the feet."""
+    model = EffectModel("GloryReady", loop=False)
+    end = SHOW_SEC["kGloryReadySec"]
+    spots = [(math.cos(a) * (30.0 + 16.0 * r), math.sin(a) * (30.0 + 16.0 * r), e) for a, r, e in scatter(9, 5)]
+    hearts, veils = soft_shafts([(x, y, -10.0) for x, y, _ in spots], [(x * 1.08, y * 1.08, 66.0 + 64.0 * e) for x, y, e in spots], 7.0)
+    climb = [(0.0, (0.0, 0.0, -44.0)), (0.10, (0.0, 0.0, -44.0)), (0.34, (0.0, 0.0, 6.0)), (1.0, (0.0, 0.0, 38.0))]
+    keys = [(0.0, 0.0), (0.10, 0.0), (0.20, 1.0), (0.55, 0.8), (1.0, 0.0)]
+    model.layer("Shafts", hearts, GLOW, duration=1.0, strength=0.95, tint=GILT, soft=5.0, alpha=keys, move=climb, spin=(0.0, 0.0, 0.10))
+    model.layer("Veils", veils, GLOW, duration=1.0, strength=0.55, tint=(1.0, 0.70, 0.28), soft=6.0, alpha=keys, move=climb, spin=(0.0, 0.0, 0.10))
+    model.layer("Light", raised(make_glow_ball(120.0, 190.0, 0.0), 60.0), GLOW, duration=0.95, strength=0.55, tint=GILT, haze=True, soft=16.0, alpha=[(0.0, 0.0), (0.14, 1.0), (0.4, 0.6), (0.95, 0.0)])
+    for part, (last, begin, level, seed) in enumerate(((0.62, 0.0, 1.0, 5), (0.86, 0.16, 0.6, 14))):
+        add_gusts(model, f"Ring{part}", make_gusts(8, 88.0, 5.0, 24.0, seed, turns=(0.12, 0.20), rise=3.0, thin=0.9, play=0.06), tint=GILT, strength=1.7 * level, soft=5.0, line=1.1, duration=last,
+                  alpha=[(0.0, 0.0), (begin + 0.001, 0.0), (begin + 0.03, 1.0), (last * 0.6, 0.6), (last, 0.0)], scale=[(0.0, 0.14), (begin + 0.001, 0.14), (begin + 0.20, 0.82), (last, 1.05)], spin=(0.0, 0.0, 0.08))
+    model.layer("Star", raised(merged([make_star(13, 44.0, 3.6, 7), make_glow_ball(48.0, 48.0, 0.0)]), 82.0), GLOW, duration=0.52, strength=1.5, tint=paled(GILT, 0.35), soft=5.0, alpha=[(0.0, 0.0), (0.22, 0.0), (0.26, 1.0), (0.34, 0.5), (0.52, 0.0)],
+                scale=[(0.0, 0.4), (0.22, 0.4), (0.30, 1.0), (0.52, 1.2)])
+    for part, (last, seed) in enumerate(((1.1, 5), (end, 16))):
+        model.layer(f"Motes{part}", make_spark_debris_cloud(22, 20.0, 58.0, 0.0, 70.0, 5.2, 2.2, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.8, tint=GILT, alpha=[(0.0, 0.0), (0.12, 0.0), (0.24, 1.0), (last * 0.6, 0.8), (last, 0.0)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 72.0))], spin=(0.0, 0.0, 0.18))
+    return build_show(model, "kGloryReadySec")
+
+
+def crossed_sword(lean: float, length: float, width: float) -> Mesh:
+    """A sword drawn flat, point up, leaning by lean radians about its middle."""
+    s, c = math.sin(lean), math.cos(lean)
+    at = lambda along, side=0.0: (s * along * length + c * side, c * along * length - s * side)
+    return merged([make_flat_line([at(-0.34), at(0.0), at(0.30), at(0.62)], width, taper=0.25, fade_in=0.05, fade_out=0.05), make_flat_line([at(-0.34, -6.0), at(-0.34, 0.0), at(-0.34, 6.0)], width * 0.8, fade_in=0.3, fade_out=0.3),
+                   make_flat_line([at(-0.56), at(-0.44), at(-0.34)], width * 0.7, fade_in=0.3, fade_out=0.0)])
+
+
+def flat_arcs(count: int, radius: float, width: float, gap: float, start: float = 0.0) -> Mesh:
+    return merged([make_arc(radius, start + (k + gap * 0.5) / count, (1.0 - gap) / count, width) for k in range(count)])
+
+
+SIGN_TINTS = {"Parry": (1.0, 0.80, 0.42), "Cull": (1.0, 0.14, 0.09), "Sense": (0.56, 0.92, 0.66), "Grasp": (0.62, 0.24, 1.0), "Prey": (1.0, 0.48, 0.16)}
+
+
+def build_sign(kind: str) -> bytes:
+    """A sign over an enemy that faces the camera, about 44 tall, origin in its middle, one shape for each meaning.
+    Parry: two crossed swords. Cull: a blade that hangs point down. Sense: an open eye. Grasp: claws that close. Prey: the marks of three claws."""
+    model = EffectModel(f"Sign{kind}", loop=True)
+    tint = SIGN_TINTS[kind]
+    bright = paled(tint, 0.45)
+    beat = {"Parry": 0.7, "Cull": 0.55, "Sense": 2.4, "Grasp": 1.3, "Prey": 1.6}[kind]
+    if kind == "Parry":
+        body = lambda w: merged([crossed_sword(0.72, 30.0, w), crossed_sword(-0.72, 30.0, w)])
+        extra = flat_arcs(2, 19.0, 1.5, 0.42, 0.25)
+    elif kind == "Cull":
+        body = lambda w: merged([make_flat_line([(0.0, 12.0), (0.0, 2.0), (0.0, -10.0), (0.0, -23.0)], w * 1.5, taper=0.15, fade_in=0.05, fade_out=0.05), make_flat_line([(-9.0, 12.0), (0.0, 13.0), (9.0, 12.0)], w, fade_in=0.25, fade_out=0.25),
+                                 make_flat_line([(0.0, 12.0), (0.0, 17.0), (0.0, 21.0)], w * 0.8, fade_in=0.0, fade_out=0.3)])
+        extra = flat_arcs(3, 15.5, 1.6, 0.36, 0.08)
+    elif kind == "Sense":
+        lid = lambda up: [(x, up * 9.0 * (1.0 - (x / 18.0) ** 2)) for x in (18.0 * (k / 8.0 - 1.0) for k in range(17))]
+        body = lambda w: merged([make_flat_line(lid(1.0), w, fade_in=0.15, fade_out=0.15), make_flat_line(lid(-1.0), w, fade_in=0.15, fade_out=0.15), make_flat_line([(0.0, 6.6), (0.0, 0.0), (0.0, -6.6)], w * 1.9, fade_in=0.45, fade_out=0.45)])
+        extra = flat_arcs(1, 5.6, 1.2, 0.0)
+    elif kind == "Grasp":
+        claw = lambda a: [(math.cos(a + 0.9 * t * t) * (19.0 - 14.0 * t), math.sin(a + 0.9 * t * t) * (19.0 - 14.0 * t)) for t in (k / 6.0 for k in range(7))]
+        body = lambda w: merged([make_flat_line(claw(k / 5.0 * math.tau + 0.3), w * 1.4, taper=0.15, fade_in=0.2, fade_out=0.05) for k in range(5)])
+        extra = flat_arcs(5, 20.0, 1.3, 0.5, 0.05)
+    else:
+        body = lambda w: merged([make_flat_line([(x - 5.0, h), (x + 0.6, 1.0), (x + 4.0, -h)], w * 1.7, taper=0.35, fade_in=0.12, fade_out=0.12) for x, h in ((-8.0, 12.0), (0.5, 16.0), (9.0, 12.0))])
+        extra = flat_arcs(2, 21.0, 1.3, 0.55, 0.12)
+    faced = [model.layer("Glow", make_flat_line([(0.0, 28.0), (0.0, 0.0), (0.0, -28.0)], 56.0, fade_in=0.5, fade_out=0.5), GLOW, duration=beat * 2.0, strength=0.45, tint=tint, soft=6.0, alpha=pulse(beat * 2.0, 0.6, 1.0)),
+             model.layer("Shade", body(6.4), GLOW, duration=beat, strength=0.05, tint=tuple(0.15 * c for c in tint), cover=True, lit=0.0, alpha=steady(beat, 0.55)),
+             model.layer("Body", body(3.4), GLOW, duration=beat, strength=1.9, tint=tint, alpha=pulse(beat, 0.8, 1.0)),
+             model.layer("Core", body(1.3), GLOW, duration=beat, strength=1.7, tint=bright, alpha=steady(beat)),
+             model.layer("Edge", extra, GLOW, duration=9.0, strength=1.1, tint=tint, alpha=steady(9.0, 0.8), spin=None if kind in ("Parry", "Sense", "Prey") else (0.0, 0.0, 1.0))]
+    model.face_camera("Face", faced)
+    for part in range(2):
+        length = 0.9 + 0.33 * part
+        motes = make_spark_debris_cloud(7, 2.0, 13.0, -8.0, 7.0, 3.4, 1.6, WHITE, WHITE, 12 + part * 5)
+        model.layer(f"Fall{part}", motes, SPARKS, duration=length, strength=2.5, tint=tint, alpha=[(0.0, 0.0), (length * 0.25, 0.85), (length * 0.7, 0.65), (length, 0.0)], move=[(0.0, (0.0, 0.0, 2.0)), (length, (0.0, 0.0, 18.0 if kind in ("Sense", "Grasp") else -26.0))])
+    return model.build()
+
+
+def build_shadow_slash() -> bytes:
+    """A dagger skill struck from ambush: a wide crescent of darkness with an emerald edge, smoke that is torn along with it and black splinters. Origin at the player's waist, +Y ahead, radius 100."""
+    model = EffectModel("ShadowSlash", loop=False)
+    end = SHOW_SEC["kShadowSlashSec"]
+    model.layer("Dark", make_crescent(100.0, 64.0, 0.25, 0.56, tall=22.0), GLOW, duration=0.46, strength=0.05, tint=(0.02, 0.05, 0.035), cover=True, lit=0.0, soft=5.0, spin=(0.0, 0.0, 0.07), alpha=[(0.0, 0.5), (0.03, 0.95), (0.18, 0.75), (0.46, 0.0)])
+    model.layer("Edge", make_crescent(101.0, 12.0, 0.25, 0.54, tall=5.0), GLOW, duration=0.24, strength=2.7, tint=NIGHT_LIGHT, spin=(0.0, 0.0, 0.05), alpha=[(0.0, 0.5), (0.02, 1.0), (0.10, 0.8), (0.24, 0.0)])
+    model.layer("Glow", make_crescent(103.0, 36.0, 0.25, 0.56, tall=30.0), GLOW, duration=0.40, strength=0.42, tint=NIGHT, soft=5.0, spin=(0.0, 0.0, 0.06), alpha=[(0.0, 0.4), (0.03, 1.0), (0.16, 0.5), (0.40, 0.0)])
+    model.layer("Wake", make_crescent(97.0, 62.0, 0.24, 0.60, tall=16.0, grain=(0.05, 0.55, 0.0, 1.1)), SWIRL, duration=0.58, strength=1.9, tint=(0.32, 0.86, 0.54), soft=6.0, spin=(0.0, 0.0, 0.10), alpha=[(0.0, 0.0), (0.05, 0.9), (0.25, 0.5), (0.58, 0.0)], scale=[(0.0, 0.98), (0.58, 1.08)])
+    arc = [(math.cos(a) * 88.0, math.sin(a) * 88.0) for a in ((0.02 + 0.46 * k / 8.0) * math.tau for k in range(9))]
+    model.layer("Smoke", merged([shifted(make_puffs(2, 8.0, 48.0, 4 + i, squash=0.8), (x, y, 0.0)) for i, (x, y) in enumerate(arc)]), SMOKE, duration=end, strength=1.7, tint=(0.09, 0.14, 0.115), cover=True, lit=0.4, haze=True, soft=9.0,
+                spin=(0.0, 0.0, 0.10), alpha=[(0.0, 0.0), (0.05, 0.8), (0.30, 0.5), (end, 0.0)], scale=[(0.0, 0.92), (end, 1.14)])
+    chips = merged([make_splinter((x * 0.98, y * 0.98, 9.0 * math.sin(3.1 * i)), normalize3((-y, x, 14.0 * math.cos(2.0 * i))), (0.0, 0.0, 1.0), 15.0 + 7.0 * (i % 3), 2.2, 1.2, 0.3, bright=(98, 150, 118), dark=(12, 26, 19)) for i, (x, y) in enumerate(arc[1:-1])])
+    model.layer("Chips", chips, GLOW, duration=0.55, strength=1.1, cover=True, solid=True, lit=0.3, spin=(0.0, 0.0, 0.16), alpha=[(0.0, 0.0), (0.02, 1.0), (0.4, 1.0), (0.55, 0.0)], scale=[(0.0, 0.9), (0.55, 1.22)])
+    return build_show(model, "kShadowSlashSec")
+
+
+def build_echo_slash() -> bytes:
+    """A blow of the ancestors that repeats yours: three gold crescents, each fainter than the last, that spread and dissolve into mist. Origin at the player's waist, +Y ahead, radius 100."""
+    model = EffectModel("EchoSlash", loop=False)
+    end, pale = SHOW_SEC["kEchoSlashSec"], (1.0, 0.70, 0.44)
+    for part, (begin, tilt, level) in enumerate(((0.0, 0.10, 1.0), (0.10, -0.14, 0.62), (0.21, 0.05, 0.36))):
+        late = lambda *k, b=begin: [(0.0, 0.0), *([(b, 0.0)] if b else []), *((b + t, v) for t, v in k)]
+        grow_on = [(0.0, 0.94 + 0.07 * part), (begin + 0.40, 1.04 + 0.11 * part)]
+        model.layer(f"Edge{part}", rolled(make_crescent(98.0, 10.0, 0.25, 0.52, tall=5.0), tilt), GLOW, duration=begin + 0.40, strength=2.3 * level, tint=paled(pale, 0.5), spin=(0.0, 0.0, 0.05), alpha=late((0.03, 1.0), (0.14, 0.7), (0.40, 0.0)), scale=grow_on)
+        model.layer(f"Veil{part}", rolled(make_crescent(97.0, 58.0, 0.25, 0.54, tall=26.0, grain=(0.05, 0.55, 0.3 * part, 0.9)), tilt), SWIRL, duration=begin + 0.40, strength=2.0 * level, tint=pale, soft=6.0, spin=(0.0, 0.0, 0.07), alpha=late((0.05, 1.0), (0.18, 0.6), (0.40, 0.0)), scale=grow_on)
+    arc = [(math.cos(a) * 84.0, math.sin(a) * 84.0) for a in ((0.03 + 0.44 * k / 6.0) * math.tau for k in range(7))]
+    model.layer("Mist", merged([shifted(make_puffs(2, 9.0, 52.0, 4 + i, squash=0.8), (x, y, 4.0)) for i, (x, y) in enumerate(arc)]), SMOKE, duration=end, strength=0.9, tint=(0.66, 0.53, 0.40), haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.10, 0.55), (0.40, 0.36), (end, 0.0)],
+                scale=[(0.0, 0.85), (end, 1.2)], spin=(0.0, 0.0, 0.06))
+    model.layer("Motes", merged([make_glow_at((x, y, 16.0 * math.sin(2.3 * i)), 4.4) for i, (x, y) in enumerate((math.cos(a) * r, math.sin(a) * r) for a, r in ((0.02 * math.tau + 0.46 * math.tau * ((k * 0.618) % 1.0), 70.0 + 34.0 * ((k * 0.37) % 1.0)) for k in range(24)))]), GLOW,
+                duration=end, strength=2.2, tint=paled(pale, 0.3), alpha=[(0.0, 0.0), (0.08, 1.0), (0.5, 0.7), (end, 0.0)], scale=[(0.0, 0.9), (end, 1.16)], spin=(0.0, 0.0, 0.08), move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 16.0))])
+    return build_show(model, "kEchoSlashSec")
+
+
+def build_arc_surge(seed: int) -> bytes:
+    """Arc after it has eaten a lightning infusion, from the origin to (0, 200, 0): two thick strokes twined round each other, hot knots where they meet and arcs that jump off sideways."""
+    model = EffectModel("ArcSurge", loop=False)
+    start, end = (0.0, 0.0, 0.0), (0.0, ARC_LENGTH, 0.0)
+    for part, (sway, width, keys) in enumerate(((0.050, 17.0, ((0.0, 1.0), (0.05, 1.0), (0.085, 0.35), (0.13, 0.0))), (0.090, 13.0, ((0.0, 0.8), (0.04, 1.0), (0.10, 0.6), (0.15, 0.0))),
+                                                (0.065, 16.0, ((0.0, 0.0), (0.09, 0.0), (0.105, 0.75), (0.16, 0.5), (0.21, 0.0))), (0.100, 12.0, ((0.0, 0.0), (0.12, 0.0), (0.13, 0.7), (0.19, 0.4), (0.24, 0.0))),
+                                                (0.075, 11.0, ((0.0, 0.0), (0.21, 0.0), (0.22, 0.6), (0.28, 0.2), (0.31, 0.4), (0.38, 0.0))))):
+        add_bolt(model, f"Stroke{part}", make_bolt_path(start, end, sway, seed * 13 + part, levels=5), width, duration=keys[-1][0], alpha=keys, level=1.1)
+    trunk = make_bolt_path(start, end, 0.050, seed * 13, levels=5)
+    model.layer("Knots", merged([make_glow_at(trunk[k], 44.0 - 6.0 * (i % 2)) for i, k in enumerate(range(3, len(trunk) - 2, 6))]), GLOW, duration=0.26, strength=1.3, tint=(0.72, 0.74, 1.0), soft=5.0, alpha=[(0.0, 1.0), (0.08, 0.5), (0.12, 0.8), (0.26, 0.0)])
+    rng = random.Random(seed)
+    for part, (first, last) in enumerate(((0.0, 0.14), (0.12, 0.30))):
+        forks = []
+        for i in range(7):
+            at = trunk[2 + i * 4]
+            a, size = rng.uniform(0.0, math.tau), rng.uniform(34.0, 68.0)
+            forks.append(make_bolt_ribbon(make_bolt_path(at, (at[0] + math.cos(a) * size, at[1] + size * 0.5, at[2] + math.sin(a) * size), 0.18, seed * 41 + i + 9 * part, levels=4), 7.0, taper=0.3, fade_out=0.6))
+        keys = [(0.0, 1.0 if not first else 0.0), *([(first, 0.0), (first + 0.015, 1.0)] if first else []), ((first + last) * 0.5, 0.6), (last, 0.0)]
+        model.layer(f"Forks{part}", merged(forks), GLOW, duration=last, strength=2.0, tint=VIOLET_CORE, alpha=keys)
+    sparks = make_orbiting_sparks(count=34, r_min=4.0, r_max=30.0, y_span=(0.0, 200.0), size=4.2, color=WHITE, seed=seed)
+    model.layer("Sparks", sparks, SPARKS, duration=0.42, strength=2.9, tint=(0.72, 0.72, 1.0), alpha=[(0.0, 0.0), (0.05, 1.0), (0.22, 0.8), (0.42, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (0.2, (0.0, 0.0, 2.0)), (0.42, (0.0, 0.0, -14.0))])
+    return model.build()
+
+
+def build_remnant_mana() -> bytes:
+    """A mana remnant: one heavy drop of blue water that hangs over the floor and turns, with a low light. Smaller than an infusion, and without its tall beam."""
+    model = EffectModel("RemnantMana", loop=True)
+    core = (0.0, 0.0, 32.0)
+    drop = [((x * (1.0 if z < 0.0 else (1.0 - z / 24.0) ** 0.8), y * (1.0 if z < 0.0 else (1.0 - z / 24.0) ** 0.8), z * (0.9 if z < 0.0 else 1.75)), uv, c) for (x, y, z), uv, c in make_uv_sphere(12.0, 12, 16, WHITE, (2.0, 1.0), 0.6)[0]]
+    tris = make_uv_sphere(12.0, 12, 16, WHITE, (2.0, 1.0), 0.6)[1]
+    bob = [(0.0, (0.0, 0.0, 30.0)), (0.9, (0.0, 0.0, 35.0)), (1.8, (0.0, 0.0, 30.0))]
+    model.layer("Body", (drop, tris), GLOW, duration=1.8, strength=0.5, tint=(0.05, 0.12, 0.62), cover=True, solid=True, lit=0.2, alpha=steady(1.8), move=bob)
+    model.layer("Water", (drop, tris), SWIRL, duration=1.8, strength=1.9, tint=(0.26, 0.52, 1.0), alpha=steady(1.8), scroll=(SHADER_VAR_V_OFFSET, 1.0), move=bob)
+    model.layer("Skin", (drop, tris), GLOW, duration=1.8, strength=1.8, tint=(0.56, 0.78, 1.0), rim=True, alpha=steady(1.8), move=bob, scale=[(0.0, 1.05), (1.8, 1.05)])
+    model.layer("Glint", merged([make_glow_at((4.0, 5.0, 6.0), 7.0)]), GLOW, duration=1.8, strength=1.7, tint=(0.86, 0.94, 1.0), alpha=steady(1.8, 0.9), move=bob)
+    model.layer("Heart", make_glow_cards(62.0, 66.0, 0.0), GLOW, duration=1.8, strength=0.75, tint=MANA, soft=10.0, alpha=pulse(1.8, 0.65, 1.0), at=core)
+    model.layer("Pool", make_impact_disc(38.0, 2.0), GLOW, duration=1.8, strength=0.8, tint=(0.16, 0.34, 1.0), alpha=pulse(1.8, 0.6, 1.0))
+    for part, begin in enumerate((0.0, 0.9)):
+        keys = [(0.0, 0.0), (0.12, 0.9), (0.9, 0.0), (1.8, 0.0)] if not part else [(0.0, 0.0), (0.9, 0.0), (1.02, 0.9), (1.8, 0.0)]
+        grow_on = [(0.0, 0.25), (0.9, 1.0), (1.8, 1.0)] if not part else [(0.0, 0.25), (0.9, 0.25), (1.8, 1.0)]
+        model.layer(f"Ripple{part}", make_ring(30.0, 35.0, 2.4, 0.4, segments=36), GLOW, duration=1.8, strength=1.1, tint=(0.36, 0.60, 1.0), alpha=keys, scale=grow_on)
+    add_rising_motes(model, tint=(0.44, 0.68, 1.0), count=7, radius=20.0, height=58.0, size=3.0, duration=1.6, seed=5)
+    return model.build()
+
+
+def build_remnant_night() -> bytes:
+    """What a Nightblade leaves for the player to take up: an emerald crescent that faces the camera inside a curl of darkness. Origin on the floor."""
+    model = EffectModel("RemnantNight", loop=True)
+    outer = [(math.cos(a) * 15.0, math.sin(a) * 15.0) for a in (math.radians(62.0 + 236.0 * k / 20.0) for k in range(21))]
+    moon = lambda w: make_flat_line(outer, w, fade_in=0.35, fade_out=0.35)
+    faced = [model.layer("Shade", moon(15.0), GLOW, duration=2.4, strength=0.04, tint=(0.02, 0.05, 0.035), cover=True, lit=0.0, alpha=steady(2.4, 0.75)),
+             model.layer("Moon", moon(9.0), GLOW, duration=2.4, strength=1.7, tint=NIGHT, alpha=pulse(2.4, 0.8, 1.0)), model.layer("Edge", moon(3.0), GLOW, duration=2.4, strength=1.9, tint=NIGHT_LIGHT, alpha=steady(2.4)),
+             model.layer("Glow", make_flat_line([(0.0, 40.0), (0.0, 0.0), (0.0, -40.0)], 80.0, fade_in=0.5, fade_out=0.5), GLOW, duration=2.4, strength=0.42, tint=NIGHT, soft=8.0, alpha=pulse(2.4, 0.6, 1.0))]
+    model.face_camera("Face", faced, (0.0, 0.0, 42.0))
+    for part, (turn, high, spread, seed) in enumerate(((2.6, 12.0, 24.0, 4), (3.3, 34.0, 15.0, 9))):
+        model.layer(f"Smoke{part}", lifted(make_puffs(7, spread, 36.0, seed, squash=0.7, tip=0.3), high), SMOKE, duration=turn, strength=1.6, tint=(0.09, 0.14, 0.115), cover=True, lit=0.4, haze=True, soft=8.0,
+                    alpha=[(0.0, 0.0), (turn * 0.3, 0.7), (turn * 0.65, 0.6), (turn, 0.0)], spin=(0.0, 0.0, 0.4), move=[(0.0, (0.0, 0.0, -4.0)), (turn, (0.0, 0.0, 12.0))])
+    add_gusts(model, "Curl", make_gusts(3, 27.0, 8.0, 13.0, 6, turns=(0.30, 0.48), rise=5.0, thin=0.6, play=0.2), tint=NIGHT, strength=1.1, soft=4.0, line=0.7, duration=1.9, alpha=steady(1.9), spin=(0.0, 0.0, 1.0))
+    add_rising_motes(model, tint=(0.50, 1.0, 0.68), count=8, radius=24.0, height=80.0, size=3.0, duration=1.7, seed=8)
+    return model.build()
+
+
+def make_scrap(count: int, radius: float, low: float, high: float, seed: int, *, dark: tuple[int, int, int], bright: tuple[int, int, int], size: float = 1.0) -> Mesh:
+    """Bent pieces of old armour round the axis: shallow shells with bitten corners, a beaten face, a pale worn rim and three rivets each."""
+    rng = random.Random(seed)
+    verts, tris = [], []
+    for i, (a0, (_, _, z0)) in enumerate(place_shards(count, radius, radius, low, high, seed)):
+        half, tall, lean = size * rng.uniform(0.17, 0.30), size * rng.uniform(7.0, 11.0), rng.uniform(-0.5, 0.5)
+        r0, bulge = radius + rng.uniform(-3.0, 4.0), size * rng.uniform(2.0, 4.0)
+        cut = [rng.uniform(0.55, 1.0) for _ in range(4)]
+
+        def at(u: float, v: float, out: float) -> tuple[float, float, float]:
+            corner = cut[(u > 0.0) + 2 * (v > 0.0)]
+            k = 1.0 - (1.0 - corner) * abs(u) * abs(v)
+            x, y = u * half * k, v * tall * k
+            a, z = a0 + x * math.cos(lean) - y / radius * math.sin(lean), z0 + y * math.cos(lean) + x * radius * math.sin(lean)
+            r = r0 + bulge * (1.0 - u * u) * (1.0 - 0.5 * v * v) + out
+            return math.cos(a) * r, math.sin(a) * r, z
+
+        n = 5
+        for out, back in ((0.9, False), (-0.9, True)):
+            first = len(verts)
+            for j in range(n):
+                for k in range(n):
+                    u, v = k / (n - 1) * 2.0 - 1.0, j / (n - 1) * 2.0 - 1.0
+                    rim = max(abs(u), abs(v)) > 0.99
+                    lit = 0.95 if rim and not back else 0.12 if back else 0.30 + 0.16 * v + 0.12 * ((j * 7 + k * 5 + i) % 3)
+                    verts.append((at(u, v, out), FLAT, (*(round(lo + (hi - lo) * min(1.0, lit)) for lo, hi in zip(dark, bright)), 255)))
+            for j in range(n - 1):
+                for k in range(n - 1):
+                    p = first + j * n + k
+                    tris += [(p, p + 1, p + n + 1), (p, p + n + 1, p + n)]
+        for u, v in ((-0.6, 0.55), (0.6, 0.55), (0.0, -0.6)):
+            knob = shifted(make_uv_sphere(1.15, 5, 6, WHITE, (1.0, 1.0), 0.0), at(u, v, 1.2))
+            first = len(verts)
+            verts += [(p, FLAT, (*(round(lo + (hi - lo) * 0.8) for lo, hi in zip(dark, bright)), 255)) for p, _, _ in knob[0]]
+            tris += [tuple(q + first for q in t) for t in knob[1]]
+    return verts, tris
+
+
+def build_scrap_plates() -> bytes:
+    """Scavenged Plating: rusted scraps of armour, each smaller than a hand, that circle the ribs, with a dull glint and flakes of rust. The runtime turns up to three of these against each other. Origin at the feet."""
+    model = EffectModel("ScrapPlates", loop=True)
+    for part, (seed, low, high, r, turn) in enumerate(((6, 38.0, 72.0, 36.0, 6.4), (15, 64.0, 106.0, 41.0, -8.2))):
+        spin, length = (0.0, 0.0, 1.0 if turn > 0.0 else -1.0), abs(turn)
+        model.body(f"Plates{part}", make_scrap(6, r, low, high, seed, dark=(58, 54, 54), bright=(118, 112, 110), size=0.55), WORN_STEEL, duration=length, alpha=steady(length), spin=spin)
+        shine = make_scrap(6, r, low, high, seed, dark=(0, 0, 0), bright=(255, 255, 255), size=0.55)
+        model.layer(f"Glint{part}", ([((x * 1.01, y * 1.01, z), uv, c) for (x, y, z), uv, c in shine[0]], shine[1]), GLOW, duration=length, strength=0.26, tint=(1.0, 0.78, 0.56), spin=spin, alpha=[(0.0, 0.1), (length * 0.2, 0.55), (length * 0.34, 0.08), (length * 0.6, 0.4), (length, 0.1)])
+    model.layer("Rust", make_flecks(9, 34.0, 52.0, 0.0, 44.0, 2.4, 5), SPARKS, duration=1.8, strength=1.3, tint=(0.92, 0.52, 0.26), alpha=[(0.0, 0.0), (0.4, 0.8), (1.2, 0.6), (1.8, 0.0)], spin=(0.0, 0.0, 0.2), move=[(0.0, (0.0, 0.0, 44.0)), (1.8, (0.0, 0.0, 14.0))])
+    return model.build()
+
+
+def build_rage_aura() -> bytes:
+    """Rage at its height: red heat that beats round the body, licks of it at the shoulders and sparks. It stays below the eyes. Origin at the feet."""
+    model = EffectModel("RageAura", loop=True)
+    red = (1.0, 0.17, 0.08)
+    beat = 0.8
+    model.layer("Heat", raised(make_glow_ball(110.0, 130.0, 0.0), 48.0), GLOW, duration=beat, strength=0.42, tint=red, haze=True, soft=14.0, alpha=[(0.0, 0.55), (0.10, 1.0), (0.22, 0.7), (0.32, 0.95), (beat, 0.55)])
+    tongues = merged([make_flame_tongue(math.cos(a) * r, math.sin(a) * r, 2.0 + 20.0 * e, 17.0 + 6.0 * e, 34.0 + 26.0 * e, a, e, 0.12) for i in range(9) for a, r, e in ((i / 9.0 * math.tau, 27.0 + 6.0 * ((i * 0.37) % 1.0), (i * 0.618) % 1.0),)])
+    model.layer("Licks", tongues, FLAME, duration=0.9, strength=0.75, ramp=FLAME_RAMP, row=0.24, soft=5.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), alpha=steady(0.9, 0.85))
+    add_gusts(model, "Wind", make_gusts(3, 40.0, 26.0, 18.0, 6, turns=(0.24, 0.40), rise=12.0, thin=0.6, play=0.25), tint=red, strength=1.0, soft=6.0, line=0.5, duration=1.1, alpha=steady(1.1), spin=(0.0, 0.0, 1.0))
+    add_rising_motes(model, tint=(1.0, 0.36, 0.16), count=12, radius=38.0, height=92.0, size=3.0, duration=0.9, seed=7)
+    model.layer("Floor", make_impact_disc(52.0, 1.6), GLOW, duration=beat, strength=0.3, tint=red, alpha=[(0.0, 0.5), (0.10, 1.0), (0.22, 0.65), (0.32, 0.9), (beat, 0.5)])
+    return model.build()
+
+
+def build_avatar_flame() -> bytes:
+    """The player as the avatar of an ancestor: a mantle of pale gold fire that streams up off the back and shoulders. Origin at the feet, eyes left free."""
+    model = EffectModel("AvatarFlame", loop=True)
+    gold = (1.0, 0.70, 0.30)
+    for part, (count, radius, low, tall, wide, length, level, seed) in enumerate(((10, 25.0, 0.0, 62.0, 24.0, 1.0, 1.0, 5), (8, 21.0, 38.0, 58.0, 21.0, 0.8, 0.9, 12))):
+        tongues = merged([make_flame_tongue(math.cos(a) * radius, math.sin(a) * radius, low + 10.0 * e, wide * (0.8 + 0.4 * e), tall * (0.7 + 0.5 * e), a, e + 0.1 * seed, 0.10) for i in range(count) for a, e in (((i + 0.2 * math.sin(3.0 * i)) / count * math.tau, (i * 0.618 + 0.13 * seed) % 1.0),)])
+        model.layer(f"Fire{part}", tongues, FLAME, duration=length, strength=1.05 * level, tint=gold, soft=5.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), alpha=steady(length, 0.9))
+    model.layer("Light", raised(make_glow_ball(130.0, 180.0, 0.0), 58.0), GLOW, duration=0.7, strength=0.40, tint=(1.0, 0.60, 0.22), haze=True, soft=14.0, alpha=pulse(0.7, 0.8, 1.0))
+    add_gusts(model, "Mantle", make_gusts(3, 34.0, 62.0, 24.0, 9, turns=(0.30, 0.46), rise=10.0, thin=0.5, play=0.2, flare=8.0), tint=gold, strength=1.1, soft=6.0, line=0.5, duration=1.6, alpha=steady(1.6), spin=(0.0, 0.0, -1.0))
+    add_rising_motes(model, tint=(1.0, 0.76, 0.40), count=15, radius=36.0, height=118.0, size=3.4, duration=1.0, seed=5)
+    model.layer("Ring", torn_ring(make_ring(41.0, 44.0, 2.0, 0.4), 5), GLOW, duration=1.4, strength=0.4, tint=gold, alpha=pulse(1.4, 0.55, 1.0))
+    return model.build()
+
+
+def build_avatar_rise() -> bytes:
+    """Ancestral Cry takes hold: a column of pale gold fire shoots up through the body, the shape of its light stands for a moment and the ground rings with it. Origin at the feet, radius 100."""
+    model = EffectModel("AvatarRise", loop=False)
+    end, gold = SHOW_SEC["kAvatarRiseSec"], (1.0, 0.74, 0.36)
+    tongues = merged([make_flame_tongue(math.cos(a) * r, math.sin(a) * r, -4.0, 40.0 + 14.0 * e, 130.0 + 90.0 * e, a, e, 0.05) for i in range(12) for a, r, e in ((i / 12.0 * math.tau, 16.0 + 16.0 * ((i * 0.37) % 1.0), (i * 0.618) % 1.0),)])
+    model.layer("Column", tongues, FLAME, duration=0.95, strength=1.25, tint=gold, soft=8.0, scroll=(SHADER_VAR_V_OFFSET, 1.4), alpha=[(0.0, 0.0), (0.05, 1.0), (0.18, 0.45), (0.45, 0.35), (0.95, 0.0)], scale=[(0.0, 0.35), (0.12, 1.0), (0.95, 1.12)])  # flares, then thins so that the shout is seen
+    spots = scatter(8, 4)
+    hearts, veils = soft_shafts([(math.cos(a) * (18.0 + 20.0 * r), math.sin(a) * (18.0 + 20.0 * r), -6.0) for a, r, _ in spots], [(math.cos(a) * (22.0 + 26.0 * r), math.sin(a) * (22.0 + 26.0 * r), 150.0 + 120.0 * e) for a, r, e in spots], 9.0)
+    up = dict(duration=0.70, soft=6.0, alpha=[(0.0, 0.0), (0.04, 1.0), (0.30, 0.7), (0.70, 0.0)], move=[(0.0, (0.0, 0.0, -80.0)), (0.12, (0.0, 0.0, 0.0)), (0.70, (0.0, 0.0, 34.0))])
+    model.layer("Shafts", hearts, GLOW, strength=0.9, tint=paled(gold, 0.2), **up)
+    model.layer("Veils", veils, GLOW, strength=0.6, tint=gold, **up)
+    model.layer("Light", raised(make_glow_ball(230.0, 330.0, 0.0), 100.0), GLOW, duration=0.9, strength=0.65, tint=(1.0, 0.62, 0.24), haze=True, soft=18.0, alpha=[(0.0, 0.0), (0.06, 1.0), (0.3, 0.6), (0.9, 0.0)])
+    add_gusts(model, "Wave", make_gusts(12, 98.0, 6.0, 32.0, 6, turns=(0.10, 0.17), rise=5.0, thin=1.0, play=0.05), tint=gold, strength=1.9, soft=6.0, line=1.2, duration=0.60, alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.7), (0.60, 0.0)], scale=[(0.0, 0.10), (0.10, 0.62), (0.24, 0.92), (0.60, 1.08)])
+    model.layer("Breaks", make_ground_cracks(9, 8.0, 96.0, 4.2, 5), GLOW, duration=end, strength=2.1, tint=(1.0, 0.62, 0.24), alpha=[(0.0, 0.0), (0.05, 1.0), (0.5, 0.8), (end, 0.0)])
+    model.layer("Dust", lifted(make_puffs(16, 84.0, 60.0, 5, squash=0.45, tip=0.3, flat=4), 12.0), SMOKE, duration=end, strength=1.4, tint=(0.52, 0.45, 0.37), soft=12.0, cover=True, lit=0.9, haze=True, alpha=[(0.0, 0.0), (0.08, 0.7), (0.4, 0.45), (end, 0.0)], scale=[(0.0, 0.25), (0.18, 0.85), (end, 1.14)])
+    for part, (last, seed) in enumerate(((1.0, 5), (end, 16))):
+        model.layer(f"Embers{part}", make_spark_debris_cloud(34, 12.0, 84.0, 0.0, 90.0, 7.0, 2.6, WHITE, WHITE, seed), SPARKS, duration=last, strength=2.8, tint=gold, alpha=[(0.0, 0.0), (0.06, 1.0), (last * 0.6, 0.85), (last, 0.0)], scale=[(0.0, 0.3), (0.2, 0.9), (last, 1.1)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, 0.0, 96.0))], spin=(0.0, 0.0, 0.15))
+    return build_show(model, "kAvatarRiseSec")
+
+
+def build_ember_coat() -> bytes:
+    """Smouldering: embers and short flames that cling to a body or a weapon hand. Radius 26, 70 tall, origin at its foot."""
+    model = EffectModel("EmberCoat", loop=True)
+    tongues = merged([make_flame_tongue(math.cos(a) * r, math.sin(a) * r, 4.0 + 34.0 * e, 13.0 + 5.0 * e, 24.0 + 12.0 * e, a, e, 0.1) for i in range(8) for a, r, e in ((i * 2.4, 13.0 + 9.0 * ((i * 0.37) % 1.0), (i * 0.618) % 1.0),)])
+    model.layer("Flames", tongues, FLAME, duration=0.8, strength=0.95, ramp=FLAME_RAMP, row=0.36, soft=4.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), alpha=steady(0.8, 0.95))
+    model.layer("Glow", raised(make_glow_ball(78.0, 100.0, 0.0), 36.0), GLOW, duration=0.62, strength=0.30, tint=(1.0, 0.52, 0.22), haze=True, soft=10.0, alpha=pulse(0.62, 0.65, 1.0))
+    add_rising_motes(model, tint=(1.0, 0.56, 0.20), count=13, radius=26.0, height=88.0, size=3.4, duration=0.95, seed=9)
+    model.layer("Soot", lifted(make_puffs(6, 14.0, 34.0, 6, squash=0.9), 52.0), SMOKE, duration=1.5, strength=1.0, tint=(0.14, 0.11, 0.10), cover=True, lit=0.7, haze=True, soft=6.0, alpha=[(0.0, 0.0), (0.5, 0.42), (1.5, 0.0)], move=[(0.0, (0.0, 0.0, -6.0)), (1.5, (0.0, 0.0, 34.0))])
+    return model.build()
+
+
+def build_drenched() -> bytes:
+    """A soaked body, radius 26 and 110 tall: runs of water slide down it, drops fall off and rings spread at its feet. Origin at the feet."""
+    model = EffectModel("Drenched", loop=True)
+    for part, (length, seed) in enumerate(((0.9, 5), (0.7, 12))):
+        rng = random.Random(seed)
+        runs = []
+        for i in range(9):
+            a, z, long = (i + rng.random()) / 9.0 * math.tau, rng.uniform(44.0, 96.0), rng.uniform(16.0, 30.0)
+            x, y = math.cos(a) * 21.0, math.sin(a) * 21.0
+            runs.append(make_spear((x, y, z), (x * 1.04, y * 1.04, z - long), 2.6, full=0.85))
+        model.layer(f"Runs{part}", merged(runs), GLOW, duration=length, strength=0.62, tint=(0.44, 0.62, 0.95), soft=2.0, alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.75, 0.8), (length, 0.0)], move=[(0.0, (0.0, 0.0, 6.0)), (length, (0.0, 0.0, -36.0))])
+        drops = merged([make_spear((math.cos(a) * r, math.sin(a) * r, z), (math.cos(a) * r, math.sin(a) * r, z - 9.0), 2.2, full=0.8) for a, r, z in ((rng.random() * math.tau, rng.uniform(18.0, 32.0), rng.uniform(30.0, 84.0)) for _ in range(10))])
+        model.layer(f"Drops{part}", drops, GLOW, duration=length * 0.7, strength=0.75, tint=(0.52, 0.70, 1.0), soft=2.0, alpha=[(0.0, 0.0), (length * 0.12, 1.0), (length * 0.6, 0.9), (length * 0.7, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (length * 0.35, (0.0, 0.0, -16.0)), (length * 0.7, (0.0, 0.0, -62.0))])
+        rings = merged([shifted(make_ring(5.0, 7.6, 0.0, 0.2, segments=14), (math.cos(a) * r, math.sin(a) * r, 1.6)) for a, r in ((rng.random() * math.tau, rng.uniform(10.0, 34.0)) for _ in range(5))])
+        model.layer(f"Rings{part}", rings, GLOW, duration=length, strength=0.45, tint=(0.56, 0.70, 0.92), soft=1.0, alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length, 0.0)])
+    model.layer("Pool", solid_fill(make_drift(40.0, 1.0, 2.0, 6, uneven=0.1)), GLOW, duration=1.4, strength=0.10, tint=(0.10, 0.14, 0.20), cover=True, lit=0.5, soft=2.0, alpha=steady(1.4, 0.5))
+    model.layer("Sheen", raised(make_glow_ball(70.0, 130.0, 0.0), 56.0), GLOW, duration=1.4, strength=0.22, tint=(0.40, 0.60, 1.0), haze=True, soft=10.0, alpha=pulse(1.4, 0.7, 1.0))
+    return model.build()
+
+
+def build_vine_over() -> bytes:
+    """Overgrowth on a stretch of Entangle, 100 along +Y from the origin: thick thorned stems that arch out of the roots, with large open flowers that burn bright."""
+    model = EffectModel("VineOver", loop=True)
+    batch = Carved()
+    heads = []
+    for i, (x, y, reach, high, thick) in enumerate(((-14.0, 8.0, 34.0, 62.0, 3.6), (16.0, 30.0, -38.0, 74.0, 4.1), (-10.0, 56.0, 30.0, 54.0, 3.3), (13.0, 78.0, -30.0, 66.0, 3.7))):
+        rows = [(x + reach * t, y + 9.0 * math.sin(3.0 * t + i), -6.0 + high * math.sin(math.pi * min(1.0, 0.72 * t + 0.02)), thick * (1.0 - 0.72 * t)) for t in (k / 12.0 for k in range(13))]
+        batch.tube((78, 92, 40) if i % 2 else (92, 104, 46), *rows, sides=7)
+        for k in range(1, 12, 1):
+            px, py, pz, w = rows[k]
+            a = 2.4 * k + i
+            out = normalize3((math.cos(a) * 0.4, math.sin(a), 0.9 * math.cos(a)))
+            batch.tube((150, 128, 74), (px, py, pz, w * 0.62), (*(p + o * (w + 5.0) for p, o in zip((px, py, pz), out)), w * 0.26), (*(p + o * (w + 11.0) for p, o in zip((px, py, pz), out)), 0.2), sides=5)
+        heads.append(rows[-1][:3])
+        heads.append(rows[6][:3])
+    batch.hang(model, "Stems", 2.0, BARK_MATTER, alpha=steady(2.0))
+    petals = []
+    for i, at in enumerate(heads):
+        size = 13.0 if i % 2 == 0 else 9.0
+        for k in range(6):
+            a = k / 6.0 * math.tau + i
+            d = normalize3((math.cos(a), math.sin(a), 0.55))
+            petals.append(make_splinter(tuple(p + c * size * 0.5 for p, c in zip(at, d)), d, (0.0, 0.0, 1.0), size, size * 0.26, 0.5, 0.2, bright=(255, 214, 120), dark=(190, 84, 30)))
+    model.body("Petals", merged(petals), PETAL_MATTER, duration=2.0)
+    model.layer("Pollen", merged([make_glow_at(at, 34.0 if i % 2 == 0 else 22.0) for i, at in enumerate(heads)]), GLOW, duration=1.2, strength=0.26, tint=(1.0, 0.82, 0.44), soft=4.0, alpha=pulse(1.2, 0.65, 1.0))
+    motes = make_orbiting_sparks(count=18, r_min=8.0, r_max=44.0, y_span=(0.0, 100.0), size=3.2, color=WHITE, seed=9)
+    model.layer("Motes", motes, SPARKS, duration=1.3, strength=1.4, tint=(1.0, 0.86, 0.50), alpha=[(0.0, 0.0), (0.3, 1.0), (0.8, 0.8), (1.3, 0.0)], move=[(0.0, (0.0, 0.0, 14.0)), (1.3, (0.0, 0.0, 58.0))])
+    return model.build()
+
+
+def build_wind_stage() -> bytes:
+    """One stage of Wind Dancer: a single loop of wind round the body with a few leaves in it. The runtime stacks up to three at different heights. Origin in the middle of the loop, radius 46."""
+    model = EffectModel("WindStage", loop=True)
+    add_gusts(model, "Wind", make_gusts(3, 46.0, 0.0, 17.0, 5, turns=(0.24, 0.42), rise=6.0, thin=0.7, play=0.14, flare=4.0), tint=PALE_WIND, strength=1.35, soft=5.0, line=0.7, duration=0.95, alpha=steady(0.95), spin=(0.0, 0.0, 1.0))
+    model.layer("Leaves", make_flakes(5, 38.0, 54.0, -7.0, 8.0, 3.8, 6, tones=(130, 220)), GLOW, duration=0.95, strength=1.0, tint=(0.72, 0.90, 0.58), cover=True, lit=0.8, alpha=steady(0.95), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_ghost_stage() -> bytes:
+    """One shroud of Ghost Dance: a small pale spirit that circles the body and drags its veil behind it. Origin in the middle of the circle, radius 48."""
+    model = EffectModel("GhostStage", loop=True)
+    soul, turn = (0.50, 0.95, 0.90), 2.6
+    at = (48.0, 0.0, 0.0)
+    model.layer("Heart", make_glow_at(at, 11.0), GLOW, duration=turn, strength=2.0, tint=paled(soul, 0.5), alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Glow", make_glow_at(at, 36.0), GLOW, duration=turn, strength=0.75, tint=soul, soft=5.0, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    veil = merged([make_sweep(((48.0 - w, z), (48.0, z * 0.6), (48.0 + w, z)), 0.0, -0.24, head=0.02, power=1.3, steps=24, climb=c) for w, z, c in ((6.0, 0.0, -9.0), (4.0, 5.0, 6.0))] + [make_sweep(((48.0, -8.0), (48.0, 0.0), (48.0, 8.0)), 0.0, -0.20, head=0.02, power=1.3, steps=24, climb=-5.0)])
+    model.layer("Veil", veil, GLOW, duration=turn, strength=1.1, tint=soul, soft=4.0, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    model.layer("Motes", merged([make_glow_at((math.cos(a) * 48.0, math.sin(a) * 48.0, 6.0 * math.sin(9.0 * a)), 3.4) for a in (-0.35, -0.7, -1.0, -1.4, -1.8)]), GLOW, duration=turn, strength=1.8, tint=paled(soul, 0.2), alpha=steady(turn, 0.8), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_living_bomb() -> bytes:
+    """A Living Bomb inside a body: a seed of molten rock throbs behind the ribs while fire breaks out round the chest. It grows with what it has swallowed. Origin in the chest, radius 43."""
+    model = EffectModel("LivingBomb", loop=True)
+    hot, beat = (1.0, 0.44, 0.12), 0.9
+    throb = [(0.0, 0.90), (0.10, 1.08), (0.22, 0.95), (0.32, 1.04), (beat, 0.90)]
+    lumps, _ = make_clods(9, 0.0, 9.0, 8.0, (66, 44, 36), 7)
+    model.body("Rock", shifted(lumps, (0.0, 0.0, 1.0)), STONE_MATTER, duration=beat, alpha=steady(beat), scale=throb)
+    model.layer("Heart", make_glow_ball(44.0, 44.0, 0.0), GLOW, duration=beat, strength=2.0, tint=(1.0, 0.72, 0.34), alpha=[(0.0, 0.7), (0.10, 1.0), (0.22, 0.75), (0.32, 0.95), (beat, 0.7)], scale=throb)
+    model.layer("Glow", make_glow_ball(130.0, 130.0, 0.0), GLOW, duration=beat, strength=0.65, tint=hot, haze=True, soft=12.0, alpha=[(0.0, 0.55), (0.10, 1.0), (0.22, 0.65), (0.32, 0.9), (beat, 0.55)])
+    # The seed itself is hidden by the clothes, so the fire shows outside the body: a burning skin round the chest, torn flames that climb off it, and two hot rings.
+    model.layer("Skin", make_uv_sphere(33.0, 12, 18, WHITE, (3.0, 2.0), 3.0), FIRE_TILE, duration=1.8, strength=1.25, ramp=FIRE_RAMP, row=0.40, rim=True, one_sided=True, soft=6.0, alpha=[(0.0, 0.55), (0.2, 1.0), (0.44, 0.6), (0.64, 0.9), (0.9, 0.55), (1.1, 1.0), (1.34, 0.6), (1.54, 0.9), (1.8, 0.55)],
+                spin=(0.0, 0.0, 1.0), scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    for part, (radius, tilt, turn) in enumerate(((38.0, (0.5, 0.2, 0.0), 1.1), (43.0, (-0.7, 0.5, 0.0), 1.5))):
+        ring = merged([make_arc(radius, k / 3.0, 0.24, 6.5) for k in range(3)] + [raised(make_arc(radius, k / 3.0, 0.24, 2.0), 0.3) for k in range(3)])
+        inner = model.layer(f"Ring{part}", ring, GLOW, duration=turn, strength=1.6, tint=(1.0, 0.46, 0.14), alpha=steady(turn), spin=(0.0, 0.0, 1.0 - 2.0 * part))
+        model.layer(f"Lean{part}", make_glow_at((0.0, 0.0, 0.0), 1.0), GLOW, duration=turn, strength=0.0, tint=hot, alpha=steady(turn, 0.0), sway=[(0.0, tilt), (turn, tilt)], carry=[inner])
+    for part, (count, last, seed) in enumerate(((8, 0.62, 5), (7, 0.80, 16))):
+        fire = merged([shifted(make_fireballs(1, 0.1, 22.0 + 12.0 * e, seed * 9 + i), (math.cos(a) * 25.0, math.sin(a) * 25.0, -14.0 + 20.0 * r)) for i, (a, r, e) in enumerate(scatter(count, seed))])
+        model.layer(f"Fire{part}", fire, FIREBALL, duration=last, strength=1.3, tint=(1.0, 0.62, 0.28), soft=4.0, haze=True, alpha=[(0.0, 0.0), (last * 0.25, 1.0), (last * 0.6, 0.7), (last, 0.0)], scale=[(0.0, 0.85), (last, 1.12)], move=[(0.0, (0.0, 0.0, -6.0)), (last, (0.0, 0.0, 26.0))])
+    model.layer("Sparks", make_spark_debris_cloud(26, 26.0, 54.0, -22.0, 30.0, 6.0, 2.3, WHITE, WHITE, 5), SPARKS, duration=0.7, strength=2.9, tint=(1.0, 0.62, 0.24), alpha=[(0.0, 0.0), (0.15, 1.0), (0.5, 0.8), (0.7, 0.0)], scale=[(0.0, 0.5), (0.7, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.7, (0.0, 0.0, 22.0))])
+    return model.build()
+
+
+def make_flesh(bones: Sequence[tuple[Sequence[float], Sequence[float]]], holes: Sequence[tuple[Sequence[float], Sequence[float]]] = (), *, cell: float = 2.6, melt: float = 1.6) -> Mesh:
+    """One smooth skin round a set of bones that melt into each other. A bone is two ends (x, y, z, radius); a hole is an ellipsoid (centre, radii) pressed into the result.
+
+    The skin is cut out of a grid of distances (surface nets): one corner per cell it passes through, one square per grid edge that crosses it.
+    """
+    low = [min(e[k] - e[3] for bone in bones for e in bone) - 2.0 * cell for k in range(3)]
+    size = [math.ceil((max(e[k] + e[3] for bone in bones for e in bone) + 2.0 * cell - low[k]) / cell) + 1 for k in range(3)]
+    ready = []
+    for a, b in bones:
+        d = tuple(q - p for p, q in zip(a[:3], b[:3]))
+        ready.append((a, d, max(1e-9, sum(c * c for c in d)), b[3] - a[3]))
+
+    def distance(x: float, y: float, z: float) -> float:
+        total = 0.0
+        for (ax, ay, az, ar), (dx, dy, dz), square, wider in ready:
+            px, py, pz = x - ax, y - ay, z - az
+            t = min(1.0, max(0.0, (px * dx + py * dy + pz * dz) / square))
+            total += math.exp(min(60.0, (ar + wider * t - math.sqrt((px - dx * t) ** 2 + (py - dy * t) ** 2 + (pz - dz * t) ** 2)) / melt))
+        near_ = -melt * math.log(max(total, 1e-24))
+        for (cx, cy, cz), (rx, ry, rz) in holes:
+            near_ = max(near_, (1.0 - math.sqrt(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2)) * min(rx, ry, rz))
+        return near_
+
+    nx, ny, nz = size
+    field = [distance(low[0] + i * cell, low[1] + j * cell, low[2] + k * cell) for i in range(nx) for j in range(ny) for k in range(nz)]
+    at = lambda i, j, k: (i * ny + j) * nz + k
+    corners = [(i, j, k) for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    edges = [(p, q) for p in range(8) for q in range(p + 1, 8) if sum(a != b for a, b in zip(corners[p], corners[q])) == 1]
+    spots, number = [], {}
+    for i in range(nx - 1):
+        for j in range(ny - 1):
+            for k in range(nz - 1):
+                value = [field[at(i + a, j + b, k + c)] for a, b, c in corners]
+                if min(value) >= 0.0 or max(value) < 0.0:
+                    continue
+                crossed = []
+                for p, q in edges:
+                    if (value[p] < 0.0) != (value[q] < 0.0):
+                        t = value[p] / (value[p] - value[q])
+                        crossed.append(tuple(a + (b - a) * t for a, b in zip(corners[p], corners[q])))
+                number[(i, j, k)] = len(spots)
+                spots.append(tuple(low[n] + cell * (base + sum(c[n] for c in crossed) / len(crossed)) for n, base in enumerate((i, j, k))))
+    tris = []
+    for i in range(1, nx - 1):
+        for j in range(1, ny - 1):
+            for k in range(1, nz - 1):
+                here = field[at(i, j, k)] < 0.0
+                for there, ring in ((field[at(i + 1, j, k)] < 0.0, ((i, j - 1, k - 1), (i, j, k - 1), (i, j, k), (i, j - 1, k))),
+                                    (field[at(i, j + 1, k)] < 0.0, ((i - 1, j, k - 1), (i - 1, j, k), (i, j, k), (i, j, k - 1))),
+                                    (field[at(i, j, k + 1)] < 0.0, ((i - 1, j - 1, k), (i, j - 1, k), (i, j, k), (i - 1, j, k)))):
+                    if here == there:
+                        continue
+                    a, b, c, d = (number[spot] for spot in ring)
+                    tris += [(a, b, c), (a, c, d)] if here else [(a, c, b), (a, d, c)]
+    return [(p, FLAT, WHITE) for p in spots], tris
+
+
+def swollen(mesh: Mesh, by: float) -> Mesh:
+    """The mesh with every corner moved outwards along its normal."""
+    normals = [[0.0, 0.0, 0.0] for _ in mesh[0]]
+    for t in mesh[1]:
+        a, b, c = (mesh[0][i][0] for i in t)
+        n = cross3(tuple(q - p for p, q in zip(a, b)), tuple(q - p for p, q in zip(a, c)))
+        for i in t:
+            for k in range(3):
+                normals[i][k] += n[k]
+    return [(tuple(c + by * d for c, d in zip(p, normalize3(tuple(n)))), uv, color) for (p, uv, color), n in zip(mesh[0], normals)], mesh[1]
+
+
+MIRAGE_TINT = (0.46, 1.0, 0.70)
+MIRAGE_LINE = (7.5, 103.0)  # Where the arrow lies: to the archer's front and at shoulder height.
+MIRAGE_NOCK, MIRAGE_DRAWN = 35.0, -3.0  # The string along +Y, at rest and drawn to the cheek.
+
+
+def add_flesh(model: EffectModel, label: str, mesh: Mesh, *, duration: float, alpha: Sequence[tuple[float, float]] = (), carry: Sequence[int] = (), **options) -> int:
+    """The see-through skin of the mirage: a dark body that hides its own far side, a faint light on it and a bright edge."""
+    keys = list(alpha) or steady(duration)
+    share = lambda level: [(t, level * v) for t, v in keys]
+    outer = swollen(mesh, 0.25)  # Just outside the body, whose depth would swallow a light on the same surface.
+    lights = [model.layer(f"{label}Shape", outer, GLOW, duration=duration, strength=0.13, tint=(0.36, 1.0, 0.66), one_sided=True, alpha=share(0.9)),
+              model.layer(f"{label}Rim", outer, GLOW, duration=duration, strength=0.85, tint=MIRAGE_TINT, rim=True, one_sided=True, alpha=share(1.0))]
+    return model.layer(f"{label}Body", mesh, GLOW, duration=duration, strength=0.30, tint=(0.10, 0.42, 0.27), cover=True, solid=True, one_sided=True, lit=0.0, alpha=share(0.62), carry=[*lights, *carry], **options)
+
+
+def build_mirage_archer() -> bytes:
+    """The mirage that shoots for the player: a hooded, cloaked archer of pale green light standing side-on, the bow held out along +Y, its lower half dissolving in the wind.
+
+    The arm that draws, the string and the arrow are in build_mirage_shot, which the runtime plays anew for every shot. Origin at the feet, 128 tall.
+    """
+    model = EffectModel("MirageArcher", loop=True)
+    x, z = MIRAGE_LINE
+    skin = make_flesh([((-1.0, 17.0, 3.0, 2.6), (0.0, 13.0, 34.0, 4.2)), ((0.0, 13.0, 34.0, 4.6), (-1.0, 4.0, 62.0, 7.4)), ((1.0, 23.0, 2.6, 2.0), (-1.0, 16.0, 3.4, 2.8)),
+                       ((5.0, -19.0, 3.0, 2.6), (3.0, -13.0, 34.0, 4.2)), ((3.0, -13.0, 34.0, 4.6), (-1.0, -4.0, 62.0, 7.4)), ((11.0, -18.0, 2.6, 2.0), (4.0, -19.0, 3.4, 2.8)),
+                       ((-1.0, 0.0, 62.0, 8.2), (0.0, 0.0, 76.0, 7.4)), ((0.0, 0.0, 78.0, 7.6), (0.0, 1.0, 94.0, 9.4)), ((0.0, 10.0, 99.5, 5.2), (0.0, -9.0, 99.5, 5.2)),
+                       ((0.0, 10.0, 100.5, 4.6), (3.0, 31.0, 102.0, 3.4)), ((3.0, 31.0, 102.0, 3.5), (x, 53.0, z, 2.3)), ((x, 54.5, z - 1.6, 2.7), (x, 55.5, z + 1.8, 2.6)),
+                       ((0.0, 1.0, 104.0, 4.6), (0.0, 2.0, 112.0, 4.8)), ((-0.5, 1.5, 117.0, 9.2), (-0.8, -1.5, 119.0, 9.6)), ((-1.0, -5.0, 121.0, 6.6), (-1.5, -13.0, 121.0, 1.8)),
+                       ((-6.0, 6.0, 100.0, 4.0), (-14.0, 7.0, 58.0, 6.6)), ((-6.0, -7.0, 100.0, 4.4), (-16.0, -10.0, 58.0, 7.4)), ((-14.0, 7.0, 58.0, 6.6), (-22.0, 8.0, 18.0, 8.0)), ((-16.0, -10.0, 58.0, 7.4), (-26.0, -15.0, 18.0, 9.0)),
+                       ((-9.0, -1.0, 98.0, 4.0), (-24.0, -4.0, 18.0, 8.0)), ((6.8, -7.0, 90.0, 1.7), (-6.0, 8.0, 74.0, 2.2))],
+                      [((3.0, 10.5, 115.5), (6.0, 6.4, 7.4))])
+    fade = lambda mesh: ([(p, uv, (*c[:3], round(c[3] * min(1.0, max(0.0, (p[2] - 6.0) / 54.0)) ** 1.3))) for p, uv, c in mesh[0]], mesh[1])
+    add_flesh(model, "Skin", fade(skin), duration=1.6, alpha=pulse(1.6, 0.85, 1.0))
+    model.layer("Face", make_uv_sphere(5.4, 8, 12, WHITE, (0.0, 0.0), 0.0), GLOW, duration=1.6, strength=0.02, tint=(0.02, 0.06, 0.05), cover=True, lit=0.0, alpha=steady(1.6, 0.55), at=(1.2, 5.0, 115.4))
+    model.layer("Eyes", merged([make_glow_at((ex, 11.4, 116.6), 2.6) for ex in (-0.4, 4.4)]), GLOW, duration=1.6, strength=1.5, tint=paled(MIRAGE_TINT, 0.4), alpha=pulse(1.6, 0.7, 1.0))
+    bow = [(x, 56.0 - 5.0 * abs(t) ** 1.4 - 20.0 * abs(t) ** 4 + 4.0 * abs(t) ** 9, z + 38.0 * t) for t in (k / 12.0 - 1.0 for k in range(25))]
+    limbs = merged([make_beam(p, q, ((0.0, wide(k), (120, 235, 170)), (1.0, wide(k + 1), (120, 235, 170))), 6) for k, (p, q) in enumerate(zip(bow, bow[1:])) for wide in (lambda n: 1.7 - 1.15 * abs(n / 12.0 - 1.0),)])
+    model.layer("Bow", limbs, GLOW, duration=1.6, strength=0.55, tint=(0.40, 1.0, 0.66), cover=True, solid=True, lit=0.0, alpha=steady(1.6, 0.95))
+    model.layer("Gleam", make_bolt_ribbon(bow, 5.0), GLOW, duration=1.6, strength=0.9, tint=(0.56, 1.0, 0.74), alpha=pulse(1.6, 0.75, 1.0))
+    for part, (radius, height, seed, turn) in enumerate(((30.0, 10.0, 5, 1.1), (25.0, 34.0, 12, 1.4))):
+        add_gusts(model, f"Wind{part}", make_gusts(3, radius, height, 18.0, seed, turns=(0.28, 0.44), rise=9.0, thin=0.6, play=0.2), tint=(0.50, 1.0, 0.72), strength=1.0, soft=5.0, line=0.6, duration=turn, alpha=steady(turn), spin=(0.0, 0.0, 1.0))
+    add_rising_motes(model, tint=(0.62, 1.0, 0.76), count=12, radius=30.0, height=112.0, size=3.0, duration=1.5, seed=6)
+    return model.build()
+
+
+def add_mirage_shot(model: EffectModel) -> None:
+    """One shot of the mirage: the string snaps back, the hand fetches the next arrow and draws it to the cheek, where the last keys hold it."""
+    end = SHOW_SEC["kMirageShotSec"]
+    x, z = MIRAGE_LINE
+    shoulder, upper, fore = (0.0, -10.0, 100.5), 20.0, 27.0
+    nock, seize, pull = 0.42 * end, 0.52 * end, 0.94 * end
+    ease = lambda t: t * t * (3.0 - 2.0 * t)
+
+    def hand(t: float) -> float:
+        if t < nock:
+            return MIRAGE_DRAWN + (MIRAGE_NOCK - MIRAGE_DRAWN) * ease(max(0.0, t - 0.06 * end) / (nock - 0.06 * end))
+        return MIRAGE_NOCK + (MIRAGE_DRAWN - MIRAGE_NOCK) * ease(min(1.0, max(0.0, t - seize) / (pull - seize)))
+
+    times = [end * k / 24.0 for k in range(25)]
+    arm, elbow = [], []
+    for t in times:
+        ax, ay = x - shoulder[0], hand(t) - shoulder[1]
+        reach = math.hypot(ax, ay)
+        first = math.atan2(ay, ax) - math.acos(max(-1.0, min(1.0, (upper * upper + reach * reach - fore * fore) / (2.0 * upper * reach))))
+        bend = math.atan2(ay - upper * math.sin(first), ax - upper * math.cos(first)) - first
+        arm.append((t, (0.0, 0.0, first)))
+        elbow.append((t, (0.0, 0.0, bend % math.tau)))
+    options = dict(duration=end, alpha=steady(end))
+    lower = add_flesh(model, "Fore", make_flesh([((0.0, 0.0, 0.0, 3.4), (fore - 4.0, 0.0, 2.0, 2.2)), ((fore - 4.0, 0.0, 2.0, 2.4), (fore, -1.0, 2.5, 2.7))], cell=1.5, melt=0.8), at=(upper, 0.0, 0.0), sway=elbow, **options)
+    add_flesh(model, "Upper", make_flesh([((0.0, 0.0, 0.0, 4.9), (upper, 0.0, 0.0, 3.5))], cell=1.7, melt=0.8), at=shoulder, sway=arm, carry=[lower], **options)
+    # Each half of the string turns about its end of the bow and grows as it is drawn.
+    drawn = lambda t: 0.0 if t < seize else MIRAGE_NOCK - hand(t)
+    shiver = [(0.0, MIRAGE_NOCK - MIRAGE_DRAWN), (0.03, -5.0), (0.06, 3.5), (0.09, -2.2), (0.12, 1.2), (0.15, 0.0)]
+    string = shiver + [(t, drawn(t)) for t in times if t > 0.16]
+    for s in (-1.0, 1.0):
+        model.layer(f"String{'Up' if s > 0 else 'Down'}", make_bolt_ribbon([(0.0, 0.0, 0.0), (0.0, 0.0, -38.0 * s)], 1.5), GLOW, duration=end, strength=1.3, tint=(0.70, 1.0, 0.82), at=(x, MIRAGE_NOCK, z + 38.0 * s),
+                    alpha=steady(end), sway=[(t, (-s * math.atan2(p, 38.0), 0.0, 0.0)) for t, p in string], scale=[(t, math.hypot(p, 38.0) / 38.0) for t, p in string])
+    path = [(0.0, (x, MIRAGE_NOCK, z)), *((t, (x, hand(t), z)) for t in times if t >= nock)]
+    shown = [(0.0, 0.0), (nock - 0.05, 0.0), (nock + 0.08, 1.0), (end, 1.0)]
+    model.layer("Arrow", merged([make_spear((0.0, -1.0, 0.0), (0.0, 64.0, 0.0), 2.6, full=0.88), make_spear((0.0, -2.0, 0.0), (0.0, 12.0, 0.0), 4.6, full=0.5)]), GLOW, duration=end, strength=2.0, tint=(0.80, 1.0, 0.86), alpha=shown, move=path)
+    model.layer("Point", make_glow_at((0.0, 60.0, 0.0), 12.0), GLOW, duration=end, strength=1.6, tint=(0.80, 1.0, 0.86), alpha=[(0.0, 0.0), (seize, 0.0), (pull, 1.0), (end, 0.8)], move=path)
+    model.layer("Release", merged([make_glow_at((x, 60.0, z), 26.0), make_spear((x, 30.0, z), (x, 118.0, z), 7.0, full=0.3)]), GLOW, duration=end, strength=1.4, tint=(0.70, 1.0, 0.80), alpha=[(0.0, 1.0), (0.05, 0.7), (0.14, 0.0), (end, 0.0)])
+
+
+def build_mirage_shot() -> bytes:
+    """The right arm of the mirage, the string and its arrow through one shot. It is laid over mirage_archer with the same origin."""
+    model = EffectModel("MirageShot", loop=False)
+    add_mirage_shot(model)
+    return build_show(model, "kMirageShotSec")
+
+
+def build_oil_pool() -> bytes:
+    """Spilt oil, radius 100: a black patch with an uneven edge, a slow sheen of brown and violet on it and slick lumps where it is thick. Origin on the floor."""
+    model = EffectModel("OilPool", loop=True)
+    model.layer("Pool", solid_fill(make_drift(104.0, 1.0, 3.0, 5, spokes=80, uneven=0.04)), GLOW, duration=3.0, strength=0.03, tint=(0.05, 0.035, 0.02), cover=True, lit=0.3, soft=2.0, alpha=steady(3.0, 0.94))
+    model.layer("Thick", raised(solid_fill(make_drift(84.0, 1.0, 2.0, 11, spokes=60, uneven=0.05)), 0.8), GLOW, duration=3.0, strength=0.02, tint=(0.02, 0.015, 0.01), cover=True, lit=0.2, soft=2.0, alpha=steady(3.0, 0.8))
+    for part, (radius, tint, turn, seed) in enumerate(((94.0, (0.80, 0.56, 0.26), 9.0, 4), (78.0, (0.48, 0.34, 0.72), 12.0, 13), (60.0, (0.30, 0.52, 0.50), 10.0, 27))):
+        model.layer(f"Sheen{part}", raised(make_drift(radius, 2.4 + 0.3 * part, 1.6, seed, uneven=0.6), 0.0), SWIRL, duration=turn, strength=0.62, tint=tint, soft=2.0, alpha=pulse(turn, 0.45, 0.8), spin=(0.0, 0.0, 1.0 - 2.0 * (part % 2)))
+    blobs = []
+    for i, (a, r, e) in enumerate(scatter(16, 7)):
+        blobs.append(shifted(make_uv_sphere(4.0 + 5.0 * e, 6, 10, WHITE, (1.0, 1.0), 0.0), (math.cos(a) * 82.0 * r, math.sin(a) * 82.0 * r, -1.6 - 2.0 * e)))
+    model.layer("Blobs", merged(blobs), GLOW, duration=3.0, strength=0.05, tint=(0.05, 0.035, 0.02), cover=True, solid=True, lit=0.4, alpha=steady(3.0))
+    model.layer("Gloss", merged(blobs), GLOW, duration=3.0, strength=0.9, tint=(0.86, 0.66, 0.40), rim=True, alpha=steady(3.0, 0.8), scale=[(0.0, 1.004), (3.0, 1.004)])
+    return model.build()
+
+
+def build_oil_coat() -> bytes:
+    """A body covered in oil, radius 26 and 110 tall: black runs slide down it and drip, with a brown gloss. Origin at the feet."""
+    model = EffectModel("OilCoat", loop=True)
+    for part, (length, seed) in enumerate(((1.8, 5), (1.4, 12))):
+        rng = random.Random(seed)
+        runs, glosses = [], []
+        for i in range(9):
+            a, z, long, w = (i + rng.random()) / 9.0 * math.tau, rng.uniform(46.0, 102.0), rng.uniform(24.0, 46.0), rng.uniform(3.4, 6.0)
+            x, y = math.cos(a) * 20.0, math.sin(a) * 20.0
+            runs.append(make_spear((x, y, z), (x * 1.08, y * 1.08, z - long), w * 1.6, full=0.88))
+            glosses.append(make_spear((x * 1.05, y * 1.05, z - 3.0), (x * 1.12, y * 1.12, z - long * 0.94), w * 0.36, full=0.9))
+        keys, fall = [(0.0, 0.0), (length * 0.2, 1.0), (length * 0.8, 1.0), (length, 0.0)], [(0.0, (0.0, 0.0, 6.0)), (length, (0.0, 0.0, -22.0))]
+        model.layer(f"Runs{part}", merged(runs), GLOW, duration=length, strength=0.03, tint=(0.04, 0.028, 0.016), cover=True, lit=0.3, alpha=keys, move=fall)
+        model.layer(f"Gloss{part}", merged(glosses), GLOW, duration=length, strength=0.38, tint=(0.80, 0.56, 0.30), alpha=[(t, 0.7 * v) for t, v in keys], move=fall)
+        drops = merged([make_spear((math.cos(a) * r, math.sin(a) * r, z), (math.cos(a) * r, math.sin(a) * r, z - 11.0), 5.0, full=0.8) for a, r, z in ((rng.random() * math.tau, rng.uniform(16.0, 28.0), rng.uniform(20.0, 70.0)) for _ in range(7))])
+        model.layer(f"Drops{part}", drops, GLOW, duration=length * 0.5, strength=0.03, tint=(0.04, 0.028, 0.016), cover=True, lit=0.3, alpha=[(0.0, 0.0), (length * 0.1, 1.0), (length * 0.45, 1.0), (length * 0.5, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (length * 0.25, (0.0, 0.0, -10.0)), (length * 0.5, (0.0, 0.0, -48.0))])
+    model.layer("Pool", solid_fill(make_drift(36.0, 1.0, 2.0, 6, uneven=0.05)), GLOW, duration=2.0, strength=0.03, tint=(0.05, 0.035, 0.02), cover=True, lit=0.3, soft=2.0, alpha=steady(2.0, 0.9))
+    return model.build()
+
+
+def build_whisper_link() -> bytes:
+    """The bond of a cursed whisper, 200 along +Y from the origin: threads of dark smoke with a violet gleam that writhe between two bodies, with a pulse that runs down them."""
+    model = EffectModel("WhisperLink", loop=False)
+    end = SHOW_SEC["kWhisperLinkSec"]
+    threads = [[(7.0 * (1 + i % 2) * math.sin(math.pi * t) * math.cos(9.0 * t + 2.1 * i), 200.0 * t, 7.0 * (1 + i % 2) * math.sin(math.pi * t) * math.sin(7.0 * t + 1.7 * i) - 10.0 * math.sin(math.pi * t)) for t in (k / 24.0 for k in range(25))] for i in range(4)]
+    keys = [(0.0, 0.0), (0.12, 1.0), (end * 0.65, 0.8), (end, 0.0)]
+    model.layer("Shade", merged([make_bolt_ribbon(p, 15.0, fade_in=0.1, fade_out=0.1) for p in threads]), GLOW, duration=end, strength=0.05, tint=(0.06, 0.02, 0.12), cover=True, lit=0.0, alpha=[(t, 0.75 * v) for t, v in keys], spin=(0.0, 0.25, 0.0))
+    model.layer("Glow", merged([make_bolt_ribbon(p, 9.0, fade_in=0.1, fade_out=0.1) for p in threads]), GLOW, duration=end, strength=0.30, tint=WHISPER, alpha=keys, spin=(0.0, 0.25, 0.0))
+    model.layer("Core", merged([make_bolt_ribbon(p, 2.4, fade_in=0.1, fade_out=0.1) for p in threads]), GLOW, duration=end, strength=0.70, tint=paled(WHISPER, 0.25), alpha=keys, spin=(0.0, 0.25, 0.0))
+    model.layer("Pulse", merged([make_glow_at((0.0, 0.0, 0.0), 16.0), make_spear((0.0, -40.0, 0.0), (0.0, 8.0, 0.0), 9.0, full=0.85)]), GLOW, duration=end, strength=0.75, tint=paled(WHISPER, 0.30), alpha=keys, move=[(0.0, (0.0, 14.0, 0.0)), (end, (0.0, 190.0, 0.0))])
+    return build_show(model, "kWhisperLinkSec")
+
+
+def build_stance_ring(blood: bool = False) -> bytes:
+    """A blade held ready, radius 60: two bright lines of steel that chase each other round the knees over a faint ring on the floor. After a strike that drew blood they run red. Origin on the floor."""
+    model = EffectModel("StanceRingBlood" if blood else "StanceRing", loop=True)
+    bright, air, floor = ((1.0, 0.20, 0.14), (0.62, 0.10, 0.08), (0.86, 0.08, 0.05)) if blood else ((1.0, 0.92, 0.76), STEEL, (1.0, 0.84, 0.56))
+    edge = lambda z, r, start: make_sweep(((r - 1.2, z), (r, z + 0.4), (r + 1.2, z)), start, -0.30, head=0.03, power=1.2, steps=26)
+    model.layer("Lines", merged([edge(24.0, 58.0, 0.0), edge(24.0, 58.0, 0.5), edge(40.0, 50.0, 0.25), edge(40.0, 50.0, 0.75)]), GLOW, duration=1.1, strength=2.2, tint=bright, soft=3.0, alpha=steady(1.1), spin=(0.0, 0.0, 1.0))
+    add_gusts(model, "Air", make_gusts(4, 57.0, 28.0, 19.0, 6, turns=(0.24, 0.38), rise=7.0, thin=0.6, play=0.16), tint=air, strength=1.05, soft=5.0, line=0.35, duration=1.1, alpha=steady(1.1), spin=(0.0, 0.0, 1.0))
+    model.layer("Floor", torn_ring(make_ring(51.0, 61.0, 2.0, 0.3), 4), GLOW, duration=1.6, strength=0.7, tint=floor, soft=2.0, alpha=pulse(1.6, 0.55, 1.0))
+    model.layer("Dust", lifted(make_puffs(8, 50.0, 26.0, 5, squash=0.4, tip=0.3, flat=3), 6.0), SMOKE, duration=1.6, strength=1.0, tint=(0.60, 0.55, 0.47), soft=6.0, cover=True, lit=0.9, haze=True, alpha=pulse(1.6, 0.20, 0.36), spin=(0.0, 0.0, 0.5))
+    return model.build()
+
+
+def build_vortex_blade() -> bytes:
+    """One blade drawn out of Blade Vortex: a leaf-shaped knife of cold steel flying point first along +Y, with a bent streak behind it. Origin in the middle of the blade, 46 long."""
+    model = EffectModel("VortexBlade", loop=True)
+    knife = Carved()
+    steel, edge, grip = (126, 132, 142), (206, 214, 226), (62, 50, 44)
+    knife.tube(steel, (0.0, -8.0, 0.0, 4.0, 1.5), (0.0, 4.0, 0.0, 5.6, 1.7), (0.0, 16.0, 0.0, 4.2, 1.3), (0.0, 26.0, 0.0, 0.4, 0.3), sides=4, phase=0.0)
+    knife.tube(edge, (5.0, -7.0, 0.0, 0.9, 0.7), (6.6, 4.0, 0.0, 0.9, 0.7), (4.6, 17.0, 0.0, 0.7, 0.6), (0.0, 27.0, 0.0, 0.3), sides=4)
+    knife.tube(edge, (-5.0, -7.0, 0.0, 0.9, 0.7), (-6.6, 4.0, 0.0, 0.9, 0.7), (-4.6, 17.0, 0.0, 0.7, 0.6), (0.0, 27.0, 0.0, 0.3), sides=4)
+    knife.tube(grip, (0.0, -20.0, 0.0, 1.9), (0.0, -8.0, 0.0, 1.9), sides=6)
+    knife.tube(steel, (-7.0, -8.0, 0.0, 1.5), (7.0, -8.0, 0.0, 1.5), sides=5)
+    knife.hang(model, "Knife", 1.0, STEEL_MATTER, alpha=steady(1.0))
+    trail = [(0.0036 * (y - 20.0) ** 2, y, 0.0) for y in (20.0, 4.0, -14.0, -34.0, -56.0, -80.0)]
+    model.layer("Streak", make_bolt_ribbon(trail, 5.0, fade_in=0.05, fade_out=0.75), GLOW, duration=1.0, strength=1.5, tint=(0.74, 1.0, 0.80), soft=3.0, alpha=steady(1.0))
+    model.layer("Air", make_bolt_ribbon(trail, 17.0, fade_in=0.05, fade_out=0.8), GLOW, duration=1.0, strength=0.42, tint=NIGHT, soft=5.0, alpha=steady(1.0))
+    model.layer("Glint", make_glow_at((0.0, 20.0, 0.0), 20.0), GLOW, duration=0.6, strength=1.0, tint=(0.88, 1.0, 0.88), alpha=pulse(0.6, 0.45, 1.0))
+    return model.build()
+
+
+def build_frost_nock() -> bytes:
+    """A shard of ice is set on the bow: frost gathers at the arrow, closes into a point and rings. Origin in the chest, aimed along +Y."""
+    model = EffectModel("FrostNock", loop=False)
+    end, hit, point = SHOW_SEC["kFrostNockSec"], 0.20, (0.0, 60.0, 0.0)
+    shards = merged([make_splinter(tuple(c * 34.0 for c in d), tuple(-c for c in d), (d[1], -d[0], 0.2), 17.0, 2.6, 1.6, 0.3, bright=ICE_LIGHT, dark=ICE_DARK) for d in sphere_directions(12, -0.8, 0.9, 5)])
+    model.body("Shards", shards, ICE_MATTER, duration=hit + 0.02, at=point, alpha=[(0.0, 0.0), (0.03, 1.0), (hit, 1.0), (hit + 0.02, 0.0)], scale=[(0.0, 1.2), (hit, 0.15), (hit + 0.02, 0.1)])
+    head = merged([make_splinter((0.0, 66.0, 0.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 46.0, 5.0, 3.4, 0.4, bright=ICE_LIGHT, dark=ICE_DARK), make_splinter((3.0, 56.0, 2.0), (0.16, 1.0, 0.1), (0.0, 0.0, 1.0), 24.0, 3.0, 2.0, 0.2, bright=ICE_LIGHT, dark=ICE_DARK), make_splinter((-3.0, 54.0, -2.0), (-0.18, 1.0, -0.1), (0.0, 0.0, 1.0), 22.0, 2.8, 1.8, 0.7, bright=ICE_LIGHT, dark=ICE_DARK)])
+    model.body("Head", head, ICE_MATTER, duration=end, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (end - 0.15, 1.0), (end, 0.0)])
+    model.layer("Flash", merged([shifted(make_star(13, 44.0, 3.4, 7), point), make_glow_at(point, 60.0)]), GLOW, duration=0.42, strength=1.6, tint=RIME, soft=4.0, alpha=[(0.0, 0.0), (hit - 0.02, 0.0), (hit, 1.0), (0.28, 0.4), (0.42, 0.0)])
+    model.layer("Ring", tipped_over(make_ring(20.0, 27.0, 0.0, 0.6, segments=36)), GLOW, duration=0.48, strength=1.6, tint=RIME, at=point, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.01, 1.0), (0.48, 0.0)], scale=[(0.0, 0.2), (hit, 0.2), (0.32, 1.1), (0.48, 1.5)])
+    model.layer("Mist", shifted(make_puffs(8, 18.0, 44.0, 5), (0.0, 48.0, 0.0)), SMOKE, duration=end, strength=1.5, tint=SNOW_FOG, cover=True, lit=0.5, haze=True, soft=6.0, alpha=[(0.0, 0.0), (hit, 0.5), (0.4, 0.35), (end, 0.0)], scale=[(0.0, 1.1), (hit, 0.8), (end, 1.2)])
+    model.layer("Snow", shifted(make_spark_debris_cloud(20, 6.0, 40.0, -28.0, 28.0, 4.0, 1.9, WHITE, WHITE, 9), point), SPARKS, duration=end, strength=2.4, tint=RIME, alpha=[(0.0, 0.0), (hit, 0.0), (hit + 0.02, 1.0), (0.5, 0.8), (end, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, -16.0))])
+    return build_show(model, "kFrostNockSec")
+
+
+# Emerald for the blades of the Shadow, violet once they are thrown out of the dark, orange where steel meets steel.
+DIRK, DIRK_LIGHT = (0.46, 0.22, 1.0), (0.80, 0.66, 1.0)
+
+
+def build_knife_shadow() -> bytes:
+    """A knife thrown from ambush: the blade itself is only a violet outline round something black, and it drags dark threads behind it. Origin in the middle of the blade, 46 long, point along +Y."""
+    model = EffectModel("KnifeShadow", loop=True)
+    outline = [make_flat_line([(s * x, y) for x, y in ((0.0, 27.0), (4.6, 17.0), (6.6, 4.0), (5.0, -7.0), (7.0, -8.0), (1.8, -9.0), (1.8, -21.0))], 2.2, fade_in=0.02, fade_out=0.1) for s in (-1.0, 1.0)]
+    blade = make_spear((0.0, -20.0, 0.0), (0.0, 28.0, 0.0), 11.0, full=0.6)
+    model.layer("Dark", blade, GLOW, duration=1.0, strength=0.05, tint=(0.05, 0.02, 0.12), cover=True, lit=0.0, alpha=steady(1.0))
+    model.layer("Outline", merged([*outline, *(rolled(part, math.pi / 2) for part in outline)]), GLOW, duration=1.0, strength=2.0, tint=DIRK_LIGHT, alpha=steady(1.0))
+    model.layer("Heart", blade, GLOW, duration=0.4, strength=0.55, tint=DIRK, soft=3.0, alpha=pulse(0.4, 0.7, 1.0))
+    trails = [[(w * math.sin(0.05 * y + turn), y, w * math.cos(0.043 * y + turn)) for y in (14.0, 0.0, -16.0, -34.0, -54.0, -76.0, -100.0)] for w, turn in ((2.0, 0.0), (5.0, 2.1), (5.0, 4.2))]
+    model.layer("Shade", merged([make_bolt_ribbon(path, 13.0, fade_in=0.1, fade_out=0.8) for path in trails]), GLOW, duration=1.0, strength=0.05, tint=(0.04, 0.02, 0.09), cover=True, lit=0.0, soft=4.0, alpha=steady(1.0, 0.7), spin=(0.0, 1.0, 0.0))
+    model.layer("Threads", merged([make_bolt_ribbon(path, 3.0, fade_in=0.05, fade_out=0.8) for path in trails]), GLOW, duration=1.0, strength=1.2, tint=DIRK, soft=3.0, alpha=steady(1.0), spin=(0.0, 1.0, 0.0))
+    return model.build()
+
+
+def build_knife_hit(dark: bool = False) -> bytes:
+    """A thrown knife strikes, +Y on through the target: a needle flash, orange splinters of steel and a thin emerald ring. From ambush all of it is violet and smoke bursts out. Reach about 60."""
+    model = EffectModel("KnifeHitShadow" if dark else "KnifeHit", loop=False)
+    end = SHOW_SEC["kKnifeHitSec"]
+    light, air, spark = (DIRK_LIGHT, DIRK, DIRK_LIGHT) if dark else (NIGHT_LIGHT, NIGHT, (1.0, 0.52, 0.22))
+    model.layer("Needles", merged([make_star(9, 40.0, 1.7, 5), make_glow_ball(20.0, 20.0, 0.0), make_spear((0.0, -44.0, 0.0), (0.0, 52.0, 0.0), 4.0, full=0.45)]), GLOW, duration=0.12, strength=2.0, tint=light, soft=3.0, alpha=[(0.0, 0.8), (0.02, 1.0), (0.12, 0.0)])
+    model.layer("Sparks", make_cone_sparks(16, 1.0, 12.0, 58.0, 7.0, 1.5, 7, lift=0.25), SPARKS, duration=end, strength=2.6, tint=spark, alpha=[(0.0, 0.0), (0.02, 1.0), (0.2, 0.7), (end, 0.0)],
+                scale=[(0.0, 0.45), (0.10, 0.92), (end, 1.10)], move=[(0.0, (0.0, 0.0, 0.0)), (0.12, (0.0, 0.0, 2.0)), (end, (0.0, 0.0, -22.0))])
+    lines, streaks = make_gusts(4, 30.0, 0.0, 13.0, 9, turns=(0.16, 0.30), rise=4.0, thin=0.6, play=0.12, flare=-6.0)
+    add_gusts(model, "Ring", (tipped_over(lines), tipped_over(streaks)), tint=air, strength=1.3, soft=4.0, line=0.8, duration=0.28, alpha=[(0.0, 0.0), (0.02, 1.0), (0.12, 0.6), (0.28, 0.0)], scale=[(0.0, 0.3), (0.07, 0.85), (0.28, 1.15)])
+    if dark:
+        model.layer("Smoke", make_puffs(6, 14.0, 34.0, 8, squash=0.8), SMOKE, duration=end, strength=1.4, tint=(0.11, 0.08, 0.17), cover=True, lit=0.4, haze=True, soft=7.0, alpha=[(0.0, 0.0), (0.05, 0.8), (0.2, 0.5), (end, 0.0)], scale=[(0.0, 0.5), (0.12, 1.0), (end, 1.35)])
+    return build_show(model, "kKnifeHitSec")
+
+
+FRESH_BLOOD = (0.80, 0.035, 0.028)  # In the air and in the light. GORE is what has soaked in.
+
+
+def make_side_splash(count: int, start: float, length: tuple[float, float], width: tuple[float, float], spread: float, seed: int, *, rows: int, turn: float = 0.35) -> Mesh:
+    """Liquid torn out to both sides of a cut: cards along X that face along Y, the way the blow came from."""
+    rng = random.Random(seed)
+    meshes = []
+    for i in range(count):
+        side, a = 1.0 if i % 2 else -1.0, rng.uniform(-spread, spread)
+        way = (side * math.cos(a), rng.uniform(-0.25, 0.25), math.sin(a))
+        lean = rng.uniform(-turn, turn)
+        across = (-side * math.sin(a) * math.cos(lean), math.sin(lean), math.cos(a) * math.cos(lean))
+        half, wide, near = 0.5 * rng.uniform(*length), 0.5 * rng.uniform(*width), start * rng.uniform(0.2, 1.0)
+        row = (i * 3 + seed) % rows
+        meshes.append(make_card(tuple(c * (near + half) for c in way), tuple(c * half for c in way), tuple(c * wide for c in across), (0.0, row / rows + 0.01, 1.0, (row + 1) / rows - 0.01), 235, 255))
+    return merged(meshes)
+
+
+def build_hit_mark(kind: str) -> bytes:
+    """The moment a blow lands, for every skill that has no mark of its own: a white-hot heart in the colour of the damage and what the body gives off. Origin in the wound, +Y the way of the blow, reach about 70.
+
+    Cut and Crush draw blood. Hard is a body without any: bone, metal, stone, chitin. These three flash in straight needles, the way a weapon does.
+    An element has no needles. Fire throws flames back, cold bursts into splinters and a ring of frost, lightning only forks, chaos curls.
+    """
+    model = EffectModel(f"Hit{kind}", loop=False)
+    end = SHOW_SEC["kHitMarkSec"]
+    core, air = {"Cut": ((1.0, 0.86, 0.80), (1.0, 0.09, 0.06)), "Crush": ((1.0, 0.86, 0.80), (1.0, 0.09, 0.06)), "Hard": ((1.0, 0.92, 0.78), (1.0, 0.56, 0.26)), "Fire": ((1.0, 0.84, 0.56), (1.0, 0.44, 0.14)),
+                 "Cold": ((0.90, 0.96, 1.0), (0.40, 0.62, 1.0)), "Lightning": ((0.86, 0.86, 1.0), (0.30, 0.28, 1.0)), "Chaos": ((0.96, 0.86, 1.0), (0.52, 0.16, 0.86))}[kind]
+    long, weapon = kind == "Cut", kind in ("Cut", "Crush", "Hard")
+    needles = [make_glow_ball(34.0, 34.0, 0.0) if weapon else make_glow_ball(74.0, 74.0, 0.0)]
+    if weapon:
+        needles.append(make_star(11 if long else 17, 40.0 if long else 58.0, 4.4, 5))
+        rays = [make_star(13, 66.0 if long else 80.0, 5.0, 18)]
+        if long:  # A blade leaves a line, not a point.
+            needles.append(make_spear((-36.0, 0.0, 0.0), (42.0, 0.0, 0.0), 8.0, full=0.35))
+            rays.append(make_spear((-56.0, 0.0, 0.0), (68.0, 0.0, 0.0), 10.0, full=0.35))
+        model.layer("Rays", merged(rays), GLOW, duration=0.15, strength=1.7, tint=air, soft=6.0, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.15, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.15, 1.1)])
+    if weapon:
+        model.layer("Air", make_glow_ball(150.0, 150.0, 0.0), GLOW, duration=0.16, strength=0.85, tint=air, soft=14.0, haze=True, alpha=[(0.0, 0.8), (0.03, 1.0), (0.08, 0.6), (0.16, 0.0)])
+        model.layer("Needles", merged(needles), GLOW, duration=0.12, strength=2.6, tint=core, soft=6.0, alpha=[(0.0, 1.0), (0.05, 0.9), (0.12, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.12, 0.85)])
+    else:  # No needles carry the flash, so the light itself has to be as large as a weapon's.
+        model.layer("Air", make_glow_ball(230.0, 230.0, 0.0), GLOW, duration=0.26, strength=1.15, tint=air, soft=14.0, haze=True, alpha=[(0.0, 0.8), (0.03, 1.0), (0.12, 0.6), (0.26, 0.0)])
+        model.layer("Heart", merged(needles), GLOW, duration=0.18, strength=3.2, tint=core, soft=6.0, alpha=[(0.0, 1.0), (0.08, 0.9), (0.18, 0.0)], scale=[(0.0, 0.6), (0.03, 1.0), (0.18, 0.8)])
+    fall = [(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 0.0, 5.0)), (0.34, (0.0, 0.0, -12.0)), (end, (0.0, 0.0, -56.0))]
+    if kind in ("Cut", "Crush"):
+        burst = [(0.0, 0.0), (0.02, 0.6), (0.05, 1.0), (0.16, 0.95), (0.36, 0.0)]
+        if long:
+            sheets, streams = make_side_splash(8, 6.0, (44.0, 74.0), (18.0, 32.0), 0.26, 4, rows=2), make_side_splash(9, 12.0, (56.0, 92.0), (12.0, 20.0), 0.42, 9, rows=4)
+        else:
+            sheets, streams = make_gouts(13, 52.0, 34.0, 4.0, 2, 3, low=-0.6, high=0.9), make_gouts(13, 74.0, 18.0, 8.0, 4, 11, low=-0.5, high=0.95)
+        model.layer("Sheets", sheets, LIQUID, duration=0.36, strength=1.5, tint=FRESH_BLOOD, soft=4.0, cover=True, lit=0.45, alpha=burst, scale=[(0.0, 0.35), (0.05, 0.85), (0.12, 1.0), (0.36, 1.12)])
+        model.layer("Streams", streams, STREAMS, duration=0.44, strength=2.2, tint=FRESH_BLOOD, soft=4.0, cover=True, lit=0.45, alpha=[*burst[:-1], (0.26, 0.7), (0.44, 0.0)], scale=[(0.0, 0.30), (0.06, 0.80), (0.14, 1.0), (0.44, 1.18)],
+                    move=[(0.0, (0.0, 0.0, 0.0)), (0.14, (0.0, 2.0, 1.0)), (0.44, (0.0, 6.0, -16.0))])
+        drops = merged([make_drops(16 if long else 24, 16.0, 70.0, 6.4, 7, low=-0.5), make_cone_sparks(10, 1.4, 18.0, 74.0, 6.0, 3.2, 11, lift=0.25)])
+        model.layer("Drops", drops, DROPS, duration=end, strength=1.7, tint=FRESH_BLOOD, soft=2.0, cover=True, lit=0.6, alpha=[(0.0, 0.0), (0.03, 1.0), (0.42, 0.9), (end, 0.0)], scale=[(0.0, 0.30), (0.10, 0.90), (end, 1.15)], move=fall)
+        return build_show(model, "kHitMarkSec")
+    if kind in ("Hard", "Lightning"):
+        sparks = make_cone_sparks(18, 2.4, 14.0, 72.0, 8.0, 2.0, 6, lift=0.25)
+        model.layer("Sparks", sparks, SPARKS, duration=end, strength=2.7, tint=paled(air, 0.35), alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.8), (end, 0.0)], scale=[(0.0, 0.25), (0.08, 0.85), (end, 1.2)], move=fall)
+    if kind == "Hard":
+        model.layer("Dust", make_puffs(9, 20.0, 46.0, 8), SMOKE, duration=end, strength=1.6, tint=(0.60, 0.56, 0.50), cover=True, lit=0.9, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.06, 0.6), (0.24, 0.4), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.4)])
+    elif kind == "Fire":
+        for part, (count, long_, wide, seed, last) in enumerate(((13, 84.0, 46.0, 7, 0.30), (9, 62.0, 38.0, 19, 0.44))):
+            model.layer(f"Licks{part}", make_licks(count, 6.0, long_, wide, seed, low=-0.5), LICKS, duration=last, strength=1.8, tint=(1.0, 0.62, 0.26), soft=6.0,
+                        alpha=[(0.0, 0.0), (0.02 + part * 0.05, 1.0), (last * 0.6, 0.8), (last, 0.0)], scale=[(0.0, 0.25), (0.05 + part * 0.05, 0.9), (last, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (last, (0.0, -6.0, 14.0))])
+        model.layer("Balls", make_fireballs(10, 30.0, 66.0, 5), FIREBALL, duration=0.42, strength=1.5, tint=(1.0, 0.66, 0.30), soft=8.0, haze=True, alpha=[(0.0, 0.0), (0.03, 1.0), (0.16, 0.75), (0.42, 0.0)], scale=[(0.0, 0.3), (0.07, 0.9), (0.42, 1.25)], move=[(0.0, (0.0, 0.0, 0.0)), (0.42, (0.0, 0.0, 16.0))])
+        model.layer("Embers", make_spark_debris_cloud(22, 12.0, 62.0, -30.0, 44.0, 7.0, 2.4, WHITE, (255, 255, 255, 210), 5), SPARKS, duration=end, strength=2.6, tint=(1.0, 0.60, 0.24), alpha=[(0.0, 0.0), (0.03, 1.0), (0.36, 0.85), (end, 0.0)], scale=[(0.0, 0.25), (0.10, 0.9), (end, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 12.0))])
+    elif kind == "Cold":
+        splinters = merged([make_splinter(tuple(c * reach for c in d), d, (d[1], -d[0], 0.2), size, size * 0.15, size * 0.09, 0.3, bright=ICE_LIGHT, dark=ICE_DARK)
+                            for n, d in enumerate(sphere_directions(18, -0.7, 0.95, 11)) for reach, size in ((36.0 + 18.0 * (n * 5 % 7) / 7.0, 18.0 + 15.0 * (n * 3 % 5) / 5.0),)])
+        model.body("Splinters", splinters, ICE_MATTER, duration=end, alpha=[(0.0, 1.0), (0.36, 1.0), (end, 0.0)], scale=[(0.0, 0.25), (0.06, 0.85), (0.16, 1.15), (end, 1.55)], move=fall)
+        model.layer("Ring", tipped_over(torn_ring(make_ring(46.0, 64.0, 0.0, 0.5, segments=40), 3)), GLOW, duration=0.26, strength=2.0, tint=RIME, soft=4.0, alpha=[(0.0, 0.0), (0.02, 1.0), (0.12, 0.6), (0.26, 0.0)], scale=[(0.0, 0.25), (0.06, 0.9), (0.26, 1.45)])
+        model.layer("Snow", make_puffs(9, 26.0, 60.0, 8), SMOKE, duration=end, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.7, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.7), (0.24, 0.45), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.35)])
+        model.layer("Flecks", make_drops(30, 18.0, 88.0, 6.0, 5, low=-0.4), SPARKS, duration=end, strength=2.4, tint=RIME, cover=True, lit=0.4, alpha=[(0.0, 0.0), (0.03, 1.0), (0.4, 0.9), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (end, 1.2)], move=fall)
+    elif kind == "Lightning":
+        for part, (seed, first, last) in enumerate(((5, 0.0, 0.12), (13, 0.08, 0.22), (21, 0.18, 0.32))):
+            keys = [(0.0, 0.0), (first + 0.001, 0.0), (first + 0.012, 1.0), ((first + last) * 0.5, 0.6), (last, 0.0)]
+            model.layer(f"Trunks{part}", make_arc_ball(14 - part * 3, 116.0 - part * 14.0, 14.0, seed), GLOW, duration=last, strength=1.5, tint=(0.36, 0.32, 1.0), cover=True, lit=0.0, alpha=keys)
+            model.layer(f"Forks{part}", make_arc_ball(14 - part * 3, 116.0 - part * 14.0, 6.0, seed), GLOW, duration=last, strength=2.8, tint=(0.80, 0.80, 1.0), alpha=keys)
+    elif kind == "Chaos":
+        model.layer("Smoke", make_puffs(9, 24.0, 58.0, 8), SMOKE, duration=end, strength=1.5, tint=(0.20, 0.10, 0.26), cover=True, lit=0.5, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.05, 0.75), (0.24, 0.5), (end, 0.0)], scale=[(0.0, 0.4), (0.12, 1.0), (end, 1.4)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 14.0))])
+        model.layer("Wisps", make_puffs(13, 38.0, 60.0, 5), SMOKE, duration=0.4, strength=2.5, tint=(0.60, 0.22, 0.95), soft=6.0, haze=True, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.4, 0.0)], scale=[(0.0, 0.3), (0.08, 0.95), (0.4, 1.25)])
+        model.layer("Motes", make_drops(20, 14.0, 64.0, 5.0, 5, low=-0.4), SPARKS, duration=end, strength=2.4, tint=(0.74, 0.40, 1.0), alpha=[(0.0, 0.0), (0.03, 1.0), (0.36, 0.8), (end, 0.0)], scale=[(0.0, 0.3), (0.10, 0.9), (end, 1.2)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 10.0))])
+    return build_show(model, "kHitMarkSec")
+
+
+def build_knife_throw(dark: bool = False) -> bytes:
+    """The arm lets a fan of knives go: a thin arc swept across the chest and short streaks that leave it. Origin in the chest, +Y ahead."""
+    model = EffectModel("KnifeThrowShadow" if dark else "KnifeThrow", loop=False)
+    end = SHOW_SEC["kKnifeThrowSec"]
+    light, air = (DIRK_LIGHT, DIRK) if dark else (NIGHT_LIGHT, NIGHT)
+    model.layer("Edge", merged([make_crescent(50.0, 3.4, 0.25, 0.36, tall=2.0), make_fine_cuts(3, 50.0, 0.25, 0.34, width=1.3, depth=13.0)]), GLOW, duration=0.16, strength=2.2, tint=light, spin=(0.0, 0.0, 0.06), alpha=[(0.0, 0.5), (0.02, 1.0), (0.07, 0.7), (0.16, 0.0)])
+    model.layer("Air", make_crescent(49.0, 24.0, 0.25, 0.38, tall=8.0, grain=(0.05, 0.40, 0.0, 1.0)), SWIRL, duration=end, strength=1.5, tint=air, soft=5.0, spin=(0.0, 0.0, 0.08), alpha=[(0.0, 0.3), (0.03, 1.0), (0.12, 0.5), (end, 0.0)], scale=[(0.0, 0.96), (end, 1.12)])
+    streaks = [tinted(make_spear((math.sin(a) * near, math.cos(a) * near, z), (math.sin(a) * far, math.cos(a) * far, z), 1.7, full=0.8), *(0.5 + 0.5 * e,) * 3)
+               for i, (_, r, e) in enumerate(scatter(9, 4)) for a, near, far, z in ((math.radians(-26.0 + 6.5 * i), 40.0 + 12.0 * r, 78.0 + 34.0 * e, 7.0 * math.sin(2.4 * i)),)]
+    model.layer("Streaks", merged(streaks), GLOW, duration=0.18, strength=1.6, tint=light, alpha=[(0.0, 0.0), (0.03, 1.0), (0.09, 0.6), (0.18, 0.0)], move=[(0.0, (0.0, -16.0, 0.0)), (0.18, (0.0, 26.0, 0.0))])
+    if dark:
+        arc = [(math.cos(a) * 44.0, math.sin(a) * 44.0) for a in ((0.09 + 0.32 * k / 5.0) * math.tau for k in range(6))]
+        model.layer("Smoke", merged([shifted(make_puffs(2, 5.0, 27.0, 4 + i, squash=0.8), (x, y, 0.0)) for i, (x, y) in enumerate(arc)]), SMOKE, duration=end, strength=1.4, tint=(0.11, 0.08, 0.17), cover=True, lit=0.4, haze=True, soft=7.0,
+                    alpha=[(0.0, 0.0), (0.04, 0.8), (0.16, 0.5), (end, 0.0)], scale=[(0.0, 0.92), (end, 1.2)])
+    return build_show(model, "kKnifeThrowSec")
+
+
+def build_shadow_burst() -> bytes:
+    """Darkness that was held in one place lets go, radius 100 on the floor: black smoke and violet threads thrown outwards, low and flat. Origin at the feet."""
+    model = EffectModel("ShadowBurst", loop=False)
+    end = SHOW_SEC["kShadowBurstSec"]
+    model.layer("Flash", merged([make_star(13, 62.0, 2.6, 7), make_glow_ball(52.0, 52.0, 0.0)]), GLOW, duration=0.18, strength=1.6, tint=DIRK_LIGHT, soft=5.0, at=(0.0, 0.0, 42.0), alpha=[(0.0, 0.7), (0.03, 1.0), (0.18, 0.0)], scale=[(0.0, 0.4), (0.05, 1.0), (0.18, 1.2)])
+    threads = []
+    for i, (a, r, e) in enumerate(scatter(26, 6)):
+        near, far, bend = 14.0 + 40.0 * r * e, 52.0 + 46.0 * r, 0.9 * (e - 0.5)
+        threads.append([(math.cos(a + bend * k + 0.10 * math.sin(9.0 * k + i)) * (near + (far - near) * k), math.sin(a + bend * k + 0.10 * math.sin(9.0 * k + i)) * (near + (far - near) * k),
+                         7.0 + (4.0 + 9.0 * e) * math.sin(math.pi * k) + 3.0 * math.sin(7.0 * k + 2.0 * i)) for k in (j / 8.0 for j in range(9))])
+    keys = [(0.0, 0.0), (0.04, 1.0), (0.24, 0.7), (0.55, 0.0)]
+    grow_out = [(0.0, 0.20), (0.10, 0.80), (0.55, 1.0)]
+    model.layer("Shade", merged([make_bolt_ribbon(path, 9.0, fade_in=0.3, fade_out=0.5) for path in threads]), GLOW, duration=0.55, strength=0.05, tint=(0.05, 0.02, 0.11), cover=True, lit=0.0, soft=5.0, alpha=keys, scale=grow_out)
+    model.layer("Threads", merged([tinted(make_bolt_ribbon(path, 1.5 + 1.6 * ((i * 0.382) % 1.0), fade_in=0.3, fade_out=0.5), *(0.45 + 0.55 * ((i * 0.618) % 1.0),) * 3) for i, path in enumerate(threads)]), GLOW, duration=0.55, strength=1.7, tint=DIRK, alpha=keys, scale=grow_out)
+    add_gusts(model, "Wave", make_gusts(8, 92.0, 10.0, 20.0, 7, turns=(0.12, 0.24), rise=6.0, thin=0.7, play=0.12), tint=DIRK, strength=1.2, soft=6.0, line=0.7, duration=0.42, alpha=[(0.0, 0.0), (0.03, 1.0), (0.18, 0.6), (0.42, 0.0)], scale=[(0.0, 0.15), (0.10, 0.75), (0.42, 1.04)], spin=(0.0, 0.0, 0.05))
+    model.layer("Smoke", lifted(make_puffs(14, 44.0, 62.0, 11, squash=0.45), 24.0), SMOKE, duration=end, strength=1.5, tint=(0.10, 0.075, 0.15), cover=True, lit=0.4, haze=True, soft=10.0, alpha=[(0.0, 0.0), (0.06, 0.85), (0.35, 0.5), (end, 0.0)], scale=[(0.0, 0.35), (0.14, 0.9), (end, 1.25)])
+    return build_show(model, "kShadowBurstSec")
+
+
+def build_shade_rise() -> bytes:
+    """A shade is left standing: smoke pours up from the floor into the shape of a body, held together by a few emerald threads. Origin at the feet, 120 tall."""
+    model = EffectModel("ShadeRise", loop=False)
+    end = SHOW_SEC["kShadeRiseSec"]
+    for part, (z, wide, size, seed) in enumerate(((16.0, 26.0, 46.0, 4), (52.0, 17.0, 42.0, 9), (88.0, 13.0, 34.0, 15))):
+        begin = 0.07 * part
+        model.layer(f"Smoke{part}", lifted(make_puffs(7, wide, size, seed, squash=1.0), z), SMOKE, duration=end, strength=1.6, tint=(0.085, 0.125, 0.105), cover=True, lit=0.45, haze=True, soft=8.0, spin=(0.0, 0.0, 0.18),
+                    alpha=[(0.0, 0.0), *([(begin, 0.0)] if begin else []), (begin + 0.12, 0.9), (0.5, 0.65), (end, 0.0)], move=[(0.0, (0.0, 0.0, -22.0)), (begin + 0.22, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 9.0))], scale=[(0.0, 0.8), (end, 1.12)])
+    helix = [[(math.cos(a0 + 3.6 * k) * (30.0 - 15.0 * k), math.sin(a0 + 3.6 * k) * (30.0 - 15.0 * k), 6.0 + 112.0 * k) for k in (j / 12.0 for j in range(13))] for a0 in (0.0, 2.2, 4.1)]
+    model.layer("Threads", merged([make_bolt_ribbon(path, 2.4, fade_in=0.25, fade_out=0.35) for path in helix]), GLOW, duration=0.65, strength=1.5, tint=NIGHT, soft=3.0, spin=(0.0, 0.0, 0.45), alpha=[(0.0, 0.0), (0.10, 1.0), (0.35, 0.7), (0.65, 0.0)], move=[(0.0, (0.0, 0.0, -14.0)), (0.65, (0.0, 0.0, 10.0))])
+    add_gusts(model, "Foot", make_gusts(6, 40.0, 7.0, 15.0, 5, turns=(0.16, 0.30), rise=4.0, thin=0.6, play=0.15), tint=NIGHT, strength=0.8, soft=5.0, line=0.5, duration=0.45, alpha=[(0.0, 0.0), (0.05, 1.0), (0.2, 0.5), (0.45, 0.0)], scale=[(0.0, 1.35), (0.45, 0.7)], spin=(0.0, 0.0, 0.2))
+    return build_show(model, "kShadeRiseSec")
+
+
+def build_shade_dash() -> bytes:
+    """A shade cuts through to the far side, 100 along +Y from the origin, chest high: a streak of black smoke with emerald edges."""
+    model = EffectModel("ShadeDash", loop=False)
+    end = SHOW_SEC["kShadeDashSec"]
+    model.layer("Dark", merged([make_spear((x, 0.0, z), (x * 0.6, 102.0, z * 0.8), w, full=0.85) for x, z, w in ((0.0, 14.0, 40.0), (-4.0, -24.0, 30.0))]), GLOW, duration=0.36, strength=0.05, tint=(0.02, 0.05, 0.035), cover=True, lit=0.0, soft=5.0, alpha=[(0.0, 0.9), (0.10, 0.8), (0.36, 0.0)])
+    lines = []
+    for i, (a, r, e) in enumerate(scatter(11, 6)):
+        x, z, begin = math.cos(a) * (5.0 + 13.0 * r), -8.0 + 44.0 * math.sin(a) * (0.3 + 0.7 * r), 22.0 * ((i * 0.382) % 1.0)
+        lines.append(tinted(make_spear((x, begin, z), (x * 0.8, min(104.0, begin + 48.0 + 48.0 * e), z * 0.9), 1.3 + 1.4 * r, full=0.82), *(0.4 + 0.6 * e,) * 3))
+    model.layer("Lines", merged(lines), GLOW, duration=0.20, strength=1.9, tint=NIGHT_LIGHT, alpha=[(0.0, 0.7), (0.02, 1.0), (0.09, 0.6), (0.20, 0.0)], move=[(0.0, (0.0, -8.0, 0.0)), (0.20, (0.0, 8.0, 0.0))])
+    model.layer("Smoke", merged([shifted(make_puffs(3, 8.0, 34.0, 4 + i, squash=0.9), (0.0, 12.0 + 26.0 * i, -6.0)) for i in range(4)]), SMOKE, duration=end, strength=1.4, tint=(0.085, 0.125, 0.105), cover=True, lit=0.4, haze=True, soft=8.0, alpha=[(0.0, 0.0), (0.04, 0.8), (0.2, 0.5), (end, 0.0)], scale=[(0.0, 0.95), (end, 1.1)])
+    return build_show(model, "kShadeDashSec")
+
+
+def build_weapon_cut(dagger: bool = False) -> bytes:
+    """One swing of a sword, or of a dagger: a hair-thin bright edge, the finer lines inside its path and a breath of torn air. Origin at the waist, +Y ahead, radius 100."""
+    model = EffectModel("DaggerCut" if dagger else "BladeCut", loop=False)
+    end = SHOW_SEC["kWeaponCutSec"]
+    light, air = (NIGHT_LIGHT, NIGHT) if dagger else (BLADE_LIGHT, BLADE_EDGE)
+    turns = 0.36 if dagger else 0.46
+    model.layer("Edge", merged([make_crescent(100.0, 5.5, 0.25, turns, tall=2.5), make_fine_cuts(4, 100.0, 0.25, turns - 0.02)]), GLOW, duration=0.17, strength=2.3, tint=light, spin=(0.0, 0.0, 0.05), alpha=[(0.0, 0.6), (0.02, 1.0), (0.07, 0.75), (0.17, 0.0)])
+    model.layer("Sheen", make_crescent(99.0, 40.0, 0.25, turns, tall=7.0, grain=(0.05, 0.40, 0.0, 1.4)), SWIRL, duration=end, strength=1.2, tint=air, soft=5.0, spin=(0.0, 0.0, 0.07), alpha=[(0.0, 0.3), (0.03, 1.0), (0.12, 0.5), (end, 0.0)], scale=[(0.0, 0.98), (end, 1.05)])
+    return build_show(model, "kWeaponCutSec")
+
+
+def build_decay_coat() -> bytes:
+    """Rot that keeps building up on a body: thin violet flames lick up round the chest out of a dark haze. Origin in the chest, reach about 45."""
+    model = EffectModel("DecayCoat", loop=True)
+    model.layer("Haze", make_puffs(9, 20.0, 40.0, 6, squash=1.2), SMOKE, duration=1.6, strength=1.2, tint=(0.09, 0.07, 0.12), cover=True, lit=0.4, haze=True, soft=8.0, spin=(0.0, 0.0, 0.2), alpha=[(0.0, 0.0), (0.5, 0.6), (1.1, 0.5), (1.6, 0.0)], move=[(0.0, (0.0, 0.0, -10.0)), (1.6, (0.0, 0.0, 14.0))])
+    for part, (turn, seed) in enumerate(((0.9, 3), (1.2, 11))):
+        flames = []
+        for i, (a, r, e) in enumerate(scatter(7, seed)):
+            x, y, tall = math.cos(a) * (15.0 + 13.0 * r), math.sin(a) * (15.0 + 13.0 * r), 26.0 + 22.0 * e
+            flames.append(make_bolt_ribbon([(x + 4.0 * math.sin(4.0 * k + a), y + 4.0 * math.cos(3.4 * k + a), -26.0 + 18.0 * r + tall * k) for k in (j / 7.0 for j in range(8))], 5.0, fade_in=0.35, fade_out=0.6))
+        model.layer(f"Flames{part}", merged(flames), GLOW, duration=turn, strength=0.85, tint=WHISPER, soft=4.0, spin=(0.0, 0.0, 0.25 - 0.5 * part), alpha=[(0.0, 0.0), (turn * 0.35, 1.0), (turn * 0.6, 0.8), (turn, 0.0)], move=[(0.0, (0.0, 0.0, -8.0)), (turn, (0.0, 0.0, 20.0))])
+    return model.build()
+
+
 ALL_BUILDERS = (
+    ("knife_shadow.nif", build_knife_shadow),
+    *((f"hit_{kind.lower()}.nif", lambda kind=kind: build_hit_mark(kind)) for kind in ("Cut", "Crush", "Hard", "Fire", "Cold", "Lightning", "Chaos")),
+    ("knife_hit.nif", build_knife_hit),
+    ("knife_hit_shadow.nif", lambda: build_knife_hit(True)),
+    ("knife_throw.nif", build_knife_throw),
+    ("knife_throw_shadow.nif", lambda: build_knife_throw(True)),
+    ("shadow_burst.nif", build_shadow_burst),
+    ("shade_rise.nif", build_shade_rise),
+    ("shade_dash.nif", build_shade_dash),
+    ("blade_cut.nif", build_weapon_cut),
+    ("dagger_cut.nif", lambda: build_weapon_cut(True)),
+    ("decay_coat.nif", build_decay_coat),
+    ("evis_open.nif", build_evis_open),
+    ("evis_mark.nif", build_evis_mark),
+    ("evis_glint.nif", build_evis_glint),
+    ("evis_finish.nif", build_evis_finish),
+    ("evis_pool.nif", build_evis_pool),
+    ("evis_bloom.nif", build_evis_bloom),
+    ("evis_gore.nif", build_evis_gore),
+    ("evis_dash.nif", build_evis_dash),
+    ("evis_dust.nif", build_evis_dust),
+    ("evis_step.nif", build_evis_step),
+    ("evis_burst.nif", build_evis_burst),
+    *((f"evis_ghost_{grip}_{cut}.nif", lambda grip=grip, cut=cut: build_evis_ghost(grip, cut)) for grip in EVIS_STANCES for cut in range(4)),
+    ("evis_zone.nif", build_evis_zone),
+    ("glory_ready.nif", build_glory_ready),
+    ("shadow_slash.nif", build_shadow_slash),
+    ("echo_slash.nif", build_echo_slash),
+    ("remnant_mana.nif", build_remnant_mana),
+    ("remnant_night.nif", build_remnant_night),
+    ("scrap_plates.nif", build_scrap_plates),
+    ("rage_aura.nif", build_rage_aura),
+    ("avatar_flame.nif", build_avatar_flame),
+    ("avatar_rise.nif", build_avatar_rise),
+    ("ember_coat.nif", build_ember_coat),
+    ("drenched.nif", build_drenched),
+    ("vine_over.nif", build_vine_over),
+    ("wind_stage.nif", build_wind_stage),
+    ("ghost_stage.nif", build_ghost_stage),
+    ("living_bomb.nif", build_living_bomb),
+    ("mirage_archer.nif", build_mirage_archer),
+    ("mirage_shot.nif", build_mirage_shot),
+    ("oil_pool.nif", build_oil_pool),
+    ("oil_splash.nif", build_oil_splash),
+    ("oil_coat.nif", build_oil_coat),
+    ("whisper_link.nif", build_whisper_link),
+    ("stance_ring.nif", build_stance_ring),
+    ("stance_ring_blood.nif", lambda: build_stance_ring(True)),
+    ("vortex_blade.nif", build_vortex_blade),
+    ("frost_nock.nif", build_frost_nock),
+    ("spend_frenzy.nif", lambda: build_spend("Frenzy")),
+    ("spend_endurance.nif", lambda: build_spend("Endurance")),
+    ("spend_power.nif", lambda: build_spend("Power")),
+    ("spend_fire.nif", lambda: build_spend("Fire")),
+    ("spend_cold.nif", lambda: build_spend("Cold")),
+    ("spend_lightning.nif", lambda: build_spend("Lightning")),
+    ("sign_parry.nif", lambda: build_sign("Parry")),
+    ("sign_cull.nif", lambda: build_sign("Cull")),
+    ("sign_sense.nif", lambda: build_sign("Sense")),
+    ("sign_grasp.nif", lambda: build_sign("Grasp")),
+    ("sign_prey.nif", lambda: build_sign("Prey")),
+    ("arc_surge_a.nif", lambda: build_arc_surge(5)),
+    ("arc_surge_b.nif", lambda: build_arc_surge(18)),
     ("ball_lightning.nif", build_ball_lightning),
     ("spark_proj.nif", build_spark_proj),
     ("ice_nova.nif", build_ice_nova),
@@ -5213,7 +8339,49 @@ ALL_BUILDERS = (
     ("fire_burst.nif", build_fire_burst),
     ("shock_burst.nif", build_shock_burst),
     ("slam_burst.nif", build_slam_burst),
-    ("arc_bolt.nif", build_arc_bolt),
+    ("arc_bolt.nif", lambda: build_arc_beam(3)),
+    ("arc_bolt_b.nif", lambda: build_arc_beam(8)),
+    ("arc_bolt_c.nif", lambda: build_arc_beam(17)),
+    ("arc_hit.nif", build_arc_hit),
+    ("frost_bolt.nif", build_frost_bolt),
+    ("frost_burst.nif", build_frost_burst),
+    ("frost_crust.nif", build_frost_crust),
+    ("ice_rubble.nif", build_ice_rubble),
+    ("dart_puff.nif", build_dart_puff),
+    ("wall_break.nif", build_wall_break),
+    ("comet_fall.nif", build_comet_fall),
+    ("comet_burst.nif", build_comet_burst),
+    ("storm_orb.nif", build_storm_orb),
+    ("storm_ground.nif", build_storm_ground),
+    ("vine.nif", build_vine),
+    ("vine_bind.nif", build_vine_bind),
+    ("vine_bind_b.nif", lambda: build_vine_bind(1)),
+    ("vine_bind_c.nif", lambda: build_vine_bind(2)),
+    ("rend_blades.nif", build_rend_blades),
+    ("buried_blade.nif", build_buried_blade),
+    ("rend_crack.nif", build_rend_crack),
+    ("mana_tempest.nif", build_mana_tempest),
+    ("tornado.nif", build_tornado),
+    ("contagion.nif", build_contagion),
+    ("earth_burst.nif", build_earth_burst),
+    ("shock_ring.nif", build_shock_ring),
+    ("fire_cry.nif", build_fire_cry),
+    ("ember_rock.nif", build_ember_rock),
+    ("fire_streak.nif", build_fire_streak),
+    ("snipe_draw.nif", build_snipe_draw),
+    ("breaker_hit.nif", build_breaker_hit),
+    ("armour_shatter.nif", build_armour_shatter),
+    ("comet_fall_fire.nif", lambda: build_comet_fall(burning=True)),
+    ("frost_streak.nif", lambda: build_fire_streak(cold=True)),
+    ("tornado_fire.nif", lambda: build_tornado_element(False)),
+    ("tornado_cold.nif", lambda: build_tornado_element(True)),
+    ("rainfall.nif", build_rainfall),
+    ("conflux_fire.nif", lambda: build_conflux("Fire")),
+    ("conflux_cold.nif", lambda: build_conflux("Cold")),
+    ("conflux_lightning.nif", lambda: build_conflux("Lightning")),
+    ("ice_wall_a.nif", lambda: build_ice_wall(3)),
+    ("ice_wall_b.nif", lambda: build_ice_wall(11)),
+    ("ice_wall_c.nif", lambda: build_ice_wall(26)),
     ("frost_dart.nif", build_frost_dart),
     ("arrow_rain.nif", build_arrow_rain),
     ("hailstorm.nif", build_hailstorm),
@@ -5223,6 +8391,12 @@ ALL_BUILDERS = (
     ("bolt_impact.nif", build_bolt_impact),
     ("storm_spark.nif", build_storm_spark),
     ("storm_charge.nif", build_storm_charge),
+    ("arrow_streak_lightning.nif", lambda: build_arrow_streak("lightning")),
+    ("arrow_streak_cold.nif", lambda: build_arrow_streak("cold")),
+    ("arrow_streak_poison.nif", lambda: build_arrow_streak("poison")),
+    ("bolt_streak.nif", build_bolt_streak),
+    ("bolt_launch.nif", build_bolt_launch),
+    ("ice_puff.nif", build_ice_puff),
     ("poison_burst.nif", build_poison_burst),
     ("poison_ring.nif", build_poison_ring),
     ("ice_after.nif", build_ice_after),
@@ -5244,6 +8418,7 @@ ALL_BUILDERS = (
     ("aura_plague.nif", lambda: build_aura_on("plague")),
     ("aura_gold.nif", lambda: build_aura_on("gold")),
     ("aura_elemental.nif", lambda: build_aura_on("elemental")),
+    ("aura_blood.nif", lambda: build_aura_on("blood")),
     ("meta_flash.nif", build_meta_flash),
     ("iron_shards.nif", build_iron_shards),
     ("iron_nova.nif", build_iron_nova),
@@ -5253,10 +8428,20 @@ ALL_BUILDERS = (
     ("banner_plant.nif", build_banner_plant),
     ("banner_pole.nif", build_banner_pole),
     ("banner_ground.nif", build_banner_ground),
+    *((f"banner_{part}_{kind.lower()}.nif", lambda build=build, kind=kind: build(kind)) for kind in ("Defiance", "Dread")
+      for part, build in (("plant", build_banner_plant), ("pole", build_banner_pole), ("ground", build_banner_ground))),
     ("mark_sigil.nif", build_mark_sigil),
     ("mark_burst.nif", build_mark_burst),
     ("offering_raise.nif", build_offering_raise),
     ("offering_spike.nif", build_offering_spike),
+    ("ravenous_swarm.nif", build_ravenous_swarm),
+    ("skeletal_storm_mage.nif", build_skeletal_storm_mage),
+    ("pounce_wolf.nif", build_pounce_wolf),
+    ("pounce_spirit.nif", build_pounce_spirit),
+    ("wolf_rise.nif", build_wolf_rise),
+    ("pain_offering_spike.nif", build_pain_offering_spike),
+    ("forge_hammer.nif", build_forge_hammer),
+    ("earthen_pillar.nif", build_earthen_pillar),
     ("offering_break.nif", build_offering_break),
     ("offering_aura.nif", build_offering_aura),
     ("tailwind.nif", build_tailwind),
@@ -5291,6 +8476,38 @@ ALL_BUILDERS = (
     ("infused_spark.nif", build_infused_spark),
     ("infused_ball.nif", build_infused_ball),
     ("lodged_dart.nif", build_lodged_dart),
+    ("eviscerate.nif", build_eviscerate),
+    ("engage_riposte.nif", build_engage_riposte),
+    ("sand_disc.nif", build_sand_disc),
+    ("sand_burst.nif", build_sand_burst),
+    ("shock_awe.nif", build_shock_awe),
+    ("rend_dash.nif", build_rend_dash),
+    ("herald_blood.nif", build_herald_blood),
+    ("smoke_screen.nif", build_smoke_screen),
+    ("smoke_cloak.nif", build_smoke_cloak),
+    ("eclipse_on.nif", build_eclipse_on),
+    ("eclipse_sun.nif", build_eclipse_sun),
+    ("whirling_daggers.nif", build_whirling_daggers),
+    ("dagger_dash.nif", build_dagger_dash),
+    ("leap_launch.nif", build_leap_launch),
+    ("leap_land.nif", build_leap_land),
+    ("intimidate.nif", build_intimidate),
+    ("barrage_ready.nif", build_barrage_ready),
+    ("gas_cloud.nif", build_gas_cloud),
+    ("gas_burst.nif", build_gas_burst),
+    ("snipe_ready.nif", build_snipe_ready),
+    ("snipe_burst.nif", build_snipe_burst),
+    ("ice_mark.nif", build_ice_mark),
+    ("ice_mark_burst.nif", build_ice_mark_burst),
+    ("frost_bomb.nif", build_frost_bomb),
+    ("frost_pulse.nif", build_frost_pulse),
+    ("frost_bomb_burst.nif", build_frost_bomb_burst),
+    ("weakness_circle.nif", build_weakness_circle),
+    ("despair_circle.nif", build_despair_circle),
+    ("weakness_hit.nif", lambda: build_curse_hit("WeaknessHit", (EMBER, (0.36, 0.52, 1.0), (0.52, 0.34, 1.0)), (0.22, 0.17, 0.24))),
+    ("despair_hit.nif", lambda: build_curse_hit("DespairHit", ((0.40, 0.20, 1.0), (0.62, 0.24, 1.0), (0.34, 0.26, 1.0)), (0.13, 0.08, 0.24))),
+    ("wind_dance.nif", build_wind_dance),
+    ("ghost_dance.nif", build_ghost_dance),
 )
 
 

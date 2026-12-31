@@ -3,6 +3,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,15 @@ namespace SkyrimPoE::Runtime::ModelEffects
             return true;
         }
 
+        // 이펙트가 보이지 않는 까닭을 로그로 남긴다. 매 장 부르는 자리라 모델마다 한 번만 적는다.
+        void Complain(const char* model, std::string_view why)
+        {
+            static std::mutex mutex;
+            static auto& told = *new std::set<std::string>;
+            std::scoped_lock lock(mutex);
+            if (told.insert(model).second) SKSE::log::warn("이펙트 {}: {}", model, why);
+        }
+
         // 엔진 목록에서 빠져 우리 참조만 남았으면 끝난 이펙트다.
         bool Ended(const RE::NiPointer<RE::BSTempEffectParticle>& effect) { return !effect || effect->GetRefCount() <= 1; }
 
@@ -62,7 +72,16 @@ namespace SkyrimPoE::Runtime::ModelEffects
         void Place(RE::BSTempEffectParticle& effect, F&& change)
         {
             change(effect.particleEffectTransform);
-            if (auto* node = effect.particleObject.get()) change(node->local);
+            auto* node = effect.particleObject.get();
+            if (!node) return;
+            // 엔진은 화면 밖의 이펙트를 갱신하지 않는다. 그대로 두면 화면 밖에서 태어난 것은 그 자리에 멈춰 화면으로 들어오지 못한다.
+            // 지난번에 옮긴 자리가 아직 반영되지 않았으면 직접 갱신한다.
+            const bool stuck = node->world.translate.GetDistance(node->local.translate) > 1.0f;
+            change(node->local);
+            if (stuck) {
+                RE::NiUpdateData data{};
+                node->Update(data);
+            }
         }
 
         // forward의 길이가 없으면 돌리지 않는다.
@@ -78,29 +97,66 @@ namespace SkyrimPoE::Runtime::ModelEffects
             return facing;
         }
 
-        RE::BSTempEffectParticle* Spawn(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward = {},
-            const Core::FloorNormal& up = {})
+        RE::BSTempEffectParticle* Spawn(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiMatrix3& turned)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             auto* cell = player && player->Is3DLoaded() ? player->GetParentCell() : nullptr;
             if (!cell || !std::isfinite(scale) || scale <= 0.0f || !std::isfinite(at.x) || !std::isfinite(at.y) || !std::isfinite(at.z)) return nullptr;
-            if (!KeepMaster(model)) return nullptr;
+            if (!KeepMaster(model)) {
+                Complain(model, "모델을 읽지 못함");
+                return nullptr;
+            }
             // NiPoint3를 받는 쪽은 회전이 아니라 법선이라 영벡터를 주면 모델이 점으로 찌그러진다. 행렬을 받는 쪽을 쓴다.
-            return RE::BSTempEffectParticle::Spawn(cell, seconds, model, Facing(forward, up), at, scale, kCloneModel, nullptr);
+            auto* effect = RE::BSTempEffectParticle::Spawn(cell, seconds, model, turned, at, scale, kCloneModel, nullptr);
+            if (!effect) Complain(model, "엔진이 이펙트를 만들지 않음");
+            return effect;
         }
+    }
+
+    RE::NiPoint3 BodyCenter(const RE::Actor& actor)
+    {
+        const auto chest = actor.GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, ChestHeight(actor) };
+        const auto* root = actor.Is3DLoaded() ? actor.Get3D(false) : nullptr;
+        const auto* race = actor.GetRace();
+        const auto* parts = race ? race->bodyPartData : nullptr;
+        const auto* torso = parts ? parts->parts[RE::BGSBodyPartDefs::LIMB_ENUM::kTorso] : nullptr;
+        if (!root || !torso || torso->targetName.empty()) return chest;
+        const auto* bone = const_cast<RE::NiAVObject*>(root)->GetObjectByName(torso->targetName);
+        if (!bone) return chest;
+        // 막 불러온 몸의 뼈는 아직 원점에 있다.
+        const auto at = bone->world.translate;
+        return at.GetDistance(chest) < 400.0f * std::max(1.0f, actor.GetScale()) ? at : chest;
+    }
+
+    RE::NiPoint3 BodyFeet(const RE::Actor& actor)
+    {
+        const auto center = BodyCenter(actor);
+        return { center.x, center.y, actor.GetPosition().z };
     }
 
     bool Play(const char* model, const RE::NiPoint3& at, float scale, float seconds, const RE::NiPoint3& forward,
         const Core::FloorNormal& up)
     {
-        return Spawn(model, at, scale, seconds, forward, up) != nullptr;
+        return Spawn(model, at, scale, seconds, Facing(forward, up)) != nullptr;
+    }
+
+    bool PlayAlong(const char* model, const RE::NiPoint3& from, const RE::NiPoint3& to, float length, float seconds, float roll)
+    {
+        const auto delta = to - from;
+        const auto turned = Core::ModelAlong(delta.x, delta.y, delta.z, roll);
+        if (!turned || !(length > 0.0f)) return false;
+        RE::NiMatrix3 matrix;
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t column = 0; column < 3; ++column) matrix.entry[row][column] = (*turned)[row][column];
+        }
+        return Spawn(model, from, delta.Length() / length, seconds, matrix) != nullptr;
     }
 
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward)
     {
         const auto* player = RE::PlayerCharacter::GetSingleton();
         if (!player) return false;
-        auto* effect = Spawn(model, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, height }, scale, seconds, forward);
+        auto* effect = Spawn(model, player->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, height }, scale, seconds, Facing(forward));
         if (effect) WornEffects().push_back({ RE::NiPointer<RE::BSTempEffectParticle>(effect), height });
         return effect != nullptr;
     }
@@ -125,12 +181,14 @@ namespace SkyrimPoE::Runtime::ModelEffects
         const RE::NiPoint3 forward{ -std::sin(yaw), std::cos(yaw), 0.0f };
         auto it = effects.find(key);
         if (it != effects.end() && (Ended(it->second.effect) || it->second.model != model)) {
+            if (const auto& gone = it->second.effect; gone && it->second.model == model && gone->age < gone->lifetime)
+                Complain(model, "붙들고 있는데 엔진이 먼저 거둠");
             effects.erase(it);
             it = effects.end();
         }
         if (it == effects.end()) {
             std::erase_if(effects, [](const auto& entry) { return Ended(entry.second.effect); });
-            auto* effect = Spawn(model, at, scale, kLeaseSec, forward, up);
+            auto* effect = Spawn(model, at, scale, kLeaseSec, Facing(forward, up));
             if (effect) effects.emplace(key, Held{ model, RE::NiPointer<RE::BSTempEffectParticle>(effect) });
             return;
         }

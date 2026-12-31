@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/SoundCues.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -25,6 +27,77 @@ namespace SkyrimPoE::Core
     inline constexpr float kTailwindSec = 1.2f;
     inline constexpr float kFragmentShotSec = 0.7f;
     inline constexpr float kFragmentShatterSec = 0.9f;
+    // 새 스킬(결정 581)
+    inline constexpr float kEviscerateSec = 0.6f;
+    inline constexpr float kEngageRiposteSec = 1.1f;
+    inline constexpr float kSandBurstSec = 1.3f;
+    inline constexpr float kShockAweSec = 0.9f;
+    inline constexpr float kRendDashSec = 1.1f;
+    inline constexpr float kHeraldBloodSec = 1.6f;
+    inline constexpr float kSmokeScreenSec = 1.9f;
+    inline constexpr float kEclipseOnSec = 2.0f;
+    inline constexpr float kDaggerDashSec = 0.7f;
+    inline constexpr float kLeapLaunchSec = 0.9f;
+    inline constexpr float kLeapLandSec = 2.4f;
+    inline constexpr float kIntimidateSec = 1.2f;
+    inline constexpr float kBarrageReadySec = 0.6f;
+    inline constexpr float kGasBurstSec = 1.5f;
+    inline constexpr float kSnipeReadySec = 0.6f;
+    inline constexpr float kSnipeBurstSec = 0.9f;
+    inline constexpr float kIceMarkBurstSec = 1.0f;
+    inline constexpr float kFrostPulseSec = 0.85f;
+    inline constexpr float kFrostBombBurstSec = 2.6f;
+    inline constexpr float kCurseHitSec = 0.9f;
+    inline constexpr float kWindDanceSec = 1.0f;
+    inline constexpr float kGhostDanceSec = 1.4f;
+    inline constexpr float kFrostBurstSec = 1.6f;
+    inline constexpr float kFrostCrustSec = 1.5f;
+    inline constexpr float kIceRubbleSec = 2.0f;
+    inline constexpr float kDartPuffSec = 0.7f;
+    inline constexpr float kWallBreakSec = 1.9f;
+    inline constexpr float kArcHitSec = 1.3f;
+    inline constexpr float kCometBurstSec = 2.8f;
+    inline constexpr float kRendBladesSec = 1.3f;
+    inline constexpr float kRendCrackSec = 1.5f;
+    inline constexpr float kEarthBurstSec = 1.7f;
+    inline constexpr float kShockRingSec = 0.8f;
+    inline constexpr float kFireCrySec = 1.3f;
+    inline constexpr float kFireStreakSec = 0.45f;
+    inline constexpr float kBreakerHitSec = 0.9f;
+    inline constexpr float kArmourShatterSec = 1.1f;
+    inline constexpr float kEvisOpenSec = 0.6f;
+    inline constexpr float kEvisMarkSec = 1.0f;
+    inline constexpr float kEvisGlintSec = 0.24f;
+    inline constexpr float kEvisFinishSec = 1.2f;
+    inline constexpr float kEvisPoolSec = 5.0f;
+    inline constexpr float kEvisGoreSec = 0.7f;
+    inline constexpr float kEvisBloomSec = 1.4f;
+    inline constexpr float kEvisDashSec = 0.2f;
+    inline constexpr float kEvisGhostSec = 0.36f;
+    inline constexpr float kEvisBurstSec = 0.8f;
+    inline constexpr float kEvisDustSec = 1.1f;
+    inline constexpr float kEvisStepSec = 0.9f;
+    inline constexpr float kKnifeHitSec = 0.45f;
+    inline constexpr float kHitMarkSec = 0.6f;
+    inline constexpr float kKnifeThrowSec = 0.3f;
+    inline constexpr float kShadowBurstSec = 0.9f;
+    inline constexpr float kShadeRiseSec = 0.9f;
+    inline constexpr float kShadeDashSec = 0.5f;
+    inline constexpr float kWeaponCutSec = 0.3f;
+    inline constexpr float kSpendSec = 0.7f;
+    inline constexpr float kGloryReadySec = 1.5f;
+    inline constexpr float kShadowSlashSec = 0.75f;
+    inline constexpr float kEchoSlashSec = 0.9f;
+    inline constexpr float kAvatarRiseSec = 1.5f;
+    inline constexpr float kWhisperLinkSec = 0.5f;
+    inline constexpr float kMirageShotSec = 0.7f;
+    inline constexpr float kFrostNockSec = 0.8f;
+    inline constexpr float kWolfRiseSec = 1.0f;
+    inline constexpr float kArrowStreakSec = 0.35f;
+    inline constexpr float kBoltStreakSec = 0.4f;
+    inline constexpr float kBoltLaunchSec = 0.55f;
+    inline constexpr float kIcePuffSec = 0.9f;
+    inline constexpr float kOilSplashSec = 0.9f;
 
     // 서 있는 동안 반복되는 모델은 처음과 끝의 움직임을 스스로 낼 수 없다. 놓는 자리와 크기로 낸다.
     // 꽂히기 전 깃대의 높이. 점점 빨라져 땅에 박힌다. 박히는 순간에 충격 모델과 소리가 가장 세고 화면이 흔들린다.
@@ -63,18 +136,34 @@ namespace SkyrimPoE::Core
     [[nodiscard]] inline float MarkBurstScale(float hungAbove) noexcept { return std::clamp(hungAbove / kMarkFall, 0.6f, 2.4f); }
 
     // 켤 때의 색과 소리. 순서는 SoundCue의 Aura*, 런타임의 모델 목록과 같다.
-    enum class AuraTint : std::uint8_t { Silver, Blue, Cold, Fire, Lightning, Green, Plague, Gold, Elemental, Count };
+    enum class AuraTint : std::uint8_t { Silver, Blue, Cold, Fire, Lightning, Green, Plague, Gold, Elemental, Blood, Count };
+
+    // 핏빛은 제 켜는 소리가 없다. 피가 터지는 소리를 함께 쓴다.
+    [[nodiscard]] constexpr SoundCue AuraCue(AuraTint tint) noexcept
+    {
+        return tint == AuraTint::Blood ? SoundCue::BloodBurst
+            : static_cast<SoundCue>(static_cast<std::size_t>(SoundCue::AuraSilver) + static_cast<std::size_t>(tint));
+    }
 
     [[nodiscard]] constexpr std::optional<AuraTint> AuraTintOf(std::string_view gemId) noexcept
     {
-        constexpr std::array<std::pair<std::string_view, AuraTint>, 13> kTints{ {
+        constexpr std::array kTints = std::to_array<std::pair<std::string_view, AuraTint>>({
             { "gem.IronWard", AuraTint::Silver }, { "gem.ChargeRegulation", AuraTint::Silver },
             { "gem.Archmage", AuraTint::Blue }, { "gem.CastOnCriticalStrike", AuraTint::Blue },
             { "gem.ArcticArmour", AuraTint::Cold }, { "gem.HeraldOfIce", AuraTint::Cold },
             { "gem.HeraldOfAsh", AuraTint::Fire }, { "gem.HeraldOfThunder", AuraTint::Lightning },
             { "gem.CombatFrenzy", AuraTint::Green }, { "gem.HeraldOfPlague", AuraTint::Plague },
             { "gem.TimeOfNeed", AuraTint::Gold }, { "gem.WarBanner", AuraTint::Gold }, { "gem.CastOnElementalAilment", AuraTint::Elemental },
-        } };
+            { "gem.WindDancer", AuraTint::Green }, { "gem.ProjectedMirage", AuraTint::Green },
+            { "gem.GhostDance", AuraTint::Blue }, { "gem.ManaRemnants", AuraTint::Blue }, { "gem.Convalescence", AuraTint::Blue },
+            { "gem.SiphonElements", AuraTint::Elemental }, { "gem.ElementalConflux", AuraTint::Elemental },
+            { "gem.RavenousSwarm", AuraTint::Plague }, { "gem.Blasphemy", AuraTint::Plague }, { "gem.WitheringPresence", AuraTint::Plague },
+            { "gem.ScavengedPlating", AuraTint::Silver }, { "gem.OverwhelmingPresence", AuraTint::Gold },
+            { "gem.DefianceBanner", AuraTint::Gold }, { "gem.DreadBanner", AuraTint::Plague },
+            { "gem.MagmaBarrier", AuraTint::Fire }, { "gem.SkeletalStormMage", AuraTint::Lightning },
+            { "gem.HeraldOfBlood", AuraTint::Blood }, { "gem.Berserk", AuraTint::Blood }, { "gem.EternalRage", AuraTint::Blood },
+            { "gem.GrimBargain", AuraTint::Blood },
+        });
         for (const auto& [id, tint] : kTints) {
             if (id == gemId) return tint;
         }

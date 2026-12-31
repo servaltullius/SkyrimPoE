@@ -45,7 +45,7 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
 
         bool Launch(std::uint64_t shotId, const Core::BowShotSnapshot& shot, Core::BowArrowFlight flight,
             const RE::NiPoint3& origin, const RE::NiPoint3& direction,
-            RE::PlayerCharacter* player, RE::Actor* passThrough = nullptr, RE::Actor* aimTarget = nullptr)
+            RE::PlayerCharacter* player, RE::Actor* passThrough = nullptr, RE::Actor* aimTarget = nullptr, bool settleMirage = false)
         {
             auto& source = flight.source;
             auto* base = RE::TESForm::LookupByID<RE::BGSProjectile>(source.projectileBaseId);
@@ -92,7 +92,8 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
             const auto launchPosition = projectile->GetPosition();
             source.origin = { origin.x, origin.y, origin.z };
             source.direction = { dir.x, dir.y, dir.z };
-            if (!BowShotRuntime::AttachChild(shotId, handle.native_handle(), std::move(flight))) {
+            if (!BowShotRuntime::AttachChild(shotId, handle.native_handle(), std::move(flight)) ||
+                (settleMirage && !BowCombatRuntime::PayMirage(shotId))) {
                 projectile->Kill();
                 return false;
             }
@@ -167,20 +168,27 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         return hit + direction * (distance + kNativeRelaunchMargin);
     }
 
-    static void LaunchSpread(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
+    static unsigned LaunchSpread(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
         const RE::NiPoint3& moved, int first)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!player || player->IsDead() || primary.kind != Core::BowFlightKind::Primary) return;
+        if (!player || player->IsDead() || primary.kind != Core::BowFlightKind::Primary) return 0;
+        unsigned launched = 0;
         auto flight = primary;
         flight.kind = Core::BowFlightKind::Volley;
         const auto dir = Point(primary.source.direction);
         const auto origin = Point(primary.source.origin) + moved;
-        for (int i = first; i <= shot.supports.additionalProjectiles; ++i) {
+        // Rain already adds its extra arrows to the resolved footprint.
+        const int extra = shot.rain ? 0 : shot.supports.additionalProjectiles;
+        for (int i = first; i <= extra; ++i) {
             const auto ring = static_cast<float>((i + 1) / 2);
             const auto angle = (i % 2 ? -ring : ring) * kSpreadStepRad;
-            Launch(shotId, shot, flight, origin, RotateYaw(dir, angle), player, nullptr);
+            const bool firstMirage = shot.mirage && i == 0;
+            if (Launch(shotId, shot, flight, origin, RotateYaw(dir, angle), player, nullptr, nullptr, firstMirage))
+                ++launched;
+            else if (firstMirage) break;
         }
+        return launched;
     }
 
     void LaunchVolley(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary)
@@ -188,29 +196,30 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
         LaunchSpread(shotId, shot, primary, {}, 1);
     }
 
-    void LaunchRepeat(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
+    unsigned LaunchRepeat(std::uint64_t shotId, const Core::BowShotSnapshot& shot, const Core::BowArrowFlight& primary,
         const RE::NiPoint3& moved)
     {
-        LaunchSpread(shotId, shot, primary, moved, 0);
+        return LaunchSpread(shotId, shot, primary, moved, 0);
     }
 
-    void Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,
+    bool Relaunch(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,
         const RE::NiPoint3& impactDirection)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!hit.shot || !hitActor || !player || player->IsDead() || !SamePlace(hit.flight.source, player) ||
-            !SamePlace(hit.flight.source, hitActor) || SkillExecution::IsAllyOfPlayer(player, hitActor)) return;
+            !SamePlace(hit.flight.source, hitActor) || SkillExecution::IsAllyOfPlayer(player, hitActor)) return false;
         static thread_local std::mt19937 random(std::random_device{}());
         std::uniform_real_distribution<double> unit(0.0, 1.0);
         const auto flight = Core::NextBowFlight(hit.flight, hitActor->GetFormID(), unit(random) * 100.0);
-        if (!flight) return;
-        if (VecLen(impactDirection) == 0.0f) return;
+        if (!flight) return false;
+        if (VecLen(impactDirection) == 0.0f) return false;
         const auto travel = NormalizeVec(impactDirection);
+        bool continued = false;
         const auto launchChild = [&](const RE::NiPoint3& direction, RE::Actor* aimTarget = nullptr) {
             auto child = *flight;
             const auto exit = ExitPoint(hitActor, hitPosition, direction);
             child.travel.Relaunch(exit.GetDistance(hitPosition));
-            Launch(hit.shotId, *hit.shot, std::move(child), exit, direction, player, hitActor, aimTarget);
+            continued |= Launch(hit.shotId, *hit.shot, std::move(child), exit, direction, player, hitActor, aimTarget);
         };
         if (flight->kind == Core::BowFlightKind::Pierce) {
             launchChild(travel);
@@ -232,6 +241,7 @@ namespace SkyrimPoE::Runtime::BowProjectileRuntime
                 launchChild(NormalizeVec(ActorAimCenter(nearest.get()) - hitPosition), nearest.get());
             }
         }
+        return continued;
     }
 
     void RetryPastActor(const Core::BowArrowHit& hit, RE::Actor* hitActor, const RE::NiPoint3& hitPosition,

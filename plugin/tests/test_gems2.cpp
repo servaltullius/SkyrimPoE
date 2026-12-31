@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <sstream>
@@ -135,6 +136,7 @@ POE_TEST("Gems2 Poison adds one hit roll and respects guaranteed poison and Brut
 
     NativeSpellDescriptor damage;
     damage.hasDamage = true;
+    damage.isRepeatable = true;  // Fire-and-forget spells pay the support surcharge.
     const auto spell = Slot(FormatSpellBindingId("Skyrim.esm", 0x12FDA), { "sup.Poison1" });
     const auto native = ComputeNativeSpellAugment(spell, damage, pack, nullptr, false);
     POE_CHECK_NEAR(native.poisonChancePct, 40.0, 1e-9);
@@ -517,6 +519,12 @@ POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
     std::istringstream gems("only=showcase\nscenes=gems\nout_save=showcase_probe\nquit=true\n");
     const auto parsed = ParseMarker(gems);
     POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
+    POE_CHECK(parsed->UsesGemScenes());
+    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions }, std::pair{ "impacts", ShowcaseScenes::Impacts }, std::pair{ "eviscerate", ShowcaseScenes::Eviscerate } }) {
+        std::istringstream part(std::format("only=showcase\nscenes={}\nout_save=showcase_probe\nquit=true\n", name));
+        const auto only = ParseMarker(part);
+        POE_CHECK(only && only->showcaseScenes == scenes && only->UsesGemScenes());
+    }
     std::istringstream coc("only=showcase\nscenes=coc\nout_save=showcase_probe\nquit=true\n");
     const auto measured = ParseMarker(coc);
     POE_CHECK(measured && measured->showcaseScenes == ShowcaseScenes::Coc);
@@ -710,6 +718,29 @@ POE_TEST("Gems2 poison streams point from the corpse to the chest of the next en
         POE_CHECK_NEAR(m[2][1] * length, dz, 1e-3);
     }
     POE_CHECK(!ReachTo(0, 0, 80) && !ReachTo(0, 0, 0) && !ReachTo(std::numeric_limits<double>::quiet_NaN(), 0, 0));
+}
+
+POE_TEST("Gems2 a bolt between two points lies along them however it is rolled")
+{
+    for (const auto& [dx, dy, dz] : { std::array{ 200.0, 0.0, 0.0 }, std::array{ -60.0, 80.0, 45.0 }, std::array{ 0.0, 0.0, 300.0 }, std::array{ 0.0, 0.0, -90.0 }, std::array{ 3.0, -4.0, -250.0 } }) {
+        const double length = std::sqrt(dx * dx + dy * dy + dz * dz);
+        for (const double roll : { 0.0, 0.7, 2.0, 3.1, 5.5 }) {
+            const auto m = ModelAlong(dx, dy, dz, roll);
+            POE_CHECK(m.has_value());
+            if (!m) continue;
+            const auto& r = *m;
+            POE_CHECK_NEAR(r[0][1] * length, dx, 1e-3);
+            POE_CHECK_NEAR(r[1][1] * length, dy, 1e-3);
+            POE_CHECK_NEAR(r[2][1] * length, dz, 1e-3);
+            for (int a = 0; a < 3; ++a)
+                for (int b = 0; b < 3; ++b) POE_CHECK_NEAR(r[0][a] * r[0][b] + r[1][a] * r[1][b] + r[2][a] * r[2][b], a == b ? 1.0 : 0.0, 1e-6);
+            // 거울처럼 뒤집히면 모델의 겉면이 사라진다.
+            const double det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]) +
+                r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
+            POE_CHECK_NEAR(det, 1.0, 1e-6);
+        }
+    }
+    POE_CHECK(!ModelAlong(0, 0, 0, 1.0) && !ModelAlong(std::numeric_limits<double>::infinity(), 0, 0, 0.0));
 }
 
 POE_TEST("Gems2 floor marks lie along the slope and keep their proportions")

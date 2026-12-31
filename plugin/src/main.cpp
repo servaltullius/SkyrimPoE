@@ -23,7 +23,9 @@
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/CameraShake.h"
+#include "runtime/CameraHold.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/CompanionActors.h"
 #include "runtime/CraftingRuntime.h"
 #include "runtime/CycloneRuntime.h"
 #include "runtime/DeathListener.h"
@@ -47,6 +49,14 @@
 #include "runtime/SandDiskRuntime.h"
 #include "runtime/BladePillarRuntime.h"
 #include "runtime/SkillBuffRuntime.h"
+#include "runtime/ElementalFieldRuntime.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SwordSkillRuntime.h"
+#include "runtime/CrushRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
+#include "runtime/SpiritRuntime.h"
+#include "runtime/RallyRuntime.h"
+#include "runtime/RetinueRuntime.h"
 #include "runtime/SummonLimitRuntime.h"
 #include "runtime/MeleeReachRuntime.h"
 #include "runtime/BloodLossRuntime.h"
@@ -54,10 +64,14 @@
 #include "runtime/InfusionRuntime.h"
 #include "runtime/BreachRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
+#include "runtime/BodyBend.h"
+#include "runtime/BodyLook.h"
 #include "runtime/ModelEffects.h"
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCues.h"
+#include "runtime/HitImpact.h"
 #include "runtime/HitReaction.h"
 #include "runtime/TotemWorld.h"
 #include "runtime/TotemRuntime.h"
@@ -67,6 +81,8 @@
 #include "runtime/UserSettingsStore.h"
 #include "runtime/SettingsMenu.h"
 #include "runtime/WorldDropTracker.h"
+#include "runtime/SkillMotion.h"
+#include "runtime/SlowMoment.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 #include <nlohmann/json.hpp>
@@ -290,8 +306,10 @@ namespace
             Turrets::BindForms(data);
             check(RE::SpellItem::FORMTYPE, Turrets::kPowerEditor, Turrets::kPower);
             if (!Turrets::Power()) observations.back().typeMatches = false;
-            check(RE::TESNPC::FORMTYPE, Turrets::kBaseEditor, Turrets::kBase);
-            if (!Turrets::Base()) observations.back().typeMatches = false;
+            for (std::size_t body = 0; body < Turrets::kBodies.size(); ++body) {
+                check(RE::TESNPC::FORMTYPE, Turrets::kBodies[body].editor, Turrets::kBodies[body].form);
+                if (!Turrets::Base(static_cast<Turrets::Shape>(body))) observations.back().typeMatches = false;
+            }
             for (std::size_t cue = 0; cue < Core::kSoundCueCount; ++cue)
                 check(RE::BGSSoundDescriptorForm::FORMTYPE, Core::kSoundCueRules[cue].id, kSoundCueBase + static_cast<RE::FormID>(cue));
         }
@@ -486,6 +504,7 @@ namespace
         if (generation->contentGeneration == 1) {
             Runtime::BowCombatRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
             Runtime::BowShotRuntime::Install();
+            Runtime::CameraHold::Enable();
         }
         (void)Runtime::ProxySpellRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
@@ -496,8 +515,17 @@ namespace
         Runtime::SandDiskRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::BladePillarRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
         Runtime::SkillBuffRuntime::Initialize(&g_statEngine, &g_dataPack);
+        Runtime::ElementalFieldRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::WarcryRuntime::Initialize(&g_statEngine, &g_dataPack, &g_config);
+        Runtime::SwordSkillRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config);
+        Runtime::CrushRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::DaggerSkillRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::SpiritRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::RallyRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
+        Runtime::RetinueRuntime::Initialize(&g_dataPack, &g_statEngine, &g_config, &g_skillSystem);
         Runtime::MeleeReachRuntime::Install(&g_statEngine);
         Runtime::SummonLimitRuntime::Install(&g_statEngine);
+        Runtime::BodyBend::Install();
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
         Runtime::InfusionRuntime::Initialize(&g_statEngine);
@@ -526,18 +554,35 @@ namespace
             Runtime::SandDiskRuntime::Reset();
             Runtime::BladePillarRuntime::Reset();
             Runtime::SkillBuffRuntime::Reset();
+            Runtime::ElementalFieldRuntime::Reset();
+            Runtime::WarcryRuntime::Reset();
+            Runtime::SwordSkillRuntime::Reset();
+            Runtime::CrushRuntime::Reset();
+            Runtime::DaggerSkillRuntime::Reset();
+            Runtime::SpiritRuntime::Reset();
+            Runtime::RallyRuntime::Reset();
+            Runtime::RetinueRuntime::Reset();
             Runtime::MeleeReachRuntime::Reset();
             Runtime::BloodLossRuntime::Reset();
             Runtime::RunicWardRuntime::Reset();
             Runtime::InfusionRuntime::Reset();
             Runtime::BreachRuntime::Reset();
+            Runtime::SkillMotion::Reset();
+            Runtime::CameraHold::Reset();
+            Runtime::SlowMoment::Reset();
+            Runtime::HitImpact::Reset();
+            Runtime::BodyLook::Reset();
+            Runtime::CompanionActors::Reset();
+            Runtime::SkillCues::Reset();
             Runtime::SoundEffects::Reset();
         });
 
         // 주 갱신 스레드 프레임 콜백 등록: 지도 장치 + 장비 동기화 + 바닥 드랍/빛기둥 + 몬스터/상태이상/투사체/대리주문 + 풀/ES/참 + 사이클론·CoC + HUD/UI + 자동 시험
-        Runtime::MainUpdateHook::AddFrameCallback([](RE::Main* main, double dt) {
+        Runtime::MainUpdateHook::AddFrameCallback([](RE::Main* main, double realDt) {
             auto* ui = RE::UI::GetSingleton();
             const bool paused = ui && ui->GameIsPaused();
+            // 우리가 시간을 늦춘 동안에는 스킬과 상태도 게임과 같이 느리게 흐른다. 카메라는 실제 시간으로 움직인다.
+            const double dt = Runtime::SlowMoment::Update(realDt, paused);
             // 재검수 R-9: 맡겨 둔 SpeedMult 원복은 안전 제거 뒤에도 계속 다시 시도한다(우리가 건 수정치만 되돌리므로 재오염이 아님).
             Runtime::SaveLoad::RetryPendingSpeedReverts(dt, paused);
             Runtime::MapDeviceRuntime::Tick(dt, paused);
@@ -558,7 +603,17 @@ namespace
                 Runtime::BuffRuntime::Tick(dt, paused);
                 if (!paused) Runtime::SandDiskRuntime::Update(dt);
                 if (!paused) Runtime::BladePillarRuntime::Update(dt);
-                if (!paused) Runtime::SkillBuffRuntime::Tick(dt);
+                if (!paused) {
+                    Runtime::SkillBuffRuntime::Tick(dt);
+                    Runtime::ElementalFieldRuntime::Tick(dt);
+                    Runtime::WarcryRuntime::Tick(dt);
+                    Runtime::SwordSkillRuntime::Tick(dt);
+                    Runtime::CrushRuntime::Tick(dt);
+                    Runtime::DaggerSkillRuntime::Tick(dt);
+                    Runtime::SpiritRuntime::Tick(dt);
+                    Runtime::RallyRuntime::Tick(dt);
+                    Runtime::RetinueRuntime::Tick(dt);
+                }
                 if (!paused) Runtime::MeleeReachRuntime::Tick();
                 if (!paused) Runtime::BloodLossRuntime::Update();
                 Runtime::CombatHooks::TickPlayerPools(dt, paused);
@@ -568,22 +623,40 @@ namespace
                 Runtime::SandDiskRuntime::Reset();
                 Runtime::BladePillarRuntime::Reset();
                 Runtime::SkillBuffRuntime::Reset();
+                Runtime::ElementalFieldRuntime::Reset();
+                Runtime::WarcryRuntime::Reset();
+                Runtime::SwordSkillRuntime::Reset();
+                Runtime::CrushRuntime::Reset();
+                Runtime::DaggerSkillRuntime::Reset();
+                Runtime::SpiritRuntime::Reset();
+                Runtime::RallyRuntime::Reset();
+                Runtime::RetinueRuntime::Reset();
                 Runtime::MeleeReachRuntime::Reset();
                 Runtime::BloodLossRuntime::Reset();
                 Runtime::RunicWardRuntime::Reset();
                 Runtime::InfusionRuntime::Reset();
                 Runtime::BreachRuntime::Reset();
+                Runtime::SkillMotion::Reset();
+                Runtime::HitImpact::Reset();
+                Runtime::BodyLook::Reset();
+                Runtime::SkillCues::Reset();
             }
+            if (!paused) Runtime::SkillMotion::Update(dt);
+            Runtime::CameraHold::Update(realDt, paused);
+            if (!paused) Runtime::HitImpact::Update(dt);
             // 메타·버프 소비 뒤 비용을 결제한다. 안전 제거가 시작된 프레임에도 남은 화살을 비운다.
             Runtime::BowCombatRuntime::Tick(dt, paused);
             // Previously reserved damage and bow costs have priority over a new placement.
             if (!Runtime::MapDeviceRuntime::IsUninstallCleanupArmed())
                 Runtime::TotemRuntime::Tick(RE::PlayerCharacter::GetSingleton(), g_statEngine, dt, paused);
+            Runtime::CompanionActors::Update(dt, paused);
+            Runtime::SkillCues::Update(dt, paused);
             Runtime::SoundEffects::Update(dt, paused);
             Runtime::ModelEffects::Update();
+            Runtime::BodyLook::Update();
             Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);
-            Runtime::AutoTest::Tick(main, dt);
+            Runtime::AutoTest::Tick(main, realDt);
         });
 
         Runtime::SaveLoad::SetContentCheck(std::move(generation), "콘텐츠 검사와 런타임 초기화를 마쳤습니다.");

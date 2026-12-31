@@ -3,6 +3,7 @@
 #include "core/CharmSystem.h"
 #include "core/CommandQueue.h"
 #include "core/DataPack.h"
+#include "core/InputAssignment.h"
 #include "core/ItemData.h"
 #include "core/ItemTypes.h"
 #include "core/MapTypes.h"
@@ -123,8 +124,11 @@ namespace SkyrimPoE::Runtime
 
         struct HailGem { std::uint64_t id{}; std::uint8_t level{}, quality{}; };
         [[nodiscard]] static HailGem EquippedHail();
-        [[nodiscard]] static std::optional<Core::SkillSlot> SelectedRain(bool bolt);
+        // 쇼케이스 진단은 준비 안 된 칸도 찾아 원인을 표시한다. 모션에는 발사와 같은 준비 조건을 준다.
+        [[nodiscard]] static std::optional<Core::SkillSlot> SelectedRain(bool bolt, bool sneaking = false,
+            const Core::InputReadinessCheck& readiness = {});
         [[nodiscard]] static PersistentState GetStateCopy();
+        [[nodiscard]] static double AppliedMagickaDelta() noexcept;
         [[nodiscard]] static std::optional<Core::SaveGeneration> GetContentGeneration();
         [[nodiscard]] static std::uint32_t WorldGemGeneration() noexcept;
         [[nodiscard]] static LoadDiagnostics GetLastLoadDiagnostics();

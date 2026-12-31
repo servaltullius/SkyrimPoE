@@ -12837,7 +12837,7 @@
     },
     {
       "contentId": "gem.Cyclone",
-      "name": "사이클론",
+      "name": "회오리바람",
       "acquisition": {
         "dropCandidate": true,
         "readyDrop": true
@@ -14613,7 +14613,12 @@
           ],
           "gap": null,
           "evidence": {
-            "reads": []
+            "reads": [
+              {
+                "file": "plugin/src/core/StatEngine.cpp",
+                "key": "support_deadly_heralds_damage_+%_final"
+              }
+            ]
           }
         }
       ],

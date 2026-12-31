@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "runtime/RallyRuntime.h"
 #include "runtime/PassiveRuntime.h"
 #include "core/AttackLungeHold.h"
 #include "core/ChannelResume.h"
@@ -7,6 +8,7 @@
 #include "core/InputAssignment.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/CycloneRuntime.h"
+#include "runtime/DaggerSkillRuntime.h"
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/CameraShake.h"
@@ -23,6 +25,9 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/WarcryRuntime.h"
+#include "runtime/SkillMotion.h"
+#include "runtime/SwordSkillRuntime.h"
 
 #include <random>
 
@@ -587,7 +592,8 @@ namespace SkyrimPoE::Runtime
             std::uint8_t cycloneSlotIdx,
             const PersistentState& state,
             const Core::StatSnapshot& snap,
-            bool leftHand)
+            bool leftHand,
+            const Core::WarcryEmpowerment& empowerment)
         {
             if (!player || !g_dataPack || !g_config || cycloneSlotIdx >= Core::kSkillSlotCount) {
                 return;
@@ -626,6 +632,7 @@ namespace SkyrimPoE::Runtime
                 const double critMultiplier = isCrit ? std::max(1.0, cycStats.critMultiplierPct / 100.0) : 1.0;
                 auto poeHit = cycStats.baseHitDamage;
                 auto targetHit = cycStats.targetAilmentHitDamage;
+                cycStats.warcryGain.Apply(empowerment, poeHit, targetHit, cycStats.dealNoElemental, cycStats.dealNoChaos);
                 if (Core::HasRandomElementExtra(poeHit) || Core::HasRandomElementExtra(targetHit.basis)) {
                     const auto chosen = std::uniform_int_distribution<std::size_t>(0, 2)(t_rng);
                     poeHit = Core::ResolveRandomElementExtra(poeHit, chosen);
@@ -635,6 +642,11 @@ namespace SkyrimPoE::Runtime
                 const auto life = PassiveRuntime::TargetLife(target.get(), targetHit.NeedsOpening(isCrit ? cycStats.targetCritical.openingPct : 0.0));
                 (void)ResolveTargetAilmentHit(target.get(), poeHit, targetHit, ailmentDamage,
                     isCrit ? cycStats.targetCritical : Core::TargetCriticalBonus{}, &life);
+                if (cycStats.supportDamage.closeCombatPct > 0.0) {
+                    const double metres = player->GetPosition().GetDistance(target->GetPosition()) /
+                        (10.0 * Core::kPoe2ToSkyrimDistanceScale);
+                    cycStats.supportDamage.ApplyCloseCombat(metres, poeHit, ailmentDamage);
+                }
                 RollPoePacketDamage(poeHit, ailmentDamage, critMultiplier, forced >= 0);
                 const double convertedSkyrimDmg = Core::ConvertOffenseHit(
                     poeHit.TotalAverage(), snap.exileLevel, *g_dataPack, *g_config);
@@ -653,6 +665,7 @@ namespace SkyrimPoE::Runtime
                 const bool dealtDamage = target->IsDead() || (healthAfter < healthBefore - 1e-4f) || absorbedByMonsterEs;
                 if (dealtDamage) {
                     PassiveRuntime::RecordHit({ target.get(), isCrit, true, &snap, generation, Core::IsOpening(life) ? targetHit.openingLife : 0.0 });
+                    RallyRuntime::OnMeleeHit(target.get(), empowerment, false);
                     g_telDealDamageHits.fetch_add(1, std::memory_order_relaxed);
                     g_telHealthDealt.fetch_add(std::max(0.0f, healthBefore - healthAfter), std::memory_order_relaxed);
                     if (isCrit) {
@@ -668,6 +681,7 @@ namespace SkyrimPoE::Runtime
                     modifiers.heavyStunCharges = cycStats.supportHeavyStunCharges;
                     modifiers.cannotPoison = cycStats.dealNoChaos;
                     modifiers.rageMeleeHit = true;
+                    modifiers.rageSupport = cycStats.supportDamage.rageMeleeHit;
                     modifiers.rageAxeHit = snap.mainHandAxe;
                     modifiers.hand = Core::AttackHand::Both;
                     if (snap.passiveAilments.choiceRules) {
@@ -710,10 +724,7 @@ namespace SkyrimPoE::Runtime
                                 -static_cast<float>(healthCost));
                         }
                         if (cast->skyrimMagickaCost > 0.0) {
-                            playerAv->ModActorValue(
-                                RE::ACTOR_VALUE_MODIFIER::kDamage,
-                                RE::ActorValue::kMagicka,
-                                -static_cast<float>(cast->skyrimMagickaCost));
+                            CombatHooks::SpendMagicka(*playerAv, cast->skyrimMagickaCost);
                         }
 
                         const bool isNovaSpell = (cast->gemId == "IceNova" || cast->gemId == "ShockNova");
@@ -950,7 +961,7 @@ namespace SkyrimPoE::Runtime
                 // (결정 63 프렌지 양보 검사 뒤에 위치하므로 프렌지 양보 우선권 유지)
                 if (Core::CycloneStateMachine::IsStaggerStartEvent(evName)) {
                     const auto snap = g_statEngine->GetSnapshot();
-                    if (snap && snap->unwaveringStance) {
+                    if ((snap && snap->unwaveringStance) || SwordSkillRuntime::KeepsFooting()) {
                         g_telStaggersSwallowed.fetch_add(1, std::memory_order_relaxed);
                         return false;
                     }
@@ -1224,7 +1235,7 @@ namespace SkyrimPoE::Runtime
     void CycloneRuntime::Tick(double deltaSec, bool gamePaused)
     {
         if (g_skillSystem) {
-            g_skillSystem->TickCooldowns(deltaSec, gamePaused);
+            g_skillSystem->TickCooldowns(deltaSec, gamePaused || DaggerSkillRuntime::Hidden());
         }
 
         if (!g_statEngine || !g_dataPack || !g_config || !g_dataPack->IsLoaded()) {
@@ -1340,13 +1351,13 @@ namespace SkyrimPoE::Runtime
                 RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
         if (avOwner && out.consumeMagicka && out.magickaToConsume > 0.0) {
-            avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka,
-                -static_cast<float>(out.magickaToConsume));
+            CombatHooks::SpendMagicka(*avOwner, out.magickaToConsume);
         }
 
         if (out.startOar) {
             g_activeRightWeaponId = currentRightWeaponId;
             g_needVisualCleanup.store(false, std::memory_order_release);
+            SkillMotion::Cancel(player);  // 다른 스킬이 옮기던 몸을 되돌린 뒤에 돌린다
             SetOarGate(player, 1.0f);
             // 프로토타입 2 검증: 길게 누르기 직전 먼저 시작된 일반 공격을 즉시 끊어 OAR 이동(사이클론) 자세로 전환한다.
             {
@@ -1389,8 +1400,11 @@ namespace SkyrimPoE::Runtime
 
         for (std::uint32_t hit = 0; hit < out.areaHits; ++hit) {
             g_telAreaHitTicks.fetch_add(1, std::memory_order_relaxed);
-            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, false);
-            if (snap->slotStats[*cycSlot].bothWeaponsHit) ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, true);
+            // One paid attack can hit several targets with both hands.
+            const auto empowerment = snap->poe2Passives ? WarcryRuntime::TakeAttack(true, CombatHooks::CombatGeneration()) :
+                Core::WarcryEmpowerment{};
+            ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, false, empowerment);
+            if (snap->slotStats[*cycSlot].bothWeaponsHit) ExecuteCycloneAreaHit(player, *cycSlot, state, *snap, true, empowerment);
         }
 
         if (out.stopOar || out.ended) {
@@ -1442,6 +1456,11 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_mutex);
         return g_machine.IsActive();
+    }
+
+    bool CycloneRuntime::HoldsBody() noexcept
+    {
+        return g_spinActive || g_spinRestorePending || g_needVisualCleanup.load(std::memory_order_acquire) || IsActive();
     }
 
     bool CycloneRuntime::IsYieldingToFrenzy() noexcept

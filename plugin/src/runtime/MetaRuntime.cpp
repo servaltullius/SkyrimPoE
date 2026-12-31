@@ -173,7 +173,8 @@ namespace SkyrimPoE::Runtime
                 }
             }
             plan.aug = Core::ComputeNativeSpellAugment(
-                virtualSlot, plan.desc, *g_dataPack, snap, g_config && g_config->enforceGemRequirements, gemGen);
+                virtualSlot, plan.desc, *g_dataPack, snap, g_config && g_config->enforceGemRequirements, gemGen,
+                Core::NativeSpellPayment::Meta);
             if (!plan.aug.valid) {
                 plan.reason = "보조 계산 실패";
                 return plan;
@@ -226,7 +227,7 @@ namespace SkyrimPoE::Runtime
                 auto& s = g_slots[i];
                 const auto& slot = state.slots[i];
                 const auto* def = slot.occupied ? g_dataPack->FindGem(slot.gem.gemId, gemGen) : nullptr;
-                if (!def || def->kind != Core::GemKind::Trigger) {
+                if (!def || def->kind != Core::GemKind::Trigger || Core::GemForms::HoldsSkillGem(def->id)) {
                     s = SlotState{};
                     continue;
                 }
@@ -336,7 +337,7 @@ namespace SkyrimPoE::Runtime
                     continue;
                 }
                 if (costs[k] > 0.0) {
-                    av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kMagicka, -static_cast<float>(costs[k]));
+                    CombatHooks::SpendMagicka(*av, costs[k]);
                 }
                 RegisterFired(plan);
                 if (plan.delivery == Core::NativeMetaDelivery::AimedProjectile) {

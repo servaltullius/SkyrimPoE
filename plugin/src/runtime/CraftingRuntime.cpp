@@ -2082,9 +2082,7 @@ namespace SkyrimPoE::Runtime
                     if (!childKind) {
                         return;
                     }
-                    context.kind = *childKind;
-                    // 결정 269: 메타 젬 소켓의 주문·원본 주문은 담긴 것이라 자기 소켓이 없다. 그 밖의 자식은 보조 젬이다.
-                    context.insideMeta = *rootKind == Core::GemKind::Trigger && *childKind != Core::GemKind::Support;
+                    context = Core::Gen1JewellerTarget::Socketed(*childKind);
                 }
             }
 
@@ -3097,6 +3095,11 @@ namespace SkyrimPoE::Runtime
                 }
                 if (g_config->enforceGemRequirements && !preview.meetsRequirements) {
                     res.message = def->name + " 요구치(레벨/능력치)를 충족하지 못했습니다.";
+                    return;
+                }
+                if (preview.missingLinkedSkill) {
+                    res.message = def->id == "gem.Blasphemy" ? "요구치를 충족한 저주 스킬 젬을 하나 끼우세요." :
+                        "요구치를 충족한 원거리 공격 젬을 하나 끼우세요.";
                     return;
                 }
                 if (preview.weaponBlocked) {

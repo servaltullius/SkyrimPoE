@@ -2,6 +2,7 @@
 
 #include "core/DataPack.h"
 #include "core/NativeBinding.h"
+#include "core/SwordSkills.h"
 #include "core/SaveRecordFormat.h"
 
 namespace SkyrimPoE::Core
@@ -67,6 +68,14 @@ namespace SkyrimPoE::Core
             source = InputSource::Default;
             for (std::size_t i = 0; i < slots.size(); ++i) {
                 if (canUseSlot(i)) {
+                    // A sword-only gem in an earlier automatic slot must not disable a later
+                    // native melee binding when the player switches to a mace, axe or dagger.
+                    if ((input == SkillInputSlot::NormalAttack || input == SkillInputSlot::PowerAttack) &&
+                        (slots[i].gem.gemId == SwordSkills::kEngage || slots[i].gem.gemId == SwordSkills::kEviscerate) &&
+                        weapon.kind != SkyrimWeaponKind::OneHandSword && weapon.kind != SkyrimWeaponKind::TwoHandSword) {
+                        if (slotIndex == kUnassignedSkillSlot) slotIndex = static_cast<std::uint8_t>(i);
+                        continue;
+                    }
                     // Explicit assignments still report a mismatch. In automatic mode
                     // choose the compatible S7 gem when both weapons have a binding.
                     if (input == SkillInputSlot::BowRelease &&
@@ -98,8 +107,15 @@ namespace SkyrimPoE::Core
             }
         } else if (const auto* def = pack.FindGem(slot.gem.gemId, pack.Generation());
                    def && !MeetsWeaponRequirement(def->weaponTypes, PoeWeaponTypes(weapon.kind, weapon.isWarhammer))) {
-            out.disabledReason = InputDisabledReason::WeaponMismatch;
-            return out;
+            // Skyrim has no talisman. Restrict this input exception to Pounce, without
+            // changing other skills that may allow a talisman among their weapon types.
+            const bool pounce = slot.gem.gemId == "gem.Pounce" && pack.Generation() == 1 &&
+                def->weaponTypes.size() == 1 && def->weaponTypes.contains("Talisman") &&
+                (weapon.kind == SkyrimWeaponKind::HandToHand || IsMeleeWeapon(weapon.kind));
+            if (!pounce) {
+                out.disabledReason = InputDisabledReason::WeaponMismatch;
+                return out;
+            }
         }
         if (readiness) {
             switch (readiness(slot)) {

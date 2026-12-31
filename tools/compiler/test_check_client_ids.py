@@ -50,11 +50,17 @@ def test_penetration_form_patch_preserves_inventory_ids_and_source():
 
 def test_development_gems_use_their_own_forms_and_identities():
     from check_client_ids import DEVELOPMENT_GEMS, gem_forms
-    assert len({form["formId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == len(DEVELOPMENT_GEMS) == 8
+    assert len({form["formId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == len(DEVELOPMENT_GEMS) == 89
+    assert len({form["editorId"] for form, *_ in DEVELOPMENT_GEMS.values()}) == 89
     gems = {key: {"contentId": key, "nameKo": name_ko, "shape": shape, "ready": True,
-                  "source": {"grantedEffectId": effects[0]}, "effects": [{"color": colour}] * len(effects)}
+                  "source": {"grantedEffectId": effects[0]}, "effects": [{"color": colour, "grantedEffectId": e} for e in effects]}
             for key, (_, _, name_ko, shape, effects, colour) in DEVELOPMENT_GEMS.items()}
     assert gem_forms(gems, {"entries": []}, [])["forms"] == {key: row[0] for key, row in DEVELOPMENT_GEMS.items()}
+    secondary = gems["gem.WindDancer"]["effects"][1]
+    secondary["grantedEffectId"] = "InfernalCryCorpseExplosionPlayer"
+    with pytest.raises(ValueError, match="Wind Dancer"):
+        gem_forms(gems, {"entries": []}, [])
+    secondary["grantedEffectId"] = "TriggeredWindDancerPlayer"
     gems["gem.SiphonElements"]["shape"] = "S7"
     with pytest.raises(ValueError, match="Siphon Elements"):
         gem_forms(gems, {"entries": []}, [])
@@ -63,10 +69,27 @@ def test_development_gems_use_their_own_forms_and_identities():
 def test_rain_development_identity_and_colliding_form():
     from check_client_ids import RAIN, RAIN_FORM, gem_forms
     candidate = {RAIN: {"contentId": RAIN, "nameKo": "화살비", "shape": "S7", "ready": True,
-                        "source": {"grantedEffectId": "RainOfArrowsPlayer"}, "effects": [{"color": 2}]}}
+                        "source": {"grantedEffectId": "RainOfArrowsPlayer"}, "effects": [{"color": 2, "grantedEffectId": "RainOfArrowsPlayer"}]}}
     assert gem_forms(candidate, {"entries": []}, [])["forms"] == {RAIN: RAIN_FORM}
     with pytest.raises(ValueError, match="Rain of Arrows"):
         gem_forms(candidate, {"entries": [dict(RAIN_FORM, contentId="occupied")]}, [])
     candidate[RAIN]["ready"] = False
     with pytest.raises(ValueError, match="Rain of Arrows"):
         gem_forms(candidate, {"entries": []}, [])
+
+
+def test_popular_gems_follow_rank_order_and_reject_missing_commands():
+    from check_client_ids import DEVELOPMENT_GEMS, gem_forms
+    from popular_catalog_game10 import CATALOG
+
+    assert [row.form for row in CATALOG.values()] == list(range(0x964, 0x9A4))
+    assert list(DEVELOPMENT_GEMS)[-64:] == list(CATALOG)
+    key = "gem.SkeletalStormMage"
+    form, _, ko, shape, effects, colour = DEVELOPMENT_GEMS[key]
+    assert effects == ["SummonSkeletalStormMagesPlayer", "CommandSkeletalStormMagePlayer"]
+    gem = {"contentId": key, "nameKo": ko, "ready": True, "shape": shape, "source": {"grantedEffectId": effects[0]},
+           "effects": [{"grantedEffectId": effect, "color": colour} for effect in effects]}
+    assert gem_forms({key: gem}, {"entries": []}, [])["forms"] == {key: form}
+    gem["effects"].pop()
+    with pytest.raises(ValueError, match="Skeletal Storm Mage"):
+        gem_forms({key: gem}, {"entries": []}, [])
