@@ -52,7 +52,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 | 스킬 이펙트 메쉬 | `data/vfx/*.nif` | `tools/vfx/build_vfx_nifs.py`로 생성. 스카이림 바닐라 텍스처는 경로로만 참조하고 파일은 넣지 않음 |
 | 스킬 소리 (1.0 개발판) | `data/sound/*.wav` | 합성과 CC0-1.0 녹음으로 만듦. 녹음의 출처는 `data/sound/README.md`에 있음 |
 | 화염과 번개 주입 잔류물이 생기는 소리와 줍는 소리 (1.0 개발판) | `data/sound/`의 `remnant_fire_*.wav`, `remnant_lightning_*.wav`, `collect_fire_*.wav`, `collect_lightning_*.wav` | 위와 같은 재료에 ElevenLabs의 AI 생성음을 섞음. [ElevenLabs 효과음 약관](https://elevenlabs.io/sound-effects-terms)에 따라 생성음을 낱개 파일이나 효과음 모음으로 배포할 수 없음 |
-| 많이 쓰는 새 스킬의 폭발과 기운 소리 (1.0 개발판) | `data/sound/`의 `sand_burst_*.wav`, `shock_awe_*.wav`, `smoke_screen_*.wav`, `eclipse_*.wav`, `intimidate_*.wav`, `gas_burst_*.wav`, `snipe_burst_*.wav`, `curse_*.wav`, `wind_dance_*.wav`, `ghost_dance_*.wav` | 위와 같은 재료에 ElevenLabs의 AI 생성음을 섞음. [ElevenLabs 효과음 약관](https://elevenlabs.io/sound-effects-terms)에 따라 생성음을 낱개 파일이나 효과음 모음으로 배포할 수 없음 |
+| 많이 쓰는 새 스킬의 소리 가운데 생성음을 섞은 것 (1.0 개발판) | `data/sound/`의 `sand_burst_*.wav`, `smoke_screen_*.wav`, `gas_burst_*.wav`, `snipe_burst_*.wav`, `curse_despair_*.wav`, `wind_dance_*.wav`, `ghost_dance_*.wav`, `glory_ready_*.wav`, `parry_open_*.wav`, `armour_break_*.wav`, `comet_fall_*.wav`, `avatar_rise_*.wav`, `bomb_burst_*.wav`, `fire_burst_*.wav`, `fire_spray_*.wav`, `forge_slam_*.wav`, `infuse_spend_*.wav`, `oil_ignite_*.wav`, `collect_mana_*.wav`, `contagion_*.wav`, `shadow_burst_*.wav`, `shock_awe_*.wav`, `tornado_loop_*.wav`, `tornado_start_*.wav`, `blade_burst_*.wav`, `ground_break_*.wav`, `evis_open_*.wav`, `evis_dash_*.wav`, `eviscerate_*.wav`, `evis_end_*.wav`, `knife_throw_*.wav`, `firestorm_hit_*.wav` | 위와 같은 재료에 ElevenLabs의 AI 생성음을 섞음. 조건은 위 줄과 같음 |
 
 ## 스카이림 바닐라에서 파생된 배포물
 
@@ -61,6 +61,7 @@ This product isn't affiliated with or endorsed by Grinding Gear Games in any way
 | 내용 | 만드는 곳 | 바탕 |
 | --- | --- | --- |
 | 사이클론 회전 자세 애니메이션 클립 | `prototypes/03-cyclone-clip`의 스크립트로 로컬에서 생성 | 스카이림 바닐라 애니메이션의 한 프레임 |
+| 스킬 동작 애니메이션 클립 (1.0 개발판) | `prototypes/03-cyclone-clip/gen_skill_motion.py`로 로컬에서 생성 | 스카이림 바닐라 애니메이션의 구간을 이음 |
 | 지도 던전 플러그인 `SkyrimPoE_Maps.esp` | `tools/dungeon-clone/`으로 로컬에서 생성 | `Skyrim.esm`의 실내 던전 셀 |
 
 THIS MATERIAL IS NOT MADE, GUARANTEED OR SUPPORTED BY ZENIMAX OR ITS AFFILIATES.

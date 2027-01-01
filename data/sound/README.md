@@ -1,6 +1,6 @@
 # 스킬 소리
 
-1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람, 장비로 얻는 스킬, 많이 쓰는 새 스킬에서 나는 소리 116종(파일 303개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
+1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람, 장비로 얻는 스킬, 많이 쓰는 새 스킬에서 나는 소리 118종(파일 309개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
 
 소리는 GPT-6.3 Astra가 원작과 번갈아 들으며 설계했다. 깃발, 징표, 공물, 순풍, 파편 탄환의 아홉 종(`banner_*`, `mark_*`, `offering_*`, `tailwind`, `fragment_*`)은 Claude Opus가 초안을 쓰고 Astra가 들으며 고쳤다([결정 551](../../docs/검토/2026-12-22-원작-연출-대조.md#equipment-show)). 재료는 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)의 합성과 아래의 CC0 녹음이다. 얼음 침(`cast_darts`)과 주입 잔류물이 생기고 줍는 소리(`remnant_*`, `collect_*`)는 [따로 만들었고](#made-elsewhere), 화염과 번개의 잔류물 소리에는 AI 생성음이 섞여 있다.
 
@@ -13,7 +13,7 @@
 
 ## 다시 만들기
 
-sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 116개가 같은 파일로 나온다. [따로 만든 187개](#made-elsewhere)는 건드리지 않는다.
+sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 116개가 같은 파일로 나온다. [따로 만든 193개](#made-elsewhere)는 건드리지 않는다.
 
 ```powershell
 python tools/sound/build_sounds.py $sfx "$work/project.json"
@@ -47,7 +47,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 <a id="new-skills"></a>
 ### 많이 쓰는 새 스킬의 소리
 
-[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 60종 162개를 만들고, 전부터 있던 4종 13개(`cast_fire`, `hail_hit`, `arctic_shield`, `mark_cast`)를 새로 만들었다. 사용자는 앞선 판을 게임 시연에서 들었고 지금 판은 아직 듣지 않았다.
+[잠정 581](../../docs/검토/2026-12-30-인기-스킬-연출.md)에 따라 61종 165개를 만들고, 전부터 있던 4종 13개(`cast_fire`, `hail_hit`, `arctic_shield`, `mark_cast`)를 새로 만들었다. 사용자는 앞선 판을 게임 시연에서 들었고 지금 판은 아직 듣지 않았다.
 
 | 파일 | 만든 쪽 | 재료 |
 |---|---|---|
