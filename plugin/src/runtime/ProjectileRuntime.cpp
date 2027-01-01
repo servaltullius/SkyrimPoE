@@ -872,7 +872,8 @@ namespace SkyrimPoE::Runtime
             case RE::COL_LAYER::kClutter: {
                 const auto* base = ref ? ref->GetBaseObject() : nullptr;
                 if (!base) return false;
-                if (base->IsInventoryObject()) return true;
+                // 쏘아서 꽂힌 화살은 탄약이 아니라 투사체 폼이고, 화살대가 길어 아래의 크기 판정에도 걸리지 않는다.
+                if (base->IsInventoryObject() || base->Is(RE::FormType::Projectile)) return true;
                 constexpr float kSmallObject = 48.0f;
                 const auto size = ref->GetBoundMax() - ref->GetBoundMin();
                 return std::max({ size.x, size.y, size.z }) <= kSmallObject;

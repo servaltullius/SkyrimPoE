@@ -249,8 +249,8 @@
         };
         btn.appendChild(eqR2);
       } else if (item.isBelt) {
-        const eqBelt = el("span", "badge badge-aura", "벨트장착");
-        eqBelt.title = "가상 벨트 칸에 장착";
+        const eqBelt = el("span", "badge badge-aura", "허리띠 장착");
+        eqBelt.title = "가상 허리띠 칸에 장착";
         eqBelt.onclick = (e) => {
           e.stopPropagation();
           window.poeSendCommand({
@@ -565,7 +565,7 @@
         };
         row.appendChild(btnUn);
       } else if (sl.locked) {
-        row.appendChild(el("span", "section-sub", "(잠김 — 벨트 등급/희귀도 필요)"));
+        row.appendChild(el("span", "section-sub", "(잠김 — 허리띠 등급/희귀도 필요)"));
       } else if (availBagCharms.length > 0) {
         const sel = document.createElement("select");
         sel.className = "link-select";

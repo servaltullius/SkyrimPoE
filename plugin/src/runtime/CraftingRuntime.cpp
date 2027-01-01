@@ -444,7 +444,7 @@ namespace SkyrimPoE::Runtime
             if (belt) {
                 if (!Core::CanIdentifyGen1Item(*g_gen1ItemPack, Core::Gen1ItemFamily::Belt,
                         std::nullopt, plan.itemLevel, plan.rarity)) {
-                    return std::string_view("감정할 벨트 베이스 또는 어픽스 후보가 없습니다.");
+                    return std::string_view("감정할 허리띠 베이스 또는 어픽스 후보가 없습니다.");
                 }
                 return plan;
             }
@@ -631,7 +631,7 @@ namespace SkyrimPoE::Runtime
                     const auto localId = Core::Gen1BeltLocalFormId(rolled->baseId);
                     form = localId ? FormIds::Lookup<RE::TESObjectMISC>(*localId) : nullptr;
                     if (!form || form->IsDeleted() || !ItemTracker::CanTrackGen1BaseForm(form->GetFormID())) {
-                        result.message = "감정한 벨트 베이스의 게임 폼을 찾지 못했습니다.";
+                        result.message = "감정한 허리띠 베이스의 게임 폼을 찾지 못했습니다.";
                         return;
                     }
                 }
@@ -1817,7 +1817,7 @@ namespace SkyrimPoE::Runtime
         auto* armor = baseObj->As<RE::TESObjectARMO>();
         auto* misc = baseObj->As<RE::TESObjectMISC>();
         if (!weap && !armor && !misc) {
-            res.message = "무기, 방어구, 벨트 또는 주얼에만 오브를 사용할 수 있습니다.";
+            res.message = "무기, 방어구, 허리띠 또는 주얼에만 오브를 사용할 수 있습니다.";
             return res;
         }
 
@@ -2511,7 +2511,7 @@ namespace SkyrimPoE::Runtime
     {
         CraftActionResult res;
         if (!Core::ActiveContentFeatures().crafting || !Core::ActiveContentFeatures().virtualSlots) {
-            res.message = "벨트 칸은 아직 열리지 않았습니다.";
+            res.message = "허리띠 칸은 아직 열리지 않았습니다.";
             return res;
         }
         auto* player = RE::PlayerCharacter::GetSingleton();
@@ -2520,7 +2520,7 @@ namespace SkyrimPoE::Runtime
         const auto gen1BaseId = Core::Gen1BeltBaseIdFromLocalFormId(localId);
         const bool validForm = g_gen1ItemPack ? gen1BaseId.has_value() : FormIds::IsBeltBaseLocalFormId(localId);
         if (!player || !misc || !validForm || !g_itemData || !g_itemData->IsLoaded()) {
-            res.message = "벨트 칸에는 유효한 허리띠 장비만 장착할 수 있습니다.";
+            res.message = "허리띠 칸에는 유효한 허리띠만 장착할 수 있습니다.";
             return res;
         }
 
@@ -2530,31 +2530,31 @@ namespace SkyrimPoE::Runtime
             if (uniqueId != 0) {
                 finalKey = Core::InventoryItemKey{ playerId, uniqueId };
                 if (!ItemTracker::FindExtraListByKey(player, misc, finalKey)) {
-                    res.message = "가방에서 해당 벨트 개체를 찾지 못했습니다.";
+                    res.message = "가방에서 해당 허리띠 개체를 찾지 못했습니다.";
                     return;
                 }
                 if (g_gen1ItemPack) {
                     const auto record = ItemTracker::FindGen1ByKey(finalKey, baseFormId);
                     if (!record || record->baseId != *gen1BaseId ||
                         !Core::ValidateGen1ItemAgainstPack(*g_gen1ItemPack, *record)) {
-                        res.message = "감정한 세대 1 벨트만 장착할 수 있습니다.";
+                        res.message = "감정한 세대 1 허리띠만 장착할 수 있습니다.";
                         return;
                     }
                 }
             } else {
                 if (g_gen1ItemPack) {
-                    res.message = "감정한 세대 1 벨트만 장착할 수 있습니다.";
+                    res.message = "감정한 세대 1 허리띠만 장착할 수 있습니다.";
                     return;
                 }
                 const auto untracked = InspectUntrackedItems(player, misc);
                 if (untracked.untrackedTotal < 1) {
-                    res.message = "가방에 장착할 일반 벨트가 없습니다.";
+                    res.message = "가방에 장착할 일반 허리띠가 없습니다.";
                     return;
                 }
                 RE::ExtraDataList* targetExtra = untracked.hasPlainStack ? nullptr : untracked.bagUntracked;
                 finalKey = ItemTracker::EnsureUniqueId(player, misc, targetExtra);
                 if (!finalKey.IsValid()) {
-                    res.message = "벨트 고유 ID 부여에 실패했습니다.";
+                    res.message = "허리띠 고유 ID 부여에 실패했습니다.";
                     return;
                 }
             }
@@ -2601,7 +2601,7 @@ namespace SkyrimPoE::Runtime
                 st.virtualBeltBaseFormId = 0;
             });
             res.ok = true;
-            res.message = "벨트 장착을 해제했습니다.";
+            res.message = "허리띠 장착을 해제했습니다.";
         });
         EquipmentSync::RefreshFromPlayerNow();
         return res;
@@ -2629,7 +2629,7 @@ namespace SkyrimPoE::Runtime
         SaveLoad::RunSerializedTransaction([&]() {
             const std::uint8_t unlocked = g_charmSystem->UnlockedSlots();
             if (slotIndex >= unlocked) {
-                res.message = "벨트 등급이 낮아 해당 참 칸이 잠겨 있습니다.";
+                res.message = "허리띠 등급이 낮아 해당 참 칸이 잠겨 있습니다.";
                 return;
             }
             if (CountBoundObjectInInventory(player, charmMisc) < 1) {
@@ -2703,7 +2703,7 @@ namespace SkyrimPoE::Runtime
         SaveLoad::RunSerializedTransaction([&]() {
             const auto slot = system->SlotViews()[slotIndex];
             if (!slot.unlocked) {
-                result.message = "벨트가 열어 준 호신부 칸만 사용할 수 있습니다.";
+                result.message = "허리띠가 열어 준 호신부 칸만 사용할 수 있습니다.";
                 return;
             }
             if (CountBoundObjectInInventory(player, form) < 1) {

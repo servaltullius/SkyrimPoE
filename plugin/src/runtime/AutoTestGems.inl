@@ -252,6 +252,12 @@ void StandShowcaseCrowd(ShowcaseScript& script, std::span<const std::pair<float,
             const auto actor = g_melee.targets[i].get();
             if (!actor) continue;
             if (auto* base = actor->GetActorBase(); dodge && base && base->HasKeyword(dodge)) base->RemoveKeyword(dodge);
+            // 약탈자의 장비는 매번 다르다. 방패를 든 적이 앞에 서면 첫 타격이 방패에 막혀 스킬이 나가지 않는다.
+            for (const auto& [item, held] : actor->GetInventory([](const RE::TESBoundObject& object) {
+                     const auto* armour = object.As<RE::TESObjectARMO>();
+                     return armour && armour->IsShield();
+                 }))
+                actor->RemoveItem(item, held.first, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
             g_showcase.crowdAt.push_back(ShowcaseSpot(p, spots[i].first, spots[i].second + offset - kShowcaseRight, 8.0f));
             actor->SetPosition(g_showcase.crowdAt.back(), true);
             if (life > 0.0f) SetMeleeTargetLife(actor.get(), life, life);

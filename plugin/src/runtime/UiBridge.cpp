@@ -4098,7 +4098,7 @@ namespace SkyrimPoE::Runtime
                         std::int64_t baseFormVal = 0, uidVal = 0;
                         if (!ReadBoundedInt(cmd, "baseFormId", 1, 0xFFFFFFFFLL, baseFormVal) ||
                             !ReadBoundedInt(cmd, "uniqueId", 0, 0xFFFFLL, uidVal)) {
-                            craftRes = { false, "잘못된 벨트 장착 요청입니다." };
+                            craftRes = { false, "잘못된 허리띠 장착 요청입니다." };
                         } else {
                             craftRes = CraftingRuntime::EquipVirtualBelt(
                                 static_cast<RE::FormID>(baseFormVal), static_cast<std::uint16_t>(uidVal));
