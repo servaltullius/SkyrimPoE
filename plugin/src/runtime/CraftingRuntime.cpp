@@ -2030,11 +2030,12 @@ namespace SkyrimPoE::Runtime
                 if (Core::IsNativeBindingId(gem.gemId)) {
                     return Core::GemKind::Unknown;
                 }
-                if (!Core::GemForms::AllowsExecution(generation, gem.gemId)) {
+                const auto* def = g_dataPack->FindGem(gem.gemId, generation);
+                // 보조 젬은 혼자 실행되지 않을 뿐 쓸 수 있는 젬이다. 거절과 그 까닭은 쥬얼러 규칙이 정한다.
+                if (!(def && def->isSupport) && !Core::GemForms::AllowsExecution(generation, gem.gemId)) {
                     res.message = std::string(Core::GemForms::UseReasonText(Core::GemForms::ClassifyUse(generation, gem.gemId).reason));
                     return std::nullopt;
                 }
-                const auto* def = g_dataPack->FindGem(gem.gemId, generation);
                 return def ? def->kind : Core::GemKind::Unknown;
             };
 

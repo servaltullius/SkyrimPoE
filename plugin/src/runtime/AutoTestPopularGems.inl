@@ -415,8 +415,8 @@ const auto demoBlade = [&](const PopularShowcase::Step& step, const GemBuild& bu
             name, last.strikes, last.left, last.kills, last.retraced, last.stopped, last.steadied, last.climbed, last.why));
         LogInfo(std::format("showcase {}: 거둔 검을 뿌린 때: {}.", name, last.thrown ? last.thrown : "뿌리지 않음"));
         if (finale && !last.thrown) ShowcaseFailed(name + ": 마지막에 검을 뿌리지 않아 상처가 터지지 않음");
-        // 막던 적도 맞고 비틀거리면 잠깐 막지 못한다. 한 번도 막히지 않는 회차가 있다.
-        if (step.guarded && !last.stopped) LogInfo(name + ": 이번에는 막힌 베기가 없었음");
+        // 막던 적도 맞고 비틀거리면 잠깐 막지 못한다. 그래도 한 번은 막혀야 이 장면이 보려는 것을 본다.
+        if (step.guarded && !last.stopped) ShowcaseFailed(name + ": 막힌 베기가 없어 연타가 이어지는지 보지 못함");
         if (last.left && last.why != "벨 적이 없음"sv) ShowcaseFailed(std::format("{}: 연타가 {}번 남기고 끊김({})", name, last.left, last.why));
         // 천천히 돌고 다가가는 것은 한 갱신에 아주 조금이다. 거리는 초마다 600까지 변하므로 20fps에서 30쯤이다.
         if (seen.step > 45.0f || seen.turnedDeg > 1.5f) ShowcaseFailed(name + ": 연타 동안 카메라가 튐");

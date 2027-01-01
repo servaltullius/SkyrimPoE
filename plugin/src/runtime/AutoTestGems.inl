@@ -660,7 +660,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         ClearShowcaseGrass();
         // 가방에는 공개된 보조 젬과 스킬 젬을 하나씩 둔다.
         for (const auto& [id, gem] : g_dataPack->AllGems()) {
-            const auto form = Core::GemForms::AllowsExecution(1, id) ? FormIds::FindLocalFormIdForGem(id) : 0;
+            const auto form = Core::GemForms::ActiveForm(1, id);
             if (auto* item = form ? FormIds::Lookup<RE::TESObjectMISC>(form) : nullptr) p->AddObjectToContainer(item, nullptr, 1, nullptr);
         }
         const auto stats = RefreshShowcaseStats();
@@ -1299,7 +1299,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         std::string missing;
         for (const auto& key : Core::GemForms::kKnownContent) {
             const auto* gem = g_dataPack ? g_dataPack->FindGem(std::string(key.contentId), 1) : nullptr;
-            if (gem && Core::GemForms::AllowsExecution(1, key.contentId) && !g_shownGems.contains(key.contentId)) missing += std::format(" {}", key.contentId);
+            if (gem && Core::GemForms::ActiveForm(1, key.contentId) && !g_shownGems.contains(key.contentId)) missing += std::format(" {}", key.contentId);
         }
         LogInfo(std::format("showcase 장면에서 끼운 스킬 젬 {}종, 보조 젬 {}종. 빠진 것:{}.", std::ranges::count_if(g_shownGems, [](const auto& id) { return id.starts_with("gem."); }),
             std::ranges::count_if(g_shownGems, [](const auto& id) { return id.starts_with("sup."); }), missing.empty() ? " 없음" : missing));
@@ -1323,11 +1323,17 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
     });
     wait(1.5f);
     custom([](RE::PlayerCharacter*) {
+        const auto& before = FullGemBuild()[kSpellSlot].supports;
         std::string supports;
-        for (const auto& child : SaveLoad::GetStateCopy().slots[kSpellSlot].gem.socketedGems) supports += " " + child.gemId;
+        std::size_t kept = 0, added = 0;
+        for (const auto& child : SaveLoad::GetStateCopy().slots[kSpellSlot].gem.socketedGems) {
+            supports += " " + child.gemId;
+            ++(std::ranges::contains(before, std::string_view(child.gemId)) ? kept : added);
+        }
         LogInfo(std::format("showcase 화면에서 바꾼 화염구의 보조:{}.", supports));
         if (supports.find("sup.RapidCasting2") != std::string::npos || supports.find("sup.Fork") != std::string::npos)
             ShowcaseFailed("화면에서 뺀 보조가 그대로 있음");
+        if (kept != before.size() - 2 || added != 2) ShowcaseFailed("화면에서 고른 보조 두 개가 끼워지지 않음");
     });
 
     // ---- 저장과 불러오기. 불러온 뒤에도 같은 토템 하나가 남은 시간만큼 이어져야 한다. ----

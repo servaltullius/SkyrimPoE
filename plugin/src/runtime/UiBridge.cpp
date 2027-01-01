@@ -1596,7 +1596,7 @@ namespace SkyrimPoE::Runtime
                 }
             }
 
-            // 쥬얼러 대상: 스킬 칸의 루트 젬(메타 포함)과 가방의 추적 스킬 젬. 거절(보조·메타에 담김 등)은 미리 보기가 알린다.
+            // 쥬얼러 대상: 스킬 칸의 루트 젬(메타 포함)과 가방의 추적 스킬 젬. 거절(메타에 담김 등)은 미리 보기가 알린다.
             json gemTargets = json::array();
             if (crafting) {
                 const auto state = SaveLoad::GetStateCopy();
@@ -1618,6 +1618,10 @@ namespace SkyrimPoE::Runtime
                 for (const auto& tracked : GemInventory::ListPlayerGems(player).trackedGems) {
                     if (tracked.key.uniqueId == 0) {
                         continue;
+                    }
+                    const auto* def = g_dataPack->FindGem(tracked.gem.gemId, SaveLoad::WorldGemGeneration());
+                    if (def && def->isSupport) {
+                        continue;  // 보조 젬에는 쥬얼러 오브를 쓸 수 없다
                     }
                     gemTargets.push_back({
                         { "kind", "bag" },
