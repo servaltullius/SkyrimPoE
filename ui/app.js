@@ -2050,6 +2050,8 @@
 
   function fillSk2RowNote(node, slot, data) {
     const note = sk2RowNote(slot, data);
+    // 조합에 둔 스킬은 어느 버튼인지 목록에서도 보인다. 고칠 것이 있으면 그것이 먼저다.
+    if (slot.combo && !note.cls) note.text = [COMBO_SHORT[slot.combo], note.text === "포효 키로 사용" ? "" : note.text].filter(Boolean).join(" · ");
     node.textContent = note.text;
     node.title = note.text;
     node.className = `sk2-sub ${note.cls}`;
@@ -2290,6 +2292,8 @@
     if (gem.reason) return { text: gem.reason, warn: true };
     if (slot.computed?.requirementMet === false)
       return { text: data.enforceGemRequirements === false ? "요구치 미달" : "요구치 미달 · 쓸 수 없음", warn: true };
+    if (slot.combo && slot.nativeAttack && !slot.nativeAttack.hooksMissing)
+      return { text: `${COMBO_INPUTS[slot.combo]}을 누르면 다음 ${skillInputLabel(gem, slot.nativeAttack.input) || "공격"} 한 번이 이 스킬로 나갑니다.` };
     const attack = nativeAttackStatus(slot);
     if (attack) return attack;
     if (gem.gemId === "gem.Pounce") {
@@ -2297,6 +2301,7 @@
       if (mark?.reason) return { text: mark.reason + " · 급습만 사용하고 징표는 걸지 않습니다.", warn: true };
       return { text: mark ? "포효 키로 급습하면 담은 징표를 겁니다." : "포효 키로 급습하면 포식자의 징표를 겁니다." };
     }
+    if (slot.combo && slot.powerSlot) return { text: `${COMBO_INPUTS[slot.combo]}으로 사용` };
     if (slot.powerSlot && !slotReservable(slot)) return { text: gem.gemId === "gem.Sandblast" ? "검을 들고 영광을 모은 뒤 포효 키로 사용" : "파워로 장착한 뒤 포효 키로 사용" };
     const held = heldSkillLabel(slot);
     if (held) {
@@ -2360,6 +2365,38 @@
     return btn;
   }
 
+  // 포효 키를 누른 채 쓰는 자리(결정 595·596). 파워는 바로 나가고, 공격과 활은 다음 한 번을 맡는다.
+  const COMBO_SHORT = { comboLeft: "포효 + 왼손", comboRight: "포효 + 오른손" };
+  const COMBO_INPUTS = { comboLeft: "포효 키 + 왼손 공격", comboRight: "포효 키 + 오른손 공격" };
+
+  function sk2ComboPick(slot, data) {
+    if (slot.combo === undefined) return null;
+    const box = el("div", "sk2-combo");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "사용 버튼");
+    box.appendChild(el("span", "sk2-key", "사용 버튼"));
+    const usual = slot.nativeAttack ? skillInputLabel(slot.gem, slot.nativeAttack.input) || "공격" : "포효 키";
+    for (const input of ["", ...Object.keys(COMBO_INPUTS)]) {
+      const on = slot.combo === input;
+      const btn = el("button", `sk2-line-btn${on ? " is-on" : ""}`, input ? COMBO_SHORT[input] : usual);
+      // 고르면 그 칸에서 옮겨 온다.
+      const other = input && !on ? (data.slots || []).find(s => s.combo === input) : null;
+      if (other) btn.appendChild(el("small", "", ` ${String(other.slotIndex + 1).padStart(2, "0")}`));
+      btn.type = "button";
+      btn.dataset.focus = `combo-${input || "usual"}`;
+      btn.setAttribute("aria-pressed", String(on));
+      btn.title = !input ? "처음 정해진 버튼으로 씁니다."
+        : slot.nativeAttack ? "포효 키를 누른 채 그 손의 공격 버튼을 누르면 다음 공격 한 번을 이 스킬로 냅니다. 한 번 더 누르면 그만둡니다."
+        : "포효 키를 누른 채 그 손의 공격 버튼을 누르면 파워로 장착하지 않아도 나갑니다. 포효를 장착한 동안에는 쓸 수 없습니다.";
+      if (other) btn.title = `지금은 칸 ${other.slotIndex + 1}의 ${other.gem.name}에 쓰고 있습니다. 누르면 이 스킬로 바꿉니다.`;
+      btn.onclick = () => {
+        if (!on) sendSlotCommand(input ? { op: "assignInput", slot: slot.slotIndex, input } : { op: "clearInput", slot: slot.slotIndex, input: slot.combo });
+      };
+      box.appendChild(btn);
+    }
+    return box;
+  }
+
   function sk2ActionLine(slot, data) {
     const line = el("div", "sk2-act");
     if (slot.occupied) {
@@ -2367,8 +2404,10 @@
         line.appendChild(sk2Switch(slot, data, "sk2-toggle", "toggle",
           s => s.cost === null ? [s.label] : [`${s.state === "off" ? "켜기" : s.label} · 정신력 ${s.cost}`]));
       }
-      if (slot.powerSlot) line.appendChild(el("span", "sk2-key", "포효 키로 사용"));
-      const assign = sk2AssignButton(slot);
+      const combo = sk2ComboPick(slot, data);
+      if (combo) line.appendChild(combo);
+      else if (slot.powerSlot) line.appendChild(el("span", "sk2-key", "포효 키로 사용"));
+      const assign = slot.combo ? null : sk2AssignButton(slot);
       if (assign) line.appendChild(assign);
     }
     const status = el("p");

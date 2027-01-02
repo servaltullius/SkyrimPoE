@@ -5,6 +5,12 @@ Outputs under data/vfx/:
   - spark_proj.nif     : sleek branched lightning ribbons + razor filaments + crackling sparks for ground Spark
   - ice_nova.nif       : ground frost shockwave + 2-tier 30 crystal shards + swirling ice wisps + flying ice sparks
   - fireball_proj.nif  : small boiling head + flames torn backwards + short trail + embers for Fireball in flight, no wide light
+  - fireball_infused.nif : the same with an infusion, flames winding round it
+  - firebolt_proj.nif  : one of the small bolts the burst of an infused Fireball throws
+  - fireball_burst.nif, _b, _c, _d : Fireball going off in four shapes, radius 100
+  - fireball_feet.nif, fireball_charge.nif, fireball_hand.nif : the flames at the feet and the fire gathering in the hand as Fireball is readied, and the burst as it leaves
+  - comet_surge.nif, comet_charge.nif, comet_hand.nif : the cold that rushes in three times and the cold gathering in the hand as Comet is readied, and the ring that breaks out of the hand as it is called down
+  - firebolt_hit.nif, fireball_fizzle.nif : a small bolt landing, and a Fireball going out at the end of its range
   - fire_burst.nif     : blink of light + boiling ball of fire + torn flames + ground wave + 46 sparks, all inside radius 170
   - shock_burst.nif    : 14 branched 3D lightning arcs + shockwave ring + filament halo + 36 sparks + light rays
   - slam_burst.nif     : ground cracks + low shockwave ring + dust wall + grit + impact flash (P4b-4 aftershock)
@@ -21,8 +27,9 @@ Outputs under data/vfx/:
   - storm_spark.nif    : the stuck arrow of Stormcaller Arrow while it waits for its bolt (looping)
   - storm_charge.nif   : the last 0.95 s before that bolt, swelling until it flares
   - ice_after.nif      : frost, spikes and snow left on the floor by Ice Nova, radius 100
-  - fire_smoke.nif     : smoke and flying embers where a Fireball went off, radius 100
+  - fire_smoke.nif     : smoke and flying embers where fire went off, radius 100
   - fire_embers.nif    : embers and small flames on the floor below it, radius 100
+  - fireball_smoke.nif, _b, _c, _d, fireball_embers.nif : the same two for Fireball, the smoke in the shape of its burst
   - frost_after.nif    : the cold cloud and snow where a Frostbolt burst, radius 100
   - slam_after.nif     : cracked floor, clods, stones and dust left by Aftershock, radius 100
   - remnant_*.nif      : elemental infusion remnants lying on the ground (looping)
@@ -69,12 +76,14 @@ reference only vanilla Skyrim effect DDS paths (Skyrim - Textures5.bsa).
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import re
 import struct
 from collections import defaultdict
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Sequence
 
@@ -124,7 +133,12 @@ SHADER_VAR_EMISSIVE_MULT = 0
 SHADER_VAR_U_OFFSET = 6
 SHADER_VAR_V_OFFSET = 8
 SHADER_VAR_ALPHA_MULT = 5
-LIT_VAR_ALPHA = 12  # LightingShaderControlledVariable, the counterpart for BSLightingShaderProperty
+LIT_VAR_REFRACTION, LIT_VAR_ALPHA = 0, 12  # LightingShaderControlledVariable, the counterpart for BSLightingShaderProperty
+
+# The material that bends the picture behind it, as on the sphere of the game's own shoutareaexplosion01.nif: vertex alpha, shadows, refraction
+# in two kinds, own emittance, remappable textures and depth test. It is drawn without an alpha property.
+WARP1, WARP2 = 0x82418308, 0x00008020
+WARP_TEXTURE = r"textures\effects\DarkSwirlsInvert_n.dds"
 
 
 def pack_half(val: float) -> int:
@@ -1293,6 +1307,23 @@ def embodied(mesh: Mesh, matter: Matter, *, crumbles: bool) -> tuple[Mesh, list[
     return (verts, out), frames
 
 
+def stepped(keys: Sequence[tuple[float, float]], duration: float) -> list[tuple[float, float]]:
+    """Linear keys that hold each value until the next one. The jump takes 20 microseconds, so that no drawn frame falls into it."""
+    out = [keys[0]]
+    for time, value in keys[1:]:
+        if value != out[-1][1]:
+            out += [(time - 2e-5, out[-1][1]), (time, value)]
+    return [*out, (duration, out[-1][1])] if out[-1][0] < duration else out
+
+
+def lerp_keys(keys: Sequence[tuple[float, float]], time: float) -> float:
+    """The value of linear keys at a time."""
+    for (t0, a), (t1, b) in zip(keys, keys[1:]):
+        if time <= t1:
+            return a + (b - a) * max(0.0, time - t0) / (t1 - t0)
+    return keys[-1][1]
+
+
 class EffectModel:
     """Animated layers under one root. A looping model repeats each layer over its own duration; the others play once."""
 
@@ -1317,7 +1348,8 @@ class EffectModel:
               move: Sequence[tuple[float, tuple[float, float, float]]] = (),
               at: tuple[float, float, float] = (0.0, 0.0, 0.0), rim: bool = False, haze: bool = False, glance: bool = False, soft: float = 0.0,
               cover: bool = False, solid: bool = False, lit: float = 1.0, one_sided: bool = False,
-              sway: Sequence[tuple[float, tuple[float, float, float]]] = (), carry: Sequence[int] = ()) -> int:
+              sway: Sequence[tuple[float, tuple[float, float, float]]] = (), carry: Sequence[int] = (), size: float = 1.0,
+              cells: Sequence[tuple[float, tuple[float, float]]] = ()) -> int:
         """ramp + row pick the colour from a gradient texture (row = its V); without a ramp the texture is tinted.
 
         scroll is (shader variable, distance over the duration), spin the turns around x/y/z, start the initial angles.
@@ -1326,7 +1358,8 @@ class EffectModel:
         wood; solid also writes depth, so a closed body hides its own far side. lit is how far the light of the scene
         colours such a layer; what is left keeps its own colour in the dark. one_sided hides the back of its triangles.
         sway turns the layer back and forth: angles around x/y/z at each time. carry hangs earlier layers, by the number
-        their call returned, from this one, so that they move with it.
+        their call returned, from this one, so that they move with it. size is a fixed scale, for a part the runtime grows.
+        cells plays a sheet of frames: from each time on, the texture is moved by that (u, v), all at once.
         """
         nb = self.nb
         if (cover or solid) and self.blend < 0:
@@ -1334,7 +1367,12 @@ class EffectModel:
         self.length = max(self.length, duration)
         shader = nb.reserve("BSEffectShaderProperty")
         chain = -1
-        for variable, keys in ((SHADER_VAR_ALPHA_MULT, alpha), (scroll[0], [(0.0, 0.0), (duration, scroll[1])]) if scroll else (0, ())):
+        tracks = [(SHADER_VAR_ALPHA_MULT, alpha)]
+        if scroll:
+            tracks.append((scroll[0], [(0.0, 0.0), (duration, scroll[1])]))
+        if cells:
+            tracks += [(variable, stepped([(time, spot[axis]) for time, spot in cells], duration)) for axis, variable in enumerate((SHADER_VAR_U_OFFSET, SHADER_VAR_V_OFFSET))]
+        for variable, keys in tracks:
             if keys:
                 chain = nb.add_shader_float_controller(target_shader_idx=shader, variable=variable, duration=duration,
                                                        keys=keys, loop=self.loop, next_controller=chain)
@@ -1352,7 +1390,7 @@ class EffectModel:
             mesh = ([(tuple(sum(turn[3 * r + c] * p[c] for c in range(3)) for r in range(3)), uv, c4) for p, uv, c4 in mesh[0]], mesh[1])
         shape = nb.add_trishape(f"{self.name}{label}", *mesh, shader_idx=shader,
                                 alpha_idx=self.blend if cover or solid else self.alpha)
-        return self.hold(label, shape, duration=duration, spin=spin, start=start, scale=scale, move=move, at=at, sway=sway, carry=carry)
+        return self.hold(label, shape, duration=duration, spin=spin, start=start, scale=scale, move=move, at=at, sway=sway, carry=carry, size=size)
 
     def body(self, label: str, mesh: Mesh, matter: Matter, *, duration: float, alpha: Sequence[tuple[float, float]] = (),
              spin: tuple[float, float, float] | None = None, start: tuple[float, float, float] = (0.0, 0.0, 0.0), scale: Sequence[tuple[float, float]] = (),
@@ -1379,7 +1417,24 @@ class EffectModel:
         shape = nb.add_trishape(f"{self.name}{label}", *mesh, shader_idx=shader, alpha_idx=self.blend if matter.clear else self.test if fades else -1, frames=frames)
         return self.hold(label, shape, duration=duration, spin=spin, start=start, scale=scale, move=move, at=at, sway=sway, carry=carry)
 
-    def hold(self, label: str, shape: int, *, duration: float, spin, start, scale, move, at, sway, carry) -> int:
+    def warp(self, label: str, mesh: Mesh, *, duration: float, strength: Sequence[tuple[float, float]], scale: Sequence[tuple[float, float]] = (),
+             at: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> int:
+        """Hot air: the shape itself is not seen, but the picture behind it is bent by strength (0.6 is a strong shock wave)."""
+        nb = self.nb
+        self.length = max(self.length, duration)
+        shader = nb.reserve("BSLightingShaderProperty")
+        controller = nb.add_shader_float_controller(target_shader_idx=shader, variable=LIT_VAR_REFRACTION, duration=duration, keys=strength, loop=self.loop, lit=True)
+        nb.set_block(shader, "BSLightingShaderProperty", b"".join([
+            struct.pack("<Iiii", 0, -1, 0, controller),
+            struct.pack("<II4f", WARP1, WARP2, 0.0, 0.0, 1.0, 1.0),
+            struct.pack("<i4fI", nb.add_texture_set((WARP_TEXTURE, WARP_TEXTURE)), 0.0, 0.0, 0.0, 1.0, 3),
+            struct.pack("<3f", 1.0, strength[0][1], 80.0),
+            struct.pack("<4f", 1.0, 1.0, 1.0, 1.0),
+            struct.pack("<2f", 0.3, 2.0)]))
+        shape = nb.add_trishape(f"{self.name}{label}", *mesh, shader_idx=shader, alpha_idx=-1)
+        return self.hold(label, shape, duration=duration, spin=None, start=(0.0, 0.0, 0.0), scale=scale, move=(), at=at, sway=(), carry=())
+
+    def hold(self, label: str, shape: int, *, duration: float, spin, start, scale, move, at, sway, carry, size: float = 1.0) -> int:
         """Hangs a finished shape from a node of its own, which carries the movement."""
         nb = self.nb
         node = nb.reserve("NiNode")
@@ -1390,7 +1445,7 @@ class EffectModel:
                 axis_angles=[(a, a + turns * 2.0 * math.pi) for a, turns in zip(start, spin)] if spin else ())
         nb.set_block(node, "NiNode", nb.pack_node(
             f"{self.name}{label}Node", flags=0x0000000E, controller=controller, children=[shape, *carry],
-            translation=move[0][1] if move else at, scale=scale[0][1] if scale else 1.0))
+            translation=move[0][1] if move else at, scale=scale[0][1] if scale else size))
         self.nodes = [*(n for n in self.nodes if n not in carry), node]
         return node
 
@@ -2869,46 +2924,340 @@ def build_fire_burst() -> bytes:
     return model.build()
 
 
+FIREBALL_TRAIL = 168.0  # How far the trail reaches back. The runtime grows it over that stretch (core/BuffShow.h).
+FIREBALL_BODY = 80.0    # The stretch of flight over which the flames behind the head open.
+
+
 def backwards(mesh: Mesh, widen: float = 1.0) -> Mesh:
     """Turns an upright mesh so that its tip trails behind a projectile, which flies along +Y."""
     return [((x * widen, -z, y * widen), uv, c) for (x, y, z), uv, c in mesh[0]], mesh[1]
 
 
-def build_fireball_proj() -> bytes:
-    """Fireball in flight, along +Y: a small boiling head, flames torn backwards, a short trail and embers left behind.
+def make_facing_puffs(count: int, spread: float, size: float, seed: int, *, front: float = 0.0, depth: float = 20.0, squash: float = 0.9,
+                      hollow: float = 0.0, cells: int = 1) -> Mesh:
+    """Puffs on cards that lie in the plane of a billboard (+X right, +Y up), for a cloud that looks as thick from every side.
 
-    The layers and their colours follow the PoE2 1.0.0 effect definition (head, flames, embers, trail); the shapes are ours.
-    It has no wide light of its own: the camera starts next to the hand, inside anything larger than the head.
-    The flame tints match the licks of the burst: the game adds light in linear space, where a green below 0.5 turns red.
+    front moves them towards the camera, out of the body they surround. hollow keeps the middle free; cells is the side of the atlas.
     """
+    rng, meshes, step = random.Random(seed), [], 1.0 / cells
+    for i, (a, r, extra) in enumerate(scatter(count, seed)):
+        reach = spread * (hollow + (1.0 - hollow) * r)
+        turn, half = rng.uniform(0.0, math.tau), 0.5 * size * rng.uniform(0.75, 1.2)
+        u, v = step * ((i + seed) % cells), step * ((i // cells) % cells)
+        meshes.append(make_card((math.cos(a) * reach, math.sin(a) * reach * squash, front + (extra - 0.5) * depth),
+                                (math.cos(turn) * half, math.sin(turn) * half, 0.0), (math.sin(turn) * half, -math.cos(turn) * half, 0.0),
+                                (u + 0.01, v + 0.01, u + step - 0.01, v + step - 0.01)))
+    return merged(meshes)
+
+
+def make_facing_glow(size: float, front: float = 0.0) -> Mesh:
+    """One round light in the plane of a billboard."""
+    return make_card((0.0, 0.0, front), (size * 0.5, 0.0, 0.0), (0.0, -size * 0.5, 0.0), (0.0, 0.0, 1.0, 1.0))
+
+
+def make_streak(front: float, back: float, width: float, planes: int = 3) -> Mesh:
+    """A soft glow stretched along +Y, on planes crossed about that axis."""
+    meshes = []
+    for i in range(planes):
+        roll = math.pi * i / planes
+        across = (math.cos(roll) * width * 0.5, 0.0, math.sin(roll) * width * 0.5)
+        meshes.append(make_card((0.0, 0.5 * (front + back), 0.0), across, (0.0, 0.5 * (back - front), 0.0), (0.0, 0.0, 1.0, 1.0)))
+    return merged(meshes)
+
+
+def build_fireball_proj(infused: bool = False) -> bytes:
+    """Fireball in flight, along +Y: a white-hot head drawn out backwards, flames torn off it and an orange trail that thins out.
+
+    The layers, colours and proportions follow the PoE2 effect definition and its demonstration (about 125 units long, 30 thick); the
+    shapes are ours. The runtime opens the Body node and the Trail node from nothing over the first stretch of flight, so neither starts
+    behind the caster. The body opens sooner: a node scales in width too, and with both on one node the head flies as a bare ball at first.
+    With an infusion the head is longer and hotter and two ribbons of fire wind around it.
+    """
+    big = 1.25 if infused else 1.0
     model = EffectModel("Fireball", loop=True)
-    model.layer("Glow", make_glow_cards(104.0, 96.0, 0.0), GLOW, duration=0.30, strength=0.34, tint=(1.0, 0.50, 0.20), soft=14.0, alpha=pulse(0.30, 0.78, 1.0))
-    model.layer("Core", make_glow_cards(40.0, 38.0, 0.0), GLOW, duration=0.22, strength=0.60, tint=(1.0, 0.68, 0.38), soft=8.0, alpha=pulse(0.22, 0.85, 1.0))
-    head = make_uv_sphere(15.0, 12, 18, WHITE, (3.0, 2.0), 1.6)
-    model.layer("Head", ([((x, y * (1.0 if y > 0.0 else 1.7), z), uv, c) for (x, y, z), uv, c in head[0]], head[1]), FIRE_TILE,
-                duration=0.40, strength=0.85, ramp=FIRE_RAMP, row=0.26, haze=True, scroll=(SHADER_VAR_V_OFFSET, 1.0))
-    # Two sets turn against each other at different speeds, so the fire boils without an obvious loop.
-    for part, (count, spread, size, seed, turn, length) in enumerate(((5, 7.0, 46.0, 4, 1.0, 0.46), (4, 9.0, 54.0, 9, -1.0, 0.62))):
-        model.layer(f"Boil{part}", make_fireballs(count, spread, size, seed, flat=1), FIREBALL, duration=length, strength=0.66, ramp=FIRE_RAMP, row=0.20 - 0.04 * part,
-                    soft=8.0, haze=True, spin=(0.0, turn, 0.0), alpha=pulse(length, 0.72, 0.95))
-    for part, (count, reach, tall, seed, turn, length) in enumerate(((4, 9.0, 82.0, 8, 1.0, 0.50), (4, 13.0, 58.0, 21, -1.0, 0.36))):
-        tongues = merged([make_flame_tongue(math.cos(a) * r * reach, math.sin(a) * r * reach, -10.0, 30.0 - 6.0 * part, tall * (0.75 + 0.5 * e), a, e)
+    model.layer("Glow", make_glow_cards(84.0 * big, 78.0 * big, 0.0), GLOW, duration=0.30, strength=0.30, tint=(1.0, 0.46, 0.16), soft=14.0, alpha=pulse(0.30, 0.78, 1.0))
+    model.layer("Core", make_streak(17.0 * big, -54.0 * big, 25.0 * big), GLOW, duration=0.16, strength=0.65, tint=(1.0, 0.90, 0.74), soft=6.0, alpha=pulse(0.16, 0.82, 1.0))
+    model.layer("Heat", make_streak(23.0 * big, -84.0 * big, 42.0 * big), GLOW, duration=0.22, strength=0.42, tint=(1.0, 0.56, 0.22), soft=8.0, alpha=pulse(0.22, 0.75, 1.0))
+    # The head always faces the camera. On crossed cards it falls apart into petals with a gap between them.
+    model.face_camera("Head", [
+        model.layer(f"Boil{part}", make_facing_puffs(count, spread * big, size * big, seed, front=10.0 + 4.0 * part, depth=6.0, cells=2), FIREBALL, duration=length, strength=1.3,
+                    tint=(1.0, 0.76 - 0.08 * part, 0.52), cover=True, lit=0.0, soft=8.0, spin=(0.0, 0.0, turn), alpha=pulse(length, 0.72, 0.95))
+        for part, (count, spread, size, seed, turn, length) in enumerate(((6, 5.0, 27.0, 4, 1.0, 0.46), (4, 6.0, 21.0, 9, -1.0, 0.62)))])
+    carried = []
+    for part, (count, reach, tall, seed, turn, length) in enumerate(((4, 7.0, 92.0, 8, 1.0, 0.44), (4, 10.0, 66.0, 21, -1.0, 0.32))):
+        tongues = merged([make_flame_tongue(math.cos(a) * r * reach, math.sin(a) * r * reach, -6.0, 27.0 - 5.0 * part, tall * (0.75 + 0.5 * e), a, e)
                           for a, r, e in scatter(count, seed)])
-        model.layer(f"Flames{part}", backwards(tongues), FLAME, duration=length, strength=1.10, tint=(1.0, 0.62, 0.36), soft=4.0,
-                    scroll=(SHADER_VAR_V_OFFSET, 1.0), spin=(0.0, turn, 0.0))
-    trail = merged([make_tapered_trail_ribbon(y_tail=-178.0, y_head=4.0, w_head=40.0, w_tail=9.0, segments=12, roll_rad=roll, u_range=(0.04, 0.96), v_range=(0.0, 1.6),
-                                              color_head=(255, 255, 255, 215), color_tail=(170, 255, 255, 0)) for roll in (0.3, 0.3 + math.pi / 3.0, 0.3 + math.pi * 2.0 / 3.0)])
-    model.layer("Trail", trail, FLAME, duration=0.42, strength=0.95, tint=(1.0, 0.58, 0.31), soft=6.0, scroll=(SHADER_VAR_V_OFFSET, 1.0))
+        carried.append(model.layer(f"Flames{part}", backwards(tongues, big), FLAME, duration=length, strength=1.1, tint=(1.0, 0.80, 0.55), soft=4.0,
+                                   scroll=(SHADER_VAR_V_OFFSET, 1.0), spin=(0.0, turn, 0.0)))
     for part, (seed, length) in enumerate(((5, 0.46), (17, 0.34))):
-        embers = make_orbiting_sparks(13, 4.0, 19.0, (-150.0, -6.0), 4.2, WHITE, seed)
-        model.layer(f"Embers{part}", embers, SPARKS, duration=length, strength=3.0, tint=(1.0, 0.68, 0.38), soft=2.0, spin=(0.0, 0.35 - 0.7 * part, 0.0),
-                    alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.65, 0.8), (length, 0.0)],
-                    move=[(0.0, (0.0, 12.0, 0.0)), (length, (0.0, -46.0, 0.0))])
+        embers = make_orbiting_sparks(13, 4.0, 17.0, (-150.0, -6.0), 3.8, WHITE, seed)
+        carried.append(model.layer(f"Embers{part}", embers, SPARKS, duration=length, strength=3.0, tint=(1.0, 0.62, 0.30), soft=2.0, spin=(0.0, 0.35 - 0.7 * part, 0.0),
+                                   alpha=[(0.0, 0.0), (length * 0.2, 1.0), (length * 0.65, 0.8), (length, 0.0)],
+                                   move=[(0.0, (0.0, 12.0, 0.0)), (length, (0.0, -46.0, 0.0))]))
+    if infused:
+        for part, (turn, length, seed) in enumerate(((1.0, 0.36, 3), (-1.0, 0.50, 7))):
+            points = [(math.cos(0.9 * k + seed) * (9.0 + 0.9 * k), 14.0 - 17.0 * k, math.sin(0.9 * k + seed) * (9.0 + 0.9 * k)) for k in (0.5 * n for n in range(17))]
+            carried.append(model.layer(f"Ribbon{part}", make_bolt_ribbon(points, 15.0, taper=0.4, fade_in=0.2, fade_out=0.7), GLOW, duration=length, strength=0.55,
+                                       tint=(1.0, 0.66, 0.34), soft=4.0, spin=(0.0, turn, 0.0)))
+    # Yellow fire drawn out behind the head makes the two one long drop. The trail is mostly soft light with a few flames in it: opaque
+    # flames alone read as a red ribbon.
+    turns = (0.3, 0.3 + math.pi / 3.0, 0.3 + math.pi * 2.0 / 3.0)
+    body = merged([make_tapered_trail_ribbon(y_tail=-112.0 * big, y_head=6.0, w_head=34.0 * big, w_tail=14.0 * big, segments=8, roll_rad=roll + 0.5, u_range=(0.04, 0.96), v_range=(0.0, 0.9),
+                                             color_head=(255, 255, 255, 255), color_tail=(255, 255, 255, 0)) for roll in turns])
+    model.layer("Body", body, FLAME, duration=0.34, strength=1.6, tint=(1.0, 0.82, 0.62), soft=6.0, cover=True, lit=0.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), carry=carried, size=0.1)
+    trail = merged([make_tapered_trail_ribbon(y_tail=-FIREBALL_TRAIL * big, y_head=-40.0 * big, w_head=24.0 * big, w_tail=4.0, segments=12, roll_rad=roll, u_range=(0.04, 0.96), v_range=(0.0, 1.5),
+                                              color_head=(255, 255, 255, 130), color_tail=(255, 220, 190, 0)) for roll in turns])
+    warmth = model.layer("Warmth", make_streak(-20.0 * big, -FIREBALL_TRAIL * big, 20.0 * big), GLOW, duration=0.3, strength=1.1, tint=(1.0, 0.5, 0.2), soft=6.0)
+    model.layer("Trail", trail, FLAME, duration=0.42, strength=1.5, tint=(1.0, 0.74, 0.50), soft=6.0, cover=True, lit=0.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), carry=[warmth], size=0.1)
     return model.build()
 
 
+def build_firebolt_proj() -> bytes:
+    """One of the small bolts an infused Fireball throws in every direction: a short bright streak with a thin tail."""
+    model = EffectModel("Firebolt", loop=True)
+    model.layer("Glow", make_glow_cards(44.0, 40.0, 0.0), GLOW, duration=0.30, strength=0.30, tint=(1.0, 0.46, 0.16), soft=8.0, alpha=pulse(0.30, 0.78, 1.0))
+    model.layer("Core", make_streak(9.0, -30.0, 12.0), GLOW, duration=0.16, strength=1.3, tint=(1.0, 0.84, 0.56), soft=4.0, alpha=pulse(0.16, 0.82, 1.0))
+    tongues = merged([make_flame_tongue(math.cos(a) * r * 3.0, math.sin(a) * r * 3.0, -3.0, 13.0, 42.0 * (0.75 + 0.5 * e), a, e) for a, r, e in scatter(3, 8)])
+    model.layer("Flames", backwards(tongues), FLAME, duration=0.38, strength=1.5, tint=(1.0, 0.80, 0.55), soft=3.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), spin=(0.0, 1.0, 0.0))
+    trail = merged([make_tapered_trail_ribbon(y_tail=-112.0, y_head=-9.0, w_head=14.0, w_tail=2.0, segments=8, roll_rad=roll, u_range=(0.04, 0.96), v_range=(0.0, 1.2),
+                                              color_head=(255, 255, 255, 150), color_tail=(255, 220, 190, 0)) for roll in (0.3, 0.3 + math.pi * 0.5)])
+    model.layer("Warmth", make_streak(-9.0, -112.0, 11.0), GLOW, duration=0.3, strength=1.1, tint=(1.0, 0.5, 0.2), soft=4.0)
+    model.layer("Trail", trail, FLAME, duration=0.42, strength=1.5, tint=(1.0, 0.74, 0.50), soft=4.0, cover=True, lit=0.0, scroll=(SHADER_VAR_V_OFFSET, 1.0))
+    return model.build()
+
+
+# Fireball going off, computed as a burning gas and drawn frame by frame (tools/vfx/blast): the fire on some sheets, the smoke it turns into on
+# others, this many frames along each side of a sheet. The size of a frame and how far its middle is above the burst follow SPAN and MIDDLE of
+# draw.py. Two simulations, each also turned left to right, give four blasts, so that one shot does not look like the one before.
+BLAST_SIDE = {"fire": 2, "bit": 4, "smoke": 4}
+BLAST_HALF, BLAST_RISE = 152.0, 26.0
+# The engine draws a new effect once before it turns its billboards to the camera, and the order of the cards is wrong until then. That picture
+# shows the flash alone.
+FLASH_SEC = 0.012
+# The ball swells fast, and then it and its smoke keep growing.
+BLAST_SCALE = [(0.0, 0.001), (FLASH_SEC, 0.001), (FLASH_SEC + 1e-4, 0.70), (0.08, 0.80), (0.25, 0.94), (0.55, 1.04), (1.2, 1.18), (2.6, 1.34)]
+LUMP_SCALE = [(0.0, 0.001), (FLASH_SEC, 0.001), (FLASH_SEC + 1e-4, 0.24), (0.04, 0.46), (0.10, 0.74), (0.22, 0.95), (0.5, 1.12), (1.2, 1.28), (2.6, 1.42)]
+# The whole of it lifts, fire and smoke together: hot gas rises, and the floor throws the blast up. Fire that stays where it is looks like a picture
+# that fades.
+BLAST_LIFT = [(0.0, 0.0), (0.06, 9.0), (0.14, 15.0), (0.25, 24.0), (0.45, 40.0), (0.8, 60.0), (1.2, 78.0), (2.6, 116.0)]
+BLASTS = {"": (1, False), "_b": (1, True), "_c": (2, False), "_d": (2, True)}
+
+
+def blast_seconds(simulation: int, kind: str) -> list[float]:
+    """When each frame is shown. The gas is thrown out at almost twice the speed it was computed at, which makes the blow, and then burns and drifts
+    slower, so that the fire can be seen and the smoke hangs as long as in PoE2 (about two seconds)."""
+    due = json.loads((Path(__file__).resolve().parent / "blast" / "frames.json").read_text(encoding="utf-8"))[simulation - 1][kind]
+    return [0.55 * min(t, 0.12) + 1.6 * max(t - 0.12, 0.0) for t in due]
+
+
+def add_blast(model: "EffectModel", label: str, kind: str, blast: str, *, until: float, scale: Sequence[tuple[float, float]], front: float,
+              lumps: Sequence[tuple[float, float, float, float]] = (), apart: float = 3.0, flat: float = 1.0, other: bool = False, slow: float = 1.0, **look) -> list[int]:
+    """The sheets of one blast, each on a card of its own in the plane of a billboard. A card shrinks to nothing outside its time, so that only
+    the sheet that is playing costs anything. lumps (x, y, half the width, turn) puts small copies there instead, each apart nearer to the viewer
+    than the last and flat times as high as wide, other takes the second simulation, slow stretches the time."""
+    simulation, mirror = BLASTS[blast]
+    simulation = 3 - simulation if other else simulation
+    seconds, side = [t * slow for t in blast_seconds(simulation, kind)], BLAST_SIDE[kind]
+    per, cell, layers = side * side, 1.0 / side, []
+    for page in range(len(seconds) // per):
+        own = seconds[page * per:(page + 1) * per]
+        begin, end = own[0], seconds[(page + 1) * per] if (page + 1) * per < len(seconds) else until
+        shown = [(begin, lerp_keys(scale, begin)), *(k for k in scale if begin < k[0] < end - 2e-5), (end - 2e-5, lerp_keys(scale, end))]
+        before = [(0.0, 1e-3), (begin - 2e-5, 1e-3)] if begin > 0.0 else []
+        after = [(end, 1e-3), (until, 1e-3)] if end < until else []
+        part = (cell, 0.0, 0.0, cell) if mirror else (0.0, 0.0, cell, cell)
+        cards = [make_card((x, y, front + apart * i), (half * math.cos(turn), flat * half * math.sin(turn), 0.0), (half * math.sin(turn), -flat * half * math.cos(turn), 0.0), part)
+                 for i, (x, y, half, turn) in enumerate(lumps)] or [make_card((0.0, BLAST_RISE, front), (BLAST_HALF, 0.0, 0.0), (0.0, -BLAST_HALF, 0.0), part)]
+        layers.append(model.layer(f"{label}{page}", merged(cards),
+                                  rf"textures\SkyrimPoE\vfx\fireball_blast{simulation}_{kind}{page}.dds", duration=until, scale=[*before, *shown, *after],
+                                  cells=[(0.0 if i == 0 else t, (cell * (i % side), cell * (i // side))) for i, t in enumerate(own) if t < until], cover=True, soft=40.0, **look))
+    return layers
+
+
+def make_puff_ring(count: int, radius: float, size: float, high: float, seed: int) -> Mesh:
+    """Puffs of smoke standing in a ring on the floor, turned every way around so that the ring has no flat side."""
+    rng, meshes = random.Random(seed), []
+    for i in range(count):
+        a, r, turn, half = math.tau * (i + rng.uniform(-0.4, 0.4)) / count, radius * rng.uniform(0.78, 1.1), rng.uniform(0.0, math.pi), 0.5 * size * rng.uniform(0.7, 1.35)
+        meshes.append(make_card((math.cos(a) * r, math.sin(a) * r, high * rng.uniform(0.7, 1.3)), (math.cos(turn) * half, math.sin(turn) * half, 0.0), (0.0, 0.0, -half * 0.7), (0.0, 0.0, 1.0, 1.0)))
+    return merged(meshes)
+
+
+def make_puff_row(count: int, half: float, size: float, high: float, seed: int, front: float) -> Mesh:
+    """Puffs of smoke side by side across a billboard, in an arc that bends towards the viewer, thinner towards both ends."""
+    rng, meshes = random.Random(seed), []
+    for i in range(count):
+        a = 1.3 * (2.0 * (i + rng.uniform(-0.4, 0.4)) / (count - 1) - 1.0)
+        x, near = half * math.sin(a), front * math.cos(a)
+        wide = 0.5 * size * rng.uniform(0.7, 1.3) * (1.0 - 0.45 * abs(x) / half)
+        turn = rng.uniform(-0.5, 0.5)
+        c, s = math.cos(turn) * wide, math.sin(turn) * wide
+        meshes.append(make_card((x, high * rng.uniform(-1.0, 2.0) - 0.2 * (near - 0.5 * front), near + rng.uniform(-6.0, 6.0)), (c, s, 0.0), (0.72 * s, -0.72 * c, 0.0), (0.0, 0.0, 1.0, 1.0)))
+    return merged(meshes)
+
+
+def make_flame_skirt(count: int, half: float, far: float, width: float, seed: int, front: float) -> Mesh:
+    """Tongues of flame across a billboard, in an arc that bends towards the viewer, lying outwards and a little down as fire does on a floor."""
+    rng, meshes = random.Random(seed), []
+    for i in range(count):
+        part = 1.3 * (2.0 * (i + rng.uniform(-0.5, 0.5)) / (count - 1) - 1.0)
+        x, near = half * 0.8 * math.sin(part), front * math.cos(part)
+        a = -math.pi * 0.5 + 1.2 * x / half + rng.uniform(-0.4, 0.4)
+        tongue, tris = make_flame_tongue(0.0, 0.0, 0.0, width * rng.uniform(0.7, 1.4), far * rng.uniform(0.3, 1.0) ** 1.5 * 1.3, 0.0, rng.random(), rng.uniform(-0.3, 0.3))
+        c, s = math.cos(a), math.sin(a)
+        meshes.append(([((x + c * z - s * px, 12.0 - 0.2 * (near - 0.5 * front) + s * z + c * px, near + py), uv, colour) for (px, py, z), uv, colour in tongue], tris))
+    return merged(meshes)
+
+
+def make_flame_star(count: int, near: float, far: float, width: float, seed: int, front: float = 0.0) -> Mesh:
+    """Tongues of flame thrown outwards every way in the plane of a billboard, no two alike."""
+    rng, meshes = random.Random(seed), []
+    for i in range(count):
+        a, reach = rng.uniform(0.0, math.tau), near + (far - near) * rng.uniform(0.4, 1.0) ** 2.4  # In bunches: evenly spread they look like a star.
+        tongue, tris = make_flame_tongue(0.0, 0.0, 0.0, width * rng.uniform(0.6, 1.5), reach - near, 0.0, rng.random(), rng.uniform(-0.3, 0.3))
+        c, s = math.cos(a), math.sin(a)
+        meshes.append(([((c * (near + z) - s * x, s * (near + z) + c * x, front + y), uv, colour) for (x, y, z), uv, colour in tongue], tris))
+    return merged(meshes)
+
+
+def blast_lumps(blast: str, group: int) -> list[tuple[float, float, float, float]]:
+    """Where the lumps of burning gas are that fly off the ball, seen by the camera: up and to the sides, no two blasts alike."""
+    rng, lumps = random.Random(f"{blast}{group}"), []
+    for i in range(2):
+        a = math.radians(-24.0 + 228.0 * (i + 0.5 * group + rng.uniform(0.0, 0.5)) / 2)
+        far = rng.uniform(56.0, 88.0)
+        lumps.append((math.cos(a) * far, BLAST_RISE * 0.3 + math.sin(a) * far * 0.9, rng.uniform(44.0, 78.0), a - math.pi * 0.5 + rng.uniform(-0.7, 0.7)))
+    return lumps
+
+
+# Fire that rolls out over the floor: lumps of the first simulation and of the second, as blast_lumps gives them, the outer ones thrown outwards.
+FLOOR_LUMPS = ([(-84.0, 18.0, 58.0, 1.25), (30.0, 14.0, 66.0, -0.45), (100.0, 15.0, 48.0, -1.4)], [(-38.0, 16.0, 64.0, 0.65), (68.0, 21.0, 68.0, -1.0)])
+
+
+def build_fireball_burst(blast: str) -> bytes:
+    """Fireball going off, radius 100: a white flash, flames thrown outwards, a ball of fire that swells, boils and breaks up within half a second, sparks.
+
+    Times follow the PoE2 impact: the light peaks in the first 0.1 s and smoke (fireball_smoke.nif) swallows the fire from 0.15 s.
+    """
+    model = EffectModel("FireballBurst", loop=False)
+    # Everything stands about as far in front as the ball. At another depth it slides off the ball when the burst is not in the middle of the screen.
+    model.face_camera("Flare", [
+        model.layer("Flash", make_facing_glow(340.0, 60.0), GLOW, duration=0.12, strength=1.9, tint=(1.0, 0.92, 0.80), soft=10.0,
+                    alpha=[(0.0, 1.0), (0.035, 0.7), (0.12, 0.0)], scale=[(0.0, 0.6), (0.04, 1.0), (0.12, 1.15)]),
+        model.layer("Tongues", make_flame_star(19, 14.0, 170.0, 44.0, 4 + 3 * list(BLASTS).index(blast), 48.0), FLAME, duration=0.20, strength=1.5, tint=(1.0, 0.54, 0.24), soft=8.0, scroll=(SHADER_VAR_V_OFFSET, 0.8),
+                    alpha=[(0.0, 0.9), (0.03, 1.0), (0.08, 0.6), (0.20, 0.0)], scale=[(0.0, 0.3), (0.03, 0.80), (0.08, 1.02), (0.20, 1.16)]),
+        model.layer("Light", make_facing_glow(370.0, 46.0), GLOW, duration=0.55, strength=0.40, tint=(1.0, 0.46, 0.16), soft=24.0,
+                    alpha=[(0.0, 0.8), (0.06, 1.0), (0.22, 0.6), (0.55, 0.0)], scale=[(0.0, 0.5), (0.08, 0.9), (0.55, 1.0)])])
+    # The fire hides what is behind it: light that is only added disappears over ground in full sun. It stands in front of the smoke
+    # (fireball_smoke.nif), so that smoke left by the shot before does not dim it.
+    look = dict(until=1.0, strength=1.15, lit=0.0, alpha=[(0.0, 1.0), (0.90, 1.0), (1.0, 0.0)], move=[(t, (0.0, high, 0.0)) for t, high in BLAST_LIFT if t <= 1.0])
+    # One card is a picture that grows as a whole. Lumps fly off it at their own speed and burn on when the ball goes dark. They stand behind it, or
+    # their small folds would cover its large ones and the fire would look the same all over.
+    model.face_camera("Fire", [
+        *add_blast(model, "Ball", "fire", blast, scale=BLAST_SCALE, front=54.0, **look),
+        *(layer for group in (0, 1) for layer in add_blast(model, f"Lumps{group}", "bit", blast, scale=LUMP_SCALE, front=38.0 + 8.0 * group, lumps=blast_lumps(blast, group),
+                                                           other=group == 0, slow=1.15 + 0.2 * group, **{**look, "strength": 0.95}))])
+    # Light that burns the middle out while it is hottest.
+    model.face_camera("Core", [model.layer("Heart", make_facing_glow(230.0, 62.0), GLOW, duration=0.20, strength=1.4, tint=(1.0, 0.82, 0.60), soft=10.0,
+                                           alpha=[(0.0, 1.0), (0.04, 0.95), (0.10, 0.5), (0.20, 0.0)], scale=[(0.0, 0.5), (0.05, 0.95), (0.20, 1.10)])])
+    # Burning bits shot out every way, far past the fire and gone at once: what shows that it went off and did not just light up.
+    streaks = make_spark_debris_cloud(34, 30.0, 215.0, -60.0, 170.0, 30.0, 1.9, WHITE, (255, 170, 100, 210), 9 + 4 * list(BLASTS).index(blast))
+    model.layer("Streaks", streaks, SPARKS, duration=0.36, strength=3.4, tint=(1.0, 0.56, 0.20), soft=2.0,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.12, 0.9), (0.24, 0.5), (0.36, 0.0)], scale=[(0.0, 0.08), (0.05, 0.55), (0.11, 0.86), (0.20, 1.02), (0.36, 1.14)])
+    sparks = make_spark_debris_cloud(60, 18.0, 150.0, -40.0, 104.0, 11.0, 1.7, WHITE, (255, 190, 130, 220), 5)
+    model.layer("Sparks", sparks, SPARKS, duration=0.80, strength=3.6, tint=(1.0, 0.54, 0.18), soft=2.0,
+                alpha=[(0.0, 0.0), (0.02, 1.0), (0.40, 0.9), (0.80, 0.0)], scale=[(0.0, 0.1), (0.05, 0.55), (0.12, 0.82), (0.25, 0.98), (0.80, 1.12)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.25, (0.0, 0.0, 4.0)), (0.5, (0.0, 0.0, -6.0)), (0.80, (0.0, 0.0, -28.0))])
+    # The air it pushes out bends what is seen through it, as in PoE2, for 0.15 s and then ever less.
+    model.warp("Wave", make_uv_sphere(100.0, 12, 20), duration=0.32, strength=[(0.0, 0.3), (0.12, 0.3), (0.32, 0.0)], scale=[(0.0, 0.3), (0.06, 1.0), (0.15, 1.7), (0.32, 2.3)], at=(0.0, 0.0, 10.0))
+    return build_show(model, "kFireballBurstSec")
+
+
+def build_fireball_hand() -> bytes:
+    """The moment a Fireball leaves the hand: a flash, flames thrown forward (+Y) and sparks that hang a while."""
+    model = EffectModel("FireballHand", loop=False)
+    model.face_camera("Flare", [model.layer("Flash", make_facing_glow(96.0, 6.0), GLOW, duration=0.18, strength=1.3, tint=(1.0, 0.80, 0.52), soft=6.0,
+                                            alpha=[(0.0, 1.0), (0.06, 0.8), (0.18, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.18, 0.8)])])
+    jets = merged([make_flame_tongue(math.cos(a) * r * 9.0, math.sin(a) * r * 9.0, 0.0, 20.0, 46.0 * (0.7 + 0.5 * e), a, e) for a, r, e in scatter(5, 6)])
+    forward = [((x, z, y), uv, c) for (x, y, z), uv, c in jets[0]], jets[1]
+    model.layer("Jets", forward, FLAME, duration=0.30, strength=1.5, tint=(1.0, 0.66, 0.34), soft=4.0, scroll=(SHADER_VAR_V_OFFSET, 0.6),
+                alpha=[(0.0, 0.8), (0.05, 1.0), (0.14, 0.6), (0.30, 0.0)], scale=[(0.0, 0.5), (0.08, 1.0), (0.30, 1.15)])
+    sparks = make_spark_debris_cloud(22, 3.0, 30.0, -14.0, 20.0, 2.6, 0.9, WHITE, (255, 190, 130, 220), 11)
+    model.layer("Sparks", sparks, SPARKS, duration=1.1, strength=3.2, tint=(1.0, 0.56, 0.20), soft=1.0,
+                alpha=[(0.0, 0.0), (0.04, 1.0), (0.5, 0.8), (1.1, 0.0)], scale=[(0.0, 0.3), (0.12, 0.8), (1.1, 1.2)],
+                move=[(0.0, (0.0, 4.0, 0.0)), (0.4, (0.0, 10.0, 3.0)), (1.1, (0.0, 12.0, -16.0))])
+    return build_show(model, "kFireballHandSec")
+
+
+def build_fireball_feet() -> bytes:
+    """Fire that shoots up around the caster's feet as a Fireball is readied and dies down at once. Drawn on the floor, full size."""
+    model = EffectModel("FireballFeet", loop=False)
+    model.layer("Light", make_impact_disc(88.0, 2.0), GLOW, duration=0.9, strength=0.40, tint=(1.0, 0.50, 0.18), soft=8.0,
+                alpha=[(0.0, 0.0), (0.05, 1.0), (0.25, 0.6), (0.9, 0.0)])
+    for part, (count, seed, near, far, tall, length, turn) in enumerate(((14, 4, 32.0, 52.0, 32.0, 0.50, 0.05), (19, 15, 48.0, 76.0, 23.0, 0.75, -0.04))):
+        rng, flames = random.Random(seed), []
+        for i in range(count):
+            a = math.tau * (i + rng.uniform(-0.3, 0.3)) / count
+            r, high = rng.uniform(near, far), tall * rng.uniform(0.6, 1.15)
+            flames.append(make_flame_tongue(math.cos(a) * r, math.sin(a) * r, 0.0, high * 0.62, high, a, rng.random(), rng.uniform(0.1, 0.45)))
+        model.layer(f"Flames{part}", clustered(merged(flames), 16, 3, 3 + part), FLAME, duration=length, strength=1.8, tint=(1.0, 0.82, 0.52), soft=3.0, scroll=(SHADER_VAR_V_OFFSET, 1.5 * length),
+                    alpha=[(0.0, 0.0), (0.05, 1.0), (length * 0.4, 0.75), (length, 0.0)], scale=[(0.0, 0.45), (0.10, 0.9), (length, 1.08)], spin=(0.0, 0.0, turn))
+    rising = make_flecks(16, 26.0, 70.0, 3.0, 20.0, 1.3, 14)
+    model.layer("Rising", rising, SPARKS, duration=1.0, strength=3.2, tint=EMBER, spin=(0.0, 0.0, 0.05),
+                alpha=[(0.0, 0.0), (0.08, 1.0), (0.5, 0.8), (1.0, 0.0)], move=[(0.0, (0.0, 0.0, 0.0)), (1.0, (0.0, 0.0, 52.0))])
+    return build_show(model, "kFireballFeetSec")
+
+
+def build_fireball_charge() -> bytes:
+    """Fire gathering in the palm while a Fireball is readied. The runtime grows it from an ember to full size over the wind-up."""
+    model = EffectModel("FireballCharge", loop=True)
+    model.layer("Glow", make_glow_cards(58.0, 54.0, 0.0), GLOW, duration=0.30, strength=0.34, tint=(1.0, 0.46, 0.16), soft=8.0, alpha=pulse(0.30, 0.75, 1.0))
+    model.face_camera("Ball", [
+        model.layer(f"Boil{part}", make_facing_puffs(count, spread, size, seed, front=5.0 + 2.0 * part, depth=4.0, cells=2), FIREBALL, duration=length, strength=1.3,
+                    tint=(1.0, 0.76 - 0.08 * part, 0.52), cover=True, lit=0.0, soft=4.0, spin=(0.0, 0.0, turn), alpha=pulse(length, 0.72, 0.95))
+        for part, (count, spread, size, seed, turn, length) in enumerate(((5, 3.0, 15.0, 6, 1.0, 0.46), (4, 3.6, 12.0, 12, -1.0, 0.62)))])
+    # Tongues curl up off the ball and sparks are drawn into it.
+    tongues = merged([make_flame_tongue(math.cos(a) * r * 6.0, math.sin(a) * r * 6.0, -4.0, 11.0, 26.0 * (0.7 + 0.5 * e), a, e) for a, r, e in scatter(5, 14)])
+    model.layer("Tongues", tongues, FLAME, duration=0.40, strength=1.4, tint=(1.0, 0.80, 0.52), soft=3.0, scroll=(SHADER_VAR_V_OFFSET, 1.0), spin=(0.0, 0.0, 1.0))
+    for part, (seed, turn) in enumerate(((3, 0.5), (19, -0.4))):
+        sparks = make_spark_debris_cloud(12, 14.0, 30.0, -16.0, 22.0, 2.0, 0.8, WHITE, (255, 190, 130, 220), seed)
+        model.layer(f"Drawn{part}", sparks, SPARKS, duration=0.36 + 0.12 * part, strength=3.0, tint=(1.0, 0.58, 0.24), soft=1.0, spin=(0.0, 0.0, turn),
+                    alpha=[(0.0, 0.0), (0.08, 1.0), (0.24, 0.9), (0.36 + 0.12 * part, 0.0)], scale=[(0.0, 1.0), (0.36 + 0.12 * part, 0.2)])
+    return model.build()
+
+
+def build_firebolt_hit() -> bytes:
+    """A small bolt striking a body or a wall: a spit of fire, a few sparks and a wisp of smoke."""
+    model = EffectModel("FireboltHit", loop=False)
+    model.face_camera("Fire", [
+        model.layer("Flash", make_facing_glow(78.0, 14.0), GLOW, duration=0.14, strength=1.2, tint=(1.0, 0.80, 0.52), soft=6.0,
+                    alpha=[(0.0, 1.0), (0.05, 0.7), (0.14, 0.0)], scale=[(0.0, 0.5), (0.04, 1.0), (0.14, 1.1)]),
+        model.layer("Ball", make_facing_puffs(8, 17.0, 34.0, 5, front=12.0, depth=8.0, cells=2), FIREBALL, duration=0.34, strength=1.75, tint=(1.0, 0.64, 0.36), soft=5.0, cover=True, lit=0.0,
+                    alpha=[(0.0, 1.0), (0.07, 0.95), (0.18, 0.5), (0.34, 0.0)], scale=[(0.0, 0.4), (0.05, 0.85), (0.12, 1.0), (0.34, 1.12)]),
+        model.layer("Smoke", make_facing_puffs(11, 16.0, 34.0, 9, front=16.0, depth=8.0), SMOKE, duration=0.8, strength=1.0, tint=(0.16, 0.14, 0.115), soft=5.0, cover=True, lit=0.6,
+                    alpha=[(0.0, 0.0), (0.08, 0.0), (0.18, 0.95), (0.4, 0.75), (0.8, 0.0)], scale=[(0.0, 0.6), (0.18, 0.9), (0.8, 1.35)], move=[(0.0, (0.0, 0.0, 0.0)), (0.8, (0.0, 16.0, 0.0))])])
+    sparks = make_spark_debris_cloud(20, 5.0, 40.0, -14.0, 26.0, 4.2, 1.3, WHITE, (255, 190, 130, 220), 7)
+    model.layer("Sparks", sparks, SPARKS, duration=0.5, strength=3.2, tint=(1.0, 0.54, 0.18), soft=2.0,
+                alpha=[(0.0, 0.0), (0.03, 1.0), (0.22, 0.9), (0.5, 0.0)], scale=[(0.0, 0.2), (0.08, 0.7), (0.5, 1.15)], move=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.0, 0.0, -10.0))])
+    return build_show(model, "kFireboltHitSec")
+
+
+def build_fireball_fizzle() -> bytes:
+    """A Fireball that struck nothing going out at the end of its flight: the fire shrinks to sparks and a wisp of smoke."""
+    model = EffectModel("FireballFizzle", loop=False)
+    model.face_camera("Fire", [
+        model.layer("Ball", make_facing_puffs(6, 9.0, 36.0, 5, front=6.0, depth=8.0, cells=2), FIREBALL, duration=0.32, strength=1.6, tint=(1.0, 0.60, 0.32), soft=5.0, cover=True, lit=0.0,
+                    alpha=[(0.0, 1.0), (0.10, 0.8), (0.32, 0.0)], scale=[(0.0, 1.0), (0.10, 0.8), (0.32, 0.4)]),
+        model.layer("Smoke", make_facing_puffs(11, 14.0, 32.0, 9, front=8.0, depth=8.0), SMOKE, duration=0.9, strength=1.0, tint=(0.16, 0.14, 0.115), soft=5.0, cover=True, lit=0.6,
+                    alpha=[(0.0, 0.0), (0.06, 0.2), (0.22, 0.9), (0.5, 0.65), (0.9, 0.0)], scale=[(0.0, 0.6), (0.22, 0.9), (0.9, 1.5)], move=[(0.0, (0.0, 0.0, 0.0)), (0.9, (0.0, 18.0, 0.0))])])
+    sparks = make_spark_debris_cloud(20, 3.0, 24.0, -10.0, 12.0, 2.8, 1.0, WHITE, (255, 190, 130, 220), 7)
+    model.layer("Sparks", sparks, SPARKS, duration=0.8, strength=3.0, tint=(1.0, 0.54, 0.18), soft=2.0,
+                alpha=[(0.0, 0.8), (0.10, 1.0), (0.4, 0.7), (0.8, 0.0)], scale=[(0.0, 0.4), (0.15, 0.8), (0.8, 1.2)], move=[(0.0, (0.0, 8.0, 0.0)), (0.3, (0.0, 26.0, -3.0)), (0.8, (0.0, 34.0, -30.0))])
+    return build_show(model, "kFireballFizzleSec")
+
+
 def build_fire_smoke() -> bytes:
-    """Fireball, where it went off: dark smoke, still lit from inside at first, and embers that fly out and drop."""
+    """Fire, where it went off: dark smoke, still lit from inside at first, and embers that fly out and drop."""
     model = EffectModel("FireSmoke", loop=False)
     model.layer("Smoke", make_puffs(14, 42.0, 72.0, 6, squash=0.86, flat=5), SMOKE, duration=2.6, strength=1.0, tint=SOOT, soft=14.0, cover=True, lit=0.75, haze=True,
                 alpha=[(0.0, 0.0), (0.10, 0.0), (0.22, 0.66), (0.5, 0.54), (1.2, 0.25), (2.6, 0.0)],
@@ -2924,25 +3273,83 @@ def build_fire_smoke() -> bytes:
     return build_after(model, "kFireSmokeSec")
 
 
-def build_fire_embers() -> bytes:
-    """Fireball, on the floor below: embers and small flames that go out one after another over a little soot."""
-    model = EffectModel("FireEmbers", loop=False)
+def build_fireball_smoke(blast: str) -> bytes:
+    """Fireball, where it went off: the smoke its fire turns into, rolling up and thinning out, and embers that fly out and drop."""
+    model = EffectModel("FireballSmoke", loop=False)
+    look = dict(until=2.6, strength=1.0, tint=(0.165, 0.150, 0.136), lit=0.6, alpha=[(0.0, 1.0), (2.1, 1.0), (2.6, 0.0)],
+                move=[(t, (0.0, high, 0.0)) for t, high in BLAST_LIFT])
+    model.face_camera("Cloud", add_blast(model, "Smoke", "smoke", blast, scale=BLAST_SCALE, front=26.0, **look))
+    for group in (0, 1):
+        model.face_camera(f"Cloud{group}", add_blast(model, f"Lumps{group}", "smoke", blast, scale=LUMP_SCALE, front=8.0 + 9.0 * group, lumps=blast_lumps(blast, group),
+                                                     other=group == 0, slow=1.15 + 0.2 * group, **look))
+    embers = make_spark_debris_cloud(38, 22.0, 104.0, -34.0, 62.0, 4.6, 2.0, WHITE, (255, 170, 110, 230), 5)
+    model.layer("Embers", embers, SPARKS, duration=1.5, strength=3.4, tint=EMBER, soft=2.0,
+                alpha=[(0.0, 0.0), (0.05, 0.8), (0.4, 1.0), (0.62, 0.55), (0.8, 0.85), (1.1, 0.5), (1.5, 0.0)],
+                scale=[(0.0, 0.25), (0.12, 0.62), (0.35, 0.92), (1.5, 1.06)],
+                move=[(0.0, (0.0, 0.0, 0.0)), (0.3, (0.0, 0.0, 7.0)), (0.75, (0.0, 0.0, -10.0)), (1.5, (0.0, 0.0, -58.0))])
+    return build_after(model, "kFireSmokeSec")
+
+
+def build_fire_embers(fireball: bool = False) -> bytes:
+    """Fire, on the floor below: embers and small flames that go out one after another over a little soot."""
+    model = EffectModel("FireballEmbers" if fireball else "FireEmbers", loop=False)
     model.layer("Soot", make_ragged_disc(74.0, 1.4, 2.4, 6, reach=0.45), SMOKE, duration=3.8, strength=0.9, tint=(0.05, 0.045, 0.04), cover=True, lit=1.0,
                 alpha=[(0.0, 0.0), (0.05, 0.6), (0.15, 1.0), (2.2, 0.8), (3.8, 0.0)], scale=[(0.0, 0.5), (0.12, 1.0), (3.8, 1.0)])
     model.layer("Light", make_impact_disc(105.0, 3.0), GLOW, duration=2.6, strength=0.30, tint=(1.0, 0.52, 0.22), soft=8.0,
                 alpha=[(0.0, 0.0), (0.06, 1.0), (0.35, 0.55), (1.1, 0.32), (2.6, 0.0)])
+    if fireball:
+        # The blast meets the floor: a torn ring of fire races out to the edge of the radius, tongues of flame behind it, and throws up dust.
+        wave = make_expanding_ring(70.0, 104.0, segments=72, z_height=7.0, jagged_outer=10.0, uv_repeats=6.0, c_in=(255, 255, 255, 0), c_mid=WHITE, c_out=(255, 255, 255, 0))
+        model.layer("Wave", torn_ring(wave, 5), SWIRL, duration=0.36, strength=2.0, tint=(1.0, 0.56, 0.22), soft=3.0,
+                    alpha=[(0.0, 0.0), (0.03, 1.0), (0.14, 0.8), (0.36, 0.0)], scale=[(0.0, 0.15), (0.08, 0.60), (0.20, 0.92), (0.36, 1.08)])
+        rng, blaze = random.Random(17), []
+        for i in range(30):
+            a, high = math.tau * (i + rng.uniform(-0.4, 0.4)) / 30, rng.uniform(20.0, 46.0)
+            r = rng.uniform(54.0, 84.0)
+            blaze.append(make_flame_tongue(math.cos(a) * r, math.sin(a) * r, 0.0, high * 0.9, high, a, rng.random(), rng.uniform(0.3, 0.7)))
+        model.layer("Blaze", clustered(merged(blaze), 16, 3, 3), FLAME, duration=0.36, strength=1.5, tint=(1.0, 0.74, 0.44), soft=3.0, scroll=(SHADER_VAR_V_OFFSET, 0.7),
+                    alpha=[(0.0, 0.0), (0.04, 1.0), (0.14, 0.75), (0.36, 0.0)], scale=[(0.0, 0.2), (0.08, 0.62), (0.22, 0.98), (0.36, 1.08)])
+        # The picture of the ball ends in a straight line where it meets the floor. Flames and dust in front of that line hide it. They face the
+        # viewer as well, and being nearer they are drawn after it.
+        model.face_camera("Front", [
+            model.layer("Skirt", make_flame_skirt(22, 112.0, 52.0, 30.0, 12, 84.0), FLAME, duration=0.34, strength=1.6, tint=(1.0, 0.72, 0.42), soft=4.0, scroll=(SHADER_VAR_V_OFFSET, 0.7),
+                        alpha=[(0.0, 0.0), (0.03, 1.0), (0.12, 0.8), (0.34, 0.0)], scale=[(0.0, 0.2), (0.06, 0.55), (0.14, 0.92), (0.34, 1.1)]),
+            # Fire rolls out over the floor in lumps, each at its own distance, so that no two end at the same height.
+            *(layer for other, lumps in enumerate(FLOOR_LUMPS) for layer in
+              add_blast(model, f"Roll{other}", "bit", "", until=1.0, scale=LUMP_SCALE, front=46.0 + 9.0 * other, lumps=lumps, apart=18.0, flat=0.7, other=bool(other),
+                        slow=0.95 + 0.15 * other, strength=1.15, lit=0.0, alpha=[(0.0, 1.0), (0.90, 1.0), (1.0, 0.0)])),
+            # Games with linear lighting show an opacity of 0.9 as 0.78 and 0.35 as 0.08, so dust that is to be seen stays near 1.
+            model.layer("Bank", make_puff_row(26, 138.0, 62.0, 4.0, 3, 92.0), SMOKE, duration=1.9, strength=1.3, tint=EARTH, soft=8.0, cover=True, lit=0.9,
+                        alpha=[(0.0, 0.0), (0.05, 0.7), (0.16, 1.0), (0.45, 0.9), (1.0, 0.64), (1.9, 0.0)],
+                        scale=[(0.0, 0.2), (0.06, 0.55), (0.16, 0.95), (0.5, 1.12), (1.9, 1.36)])])
+        # Dust rolls outwards along the floor.
+        model.layer("Dust", make_puff_ring(26, 86.0, 62.0, 17.0, 7), SMOKE, duration=2.0, strength=1.25, tint=EARTH, soft=12.0, cover=True, lit=0.9, haze=True,
+                    alpha=[(0.0, 0.0), (0.03, 0.7), (0.12, 0.95), (0.5, 0.8), (1.1, 0.55), (2.0, 0.0)], scale=[(0.0, 0.22), (0.07, 0.62), (0.20, 0.98), (0.5, 1.12), (2.0, 1.34)])
+        model.layer("Dirt", make_dust_puffs(16, 84.0, 40.0, 24.0, 9, squash=1.2), DUST, duration=0.8, strength=1.4, tint=(0.34, 0.29, 0.23), soft=6.0, cover=True, lit=0.9, haze=True,
+                    alpha=[(0.0, 0.0), (0.03, 0.85), (0.2, 0.7), (0.8, 0.0)], scale=[(0.0, 0.3), (0.08, 0.85), (0.8, 1.15)],
+                    move=[(0.0, (0.0, 0.0, -10.0)), (0.10, (0.0, 0.0, 14.0)), (0.3, (0.0, 0.0, 20.0)), (0.8, (0.0, 0.0, -2.0))])
+        for part, (count, seed, top, land) in enumerate(((11, 5, 46.0, 0.56), (9, 13, 84.0, 0.80))):
+            model.body(f"Stones{part}", make_chips(count, 30.0, 118.0, 2.6, (96, 88, 78), seed, dark=(62, 56, 50)), STONE_MATTER, duration=2.6,
+                       alpha=[(0.0, 0.0), (0.02, 1.0), (2.2, 1.0), (2.6, 0.0)], scale=[(0.0, 0.2), (land * 0.5, 0.74), (land, 1.0), (2.6, 1.0)],
+                       move=[(0.0, (0.0, 0.0, 0.0)), (land * 0.25, (0.0, 0.0, top * 0.75)), (land * 0.5, (0.0, 0.0, top)), (land * 0.75, (0.0, 0.0, top * 0.75)),
+                             (land, (0.0, 0.0, 0.0)), (land + 0.08, (0.0, 0.0, top * 0.06)), (land + 0.16, (0.0, 0.0, 0.0)), (2.6, (0.0, 0.0, 0.0))])
     for part, (count, seed, length) in enumerate(((16, 3, 1.5), (18, 11, 2.1), (18, 23, 2.7), (15, 37, 3.3), (11, 41, 3.9))):
         beat = length / 7.0
         flicker = [(0.0, 0.0), (0.05, 0.3), (0.16, 1.0)] + [(0.16 + beat * k, (0.62, 1.0, 0.48, 0.86, 0.36)[(k - 1 + part) % 5] * (1.0 - 0.09 * k)) for k in range(1, 6)] + [(length, 0.0)]
         model.layer(f"Coals{part}", clustered(make_flecks(count, 6.0, 98.0, 1.6, 3.2, 3.4, seed, flat=True), 12, 5, 3 + part % 2, dim=0.6), SPARKS, duration=length, strength=4.0, tint=EMBER,
                     alpha=flicker, scale=[(0.0, 0.35), (0.14, 0.94), (0.2, 1.0), (length, 1.0)])
+    # The colour ramp comes out dark red in the game, so Fireball colours its flames itself.
+    look = dict(strength=1.4, tint=(1.0, 0.66, 0.36)) if fireball else dict(strength=1.25, ramp=FLAME_RAMP, row=0.42)
     for part, (count, seed, length) in enumerate(((18, 8, 1.6), (9, 31, 3.0))):
         rng, flames = random.Random(seed), []
         for a, r, extra in scatter(count, seed):
-            tall = 4.5 + 5.0 * extra
+            if fireball:  # A few that burn well among many small ones, closer together in the middle: alike and evenly spread they look like candles.
+                r, tall = r ** 1.4, 3.0 + 14.0 * extra ** 3
+            else:
+                tall = 4.5 + 5.0 * extra
             flames.append(make_flame_tongue(math.cos(a) * r * 86.0, math.sin(a) * r * 86.0, 0.6, tall * rng.uniform(0.55, 0.80), tall, rng.uniform(0.0, math.pi), rng.random(), rng.uniform(-0.25, 0.25)))
         beat = length / 8.0
-        model.layer(f"Flames{part}", clustered(merged(flames), 16, 3, 3 + part), FLAME, duration=length, strength=1.25, ramp=FLAME_RAMP, row=0.42, soft=1.5, scroll=(SHADER_VAR_V_OFFSET, 1.1 * length),
+        model.layer(f"Flames{part}", clustered(merged(flames), 16, 3, 3 + part), FLAME, duration=length, **look, soft=1.5, scroll=(SHADER_VAR_V_OFFSET, 1.1 * length),
                     alpha=[(0.0, 0.0), (0.10, 0.0), (0.18, 1.0)] + [(0.18 + beat * k, (0.72, 1.0, 0.8, 0.9, 0.55, 0.6)[k - 1]) for k in range(1, 7)] + [(length, 0.0)])
     rising = make_flecks(16, 6.0, 72.0, 3.0, 10.0, 1.5, 14)
     model.layer("Rising", rising, SPARKS, duration=2.4, strength=3.0, tint=EMBER, spin=(0.0, 0.0, 0.07),
@@ -3252,7 +3659,7 @@ SHOW_SEC = {"kAuraOnSec": 1.3, "kMetaFlashSec": 0.45, "kIronNovaSec": 2.4, "kArc
             "kRendCrackSec": 1.5, "kEarthBurstSec": 1.7, "kShockRingSec": 0.8, "kFireCrySec": 1.3, "kFireStreakSec": 0.45, "kBreakerHitSec": 0.9, "kArmourShatterSec": 1.1,
             "kEvisOpenSec": 0.6, "kEvisMarkSec": 1.0, "kEvisGlintSec": 0.24, "kEvisFinishSec": 1.2, "kEvisGoreSec": 0.7, "kEvisBloomSec": 1.4, "kEvisPoolSec": 5.0, "kEvisDashSec": 0.2, "kEvisGhostSec": 0.36, "kEvisBurstSec": 0.8, "kEvisDustSec": 1.1, "kEvisStepSec": 0.9,
             "kKnifeHitSec": 0.45, "kKnifeThrowSec": 0.3, "kShadowBurstSec": 0.9, "kShadeRiseSec": 0.9, "kShadeDashSec": 0.5, "kWeaponCutSec": 0.3, "kSpendSec": 0.7, "kGloryReadySec": 1.5, "kShadowSlashSec": 0.75, "kEchoSlashSec": 0.9, "kAvatarRiseSec": 1.5, "kWhisperLinkSec": 0.5, "kMirageShotSec": 0.7, "kFrostNockSec": 0.8, "kWolfRiseSec": 1.0,
-            "kHitMarkSec": 0.6}
+            "kHitMarkSec": 0.6, "kFireballBurstSec": 1.0, "kFireballHandSec": 1.1, "kFireballFeetSec": 1.0, "kFireboltHitSec": 0.8, "kFireballFizzleSec": 0.9, "kCometSurgeSec": 1.1, "kCometHandSec": 0.8}
 # How far above the chest the spent mark starts its fall. The runtime scales the model so that this is where the mark hung (core/BuffShow.h).
 MARK_FALL = 84.0
 
@@ -6455,6 +6862,68 @@ def build_comet_fall(burning: bool = False) -> bytes:
     return model.build()
 
 
+def build_comet_surge() -> bytes:
+    """Cold rushing in along the floor and climbing round the caster, once for each surge of a Comet being readied. Origin on the floor, radius 100."""
+    model = EffectModel("CometSurge", loop=False)
+    end = SHOW_SEC["kCometSurgeSec"]
+    drawn = [(0.0, 1.30), (0.20, 0.80), (0.45, 0.60), (end, 0.52)]
+    model.layer("Rime", make_ragged_disc(72.0, 1.4, 3.4, 9, spokes=84, middle=0.85, uneven=0.45), FROST_GRAIN, duration=end, strength=2.1, tint=RIME, cover=True, lit=0.55, soft=2.0,
+                alpha=[(0.0, 0.0), (0.16, 0.95), (0.55, 0.75), (end, 0.0)], scale=[(0.0, 0.55), (0.22, 1.0), (end, 1.0)])
+    model.layer("Light", make_impact_disc(96.0, 2.2), GLOW, duration=0.7, strength=0.42, tint=(0.56, 0.72, 1.0), soft=8.0, alpha=[(0.0, 0.0), (0.16, 1.0), (0.34, 0.5), (0.7, 0.0)])
+    add_gusts(model, "Rush", make_gusts(9, 88.0, 7.0, 30.0, 8, turns=(0.14, 0.26), rise=6.0, thin=0.8, play=0.12), tint=RIME, strength=1.7, soft=6.0, line=0.9, duration=0.6,
+              alpha=[(0.0, 0.0), (0.08, 1.0), (0.24, 0.8), (0.6, 0.0)], scale=drawn[:3] + [(0.6, 0.55)], spin=(0.0, 0.0, 0.22))
+    # The draught that climbs the body. Each ring of it starts later and higher, so that it reads as one wave from the feet to the head.
+    for part, (begin, foot, top, seed) in enumerate(((0.10, 6.0, 80.0, 5), (0.20, 26.0, 132.0, 12))):
+        add_gusts(model, f"Climb{part}", make_gusts(5, 46.0, 0.0, 24.0, seed, turns=(0.20, 0.36), rise=10.0, thin=0.7, play=0.16), tint=RIME, strength=1.35, soft=8.0, line=0.7, duration=end,
+                  alpha=[(0.0, 0.0), (begin, 0.0), (begin + 0.14, 0.9), (begin + 0.40, 0.55), (end, 0.0)], scale=[(0.0, 1.15), (begin, 1.15), (end, 0.72)], spin=(0.0, 0.0, 0.55 + 0.12 * part),
+                  move=[(0.0, (0.0, 0.0, foot)), (begin, (0.0, 0.0, foot)), (end, (0.0, 0.0, top))])
+    model.layer("Mist", lifted(make_puffs(14, 62.0, 52.0, 7, squash=0.5, tip=0.35, flat=4), 9.0), SMOKE, duration=end, strength=1.7, tint=SNOW_FOG, cover=True, lit=0.55, haze=True, soft=9.0,
+                alpha=[(0.0, 0.0), (0.18, 0.55), (0.5, 0.36), (end, 0.0)], scale=[(0.0, 1.25), (0.3, 0.92), (end, 1.0)], spin=(0.0, 0.0, 0.06), move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 0.0, 16.0))])
+    for part, (count, seed, turn) in enumerate(((26, 6, 0.35), (22, 17, 0.55))):
+        model.layer(f"Snow{part}", make_flecks(count, 26.0, 84.0, 4.0, 34.0 + 20.0 * part, 1.9, seed), SPARKS, duration=end, strength=2.5, tint=RIME, spin=(0.0, 0.0, turn),
+                    alpha=[(0.0, 0.0), (0.10, 1.0), (0.6, 0.85), (end, 0.0)], scale=[(0.0, 1.2), (0.4, 0.75), (end, 0.6)], move=[(0.0, (0.0, 0.0, 0.0)), (0.25, (0.0, 0.0, 8.0)), (end, (0.0, 0.0, 74.0 + 26.0 * part))])
+    return build_show(model, "kCometSurgeSec")
+
+
+def build_comet_charge() -> bytes:
+    """Cold gathering in the palm while a Comet is readied: a white-blue heart of light, wisps that circle it and snow that is drawn in. The runtime grows it over the wind-up."""
+    model = EffectModel("CometCharge", loop=True)
+    model.layer("Glow", make_glow_cards(76.0, 72.0, 0.0), GLOW, duration=0.50, strength=0.34, tint=(0.44, 0.64, 1.0), soft=8.0, alpha=pulse(0.50, 0.75, 1.0))
+    model.face_camera("Heart", [
+        model.layer("Halo", make_facing_glow(34.0, 3.0), GLOW, duration=0.42, strength=0.95, tint=(0.56, 0.74, 1.0), soft=5.0, alpha=pulse(0.42, 0.8, 1.0)),
+        model.layer("Core", make_facing_glow(17.0, 5.0), GLOW, duration=0.30, strength=1.9, tint=(0.90, 0.95, 1.0), soft=3.0, alpha=pulse(0.30, 0.85, 1.0), scale=pulse(0.30, 0.92, 1.06))])
+    model.layer("Rays", make_star(13, 24.0, 1.6, 7), GLOW, duration=0.9, strength=0.9, tint=(0.74, 0.86, 1.0), soft=2.0, alpha=pulse(0.9, 0.55, 0.9), spin=(0.0, 1.0, 0.0))
+    for part, (radius, tilt, turn, length, seed) in enumerate(((15.0, (0.45, 0.0, 0.0), (0.0, 0.0, 1.0), 0.62, 4), (19.0, (1.25, 0.5, 0.0), (0.0, 0.0, -1.0), 0.84, 9))):
+        for mesh, name, texture, level, thin in zip(make_gusts(3, radius, 0.0, 9.0, seed, turns=(0.34, 0.50), rise=2.0, thin=1.0, play=0.25), ("Line", "Air"), (GLOW, SWIRL), (1.3, 2.0), (0.25, 0.08)):
+            model.layer(f"Wisp{part}{name}", mesh, texture, duration=length, strength=level, tint=paled(RIME, thin), soft=2.0, alpha=steady(length), spin=turn, start=tilt)
+    for part, (seed, turn, length) in enumerate(((3, 0.5, 0.44), (19, -0.4, 0.60), (31, 0.3, 0.76))):
+        snow = make_orbiting_sparks(count=16, r_min=20.0, r_max=46.0, y_span=(-26.0, 30.0), size=2.3, color=WHITE, seed=seed)
+        model.layer(f"Drawn{part}", snow, SPARKS, duration=length, strength=2.6, tint=RIME, soft=1.0, spin=(0.0, 0.0, turn),
+                    alpha=[(0.0, 0.0), (length * 0.25, 1.0), (length * 0.7, 0.9), (length, 0.0)], scale=[(0.0, 1.0), (length, 0.14)])
+    model.layer("Breath", make_puffs(6, 11.0, 26.0, 5, squash=0.7, tip=0.3), SMOKE, duration=1.4, strength=1.6, tint=SNOW_FOG, cover=True, lit=0.5, haze=True, soft=4.0,
+                alpha=pulse(1.4, 0.22, 0.34), spin=(0.0, 0.0, 1.0))
+    return model.build()
+
+
+def build_comet_hand() -> bytes:
+    """The moment a Comet is called down: the gathered cold breaks out of the hand in a ring that faces where it was thrown (+Y), with snow and splinters of ice."""
+    model = EffectModel("CometHand", loop=False)
+    end = SHOW_SEC["kCometHandSec"]
+    forward = lambda mesh: ([((x, z, y), uv, c) for (x, y, z), uv, c in mesh[0]], mesh[1])
+    out = [(0.0, 0.16), (0.06, 0.60), (0.16, 0.90), (0.4, 1.12)]
+    model.face_camera("Flare", [model.layer("Flash", make_facing_glow(108.0, 6.0), GLOW, duration=0.22, strength=1.25, tint=(0.80, 0.90, 1.0), soft=6.0,
+                                            alpha=[(0.0, 1.0), (0.06, 0.8), (0.22, 0.0)], scale=[(0.0, 0.5), (0.05, 1.0), (0.22, 0.8)])])
+    lines, air = make_gusts(8, 52.0, 2.0, 22.0, 6, turns=(0.12, 0.22), rise=3.0, thin=0.9, play=0.10)
+    add_gusts(model, "Nova", (forward(lines), forward(air)), tint=RIME, strength=1.9, soft=5.0, line=1.0, duration=0.40, alpha=[(0.0, 0.0), (0.02, 1.0), (0.16, 0.7), (0.40, 0.0)], scale=out, spin=(0.0, 0.12, 0.0))
+    model.layer("Snow", make_spark_debris_cloud(34, 6.0, 52.0, -24.0, 30.0, 2.8, 1.5, WHITE, WHITE, 11), SPARKS, duration=end, strength=2.6, tint=RIME, soft=1.0,
+                alpha=[(0.0, 0.0), (0.04, 1.0), (0.4, 0.8), (end, 0.0)], scale=[(0.0, 0.2), (0.12, 0.8), (end, 1.15)], move=[(0.0, (0.0, 2.0, 0.0)), (0.3, (0.0, 12.0, 2.0)), (end, (0.0, 15.0, -14.0))])
+    splinters = [make_clear((math.cos(a) * (8.0 + 20.0 * r), 6.0 + 8.0 * e, math.sin(a) * (8.0 + 20.0 * r)), normalize3((math.cos(a), 0.7, math.sin(a))), 7.0 + 7.0 * e, 1.3 + 1.0 * r, SHARD, 210 + i, sides=4) for i, (a, r, e) in enumerate(scatter(11, 8))]
+    add_ice(model, "Splinters", merged(splinters), duration=0.5, alpha=[(0.0, 0.0), (0.02, 1.0), (0.3, 0.9), (0.5, 0.0)], edge=0.8, scale=[(0.0, 0.3), (0.14, 1.1), (0.5, 1.9)], move=[(0.0, (0.0, 0.0, 0.0)), (0.5, (0.0, 10.0, -9.0))])
+    model.layer("Mist", make_puffs(9, 20.0, 40.0, 4, squash=0.8, tip=0.3), SMOKE, duration=end, strength=1.7, tint=SNOW_FOG, cover=True, lit=0.55, haze=True, soft=6.0,
+                alpha=[(0.0, 0.0), (0.06, 0.6), (0.3, 0.35), (end, 0.0)], scale=[(0.0, 0.4), (0.16, 0.95), (end, 1.4)], move=[(0.0, (0.0, 0.0, 0.0)), (end, (0.0, 14.0, 4.0))])
+    return build_show(model, "kCometHandSec")
+
+
 def build_comet_burst() -> bytes:
     """Comet striking the ground, radius 100: a white blink, a cone of shock and a spray of clear ice, then a cracked crater with splinters strewn round it that melt away. Origin on the floor."""
     model = EffectModel("CometBurst", loop=False)
@@ -8338,6 +8807,14 @@ ALL_BUILDERS = (
     ("spark_proj.nif", build_spark_proj),
     ("ice_nova.nif", build_ice_nova),
     ("fireball_proj.nif", build_fireball_proj),
+    ("fireball_infused.nif", lambda: build_fireball_proj(True)),
+    ("firebolt_proj.nif", build_firebolt_proj),
+    *((f"fireball_burst{blast}.nif", partial(build_fireball_burst, blast)) for blast in BLASTS),
+    ("fireball_hand.nif", build_fireball_hand),
+    ("fireball_feet.nif", build_fireball_feet),
+    ("fireball_charge.nif", build_fireball_charge),
+    ("firebolt_hit.nif", build_firebolt_hit),
+    ("fireball_fizzle.nif", build_fireball_fizzle),
     ("fire_burst.nif", build_fire_burst),
     ("shock_burst.nif", build_shock_burst),
     ("slam_burst.nif", build_slam_burst),
@@ -8352,6 +8829,9 @@ ALL_BUILDERS = (
     ("dart_puff.nif", build_dart_puff),
     ("wall_break.nif", build_wall_break),
     ("comet_fall.nif", build_comet_fall),
+    ("comet_surge.nif", build_comet_surge),
+    ("comet_charge.nif", build_comet_charge),
+    ("comet_hand.nif", build_comet_hand),
     ("comet_burst.nif", build_comet_burst),
     ("storm_orb.nif", build_storm_orb),
     ("storm_ground.nif", build_storm_ground),
@@ -8404,6 +8884,8 @@ ALL_BUILDERS = (
     ("ice_after.nif", build_ice_after),
     ("fire_smoke.nif", build_fire_smoke),
     ("fire_embers.nif", build_fire_embers),
+    *((f"fireball_smoke{blast}.nif", partial(build_fireball_smoke, blast)) for blast in BLASTS),
+    ("fireball_embers.nif", lambda: build_fire_embers(True)),
     ("frost_after.nif", build_frost_after),
     ("slam_after.nif", build_slam_after),
     ("storm_scar.nif", build_storm_scar),
@@ -8530,7 +9012,7 @@ def timing_mismatches() -> list[str]:
     for name, field, expected in (("ArrowRain.h", "fallSec", [RAIN_FALL_SEC, HAIL_FALL_SEC]), ("StormCharge.h", "kStormChargeSec", [STORM_CHARGE_SEC]),
                                   ("CycloneShow.h", "kCycloneFadeSec", [CYCLONE_FADE_SEC]),
                                   *(("Linger.h", field, [seconds]) for field, seconds in AFTER_SEC.items()),
-                                  ("BuffShow.h", "kMarkFall", [MARK_FALL]), *(("BuffShow.h", field, [seconds]) for field, seconds in SHOW_SEC.items())):
+                                  ("BuffShow.h", "kMarkFall", [MARK_FALL]), ("BuffShow.h", "kFireballTrail", [FIREBALL_TRAIL]), ("BuffShow.h", "kFireballBody", [FIREBALL_BODY]), *(("BuffShow.h", field, [seconds]) for field, seconds in SHOW_SEC.items())):
         found = [float(value) for value in re.findall(rf"\b{field} = ([0-9.]+)f?;", (core / name).read_text(encoding="utf-8"))]
         if found != expected:
             wrong.append(f"{name} {field} {found} != {expected}")

@@ -201,12 +201,15 @@ def audit(raw):
     delta = {}
     for section in ("bases", "affixes", "currencies", "charms"):
         before, after = index(previous[section]), index(candidate["items"][section])
-        if before.keys() != after.keys():
+        # A saved ID must never vanish. Only the affixes that the compiler reports as new in 1.0 may come on top.
+        added = set(candidate["items"]["meta"]["trial"]["addedAffixes"]) if section == "affixes" else set()
+        if added & before.keys() or before.keys() | added != after.keys():
             raise ValueError(f"Changed roster: {section}")
-        delta[section] = sorted(key for key, row in after.items() if row != before[key] and
+        delta[section] = sorted(key for key, row in after.items() if key not in added and row != before[key] and
                                 {k: v for k, v in row.items() if k != "clientItemClass"} != before[key])
     return {"playable": False, "trialSha256": sha(raw), "baselineSha256": sha(baseline),
             "scope": "Tree fingerprint changes include edges. Item changes include names and ranges. No save migration.",
+            "addedAffixes": candidate["items"]["meta"]["trial"]["addedAffixes"],
             "tree": tree_delta, "choices": choice_links(tree), "items": delta,
             "gemForms": gem_forms(candidate["core"]["gems"], json.loads((ROOT / "esp/formid-ledger.json").read_bytes()),
                                   json.loads((ROOT / "esp/records.json").read_bytes())),

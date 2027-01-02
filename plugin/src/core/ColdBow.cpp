@@ -1,5 +1,7 @@
 #include "core/ColdBow.h"
 
+#include "core/ComboKey.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -139,6 +141,8 @@ namespace SkyrimPoE::Core
             if (id.empty() || selected.gemId == id) continue;
             for (std::size_t i = 0; i < slots.size(); ++i) {
                 if (!slots[i].occupied || slots[i].gem.gemId != id) continue;
+                // 조합에 둔 스킬은 그 버튼을 눌렀을 때만 나간다.
+                if (std::ranges::any_of(kComboInputs, [&](SkillInputSlot combo) { return assignments[static_cast<std::size_t>(combo)] == i; })) continue;
                 temporary[static_cast<std::size_t>(input)] = static_cast<std::uint8_t>(i);
                 auto alternate = ResolveInput(temporary, slots, input, weapon, readiness, pack);
                 if (alternate.slotIndex && alternate.disabledReason == InputDisabledReason::None) return alternate;

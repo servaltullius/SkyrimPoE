@@ -29,9 +29,11 @@ def test_client_trial_migrates_bases_without_changing_saved_ids(packs):
     baseline, candidate = packs
     meta = candidate["meta"]
     assert (meta["gameVersion"], meta["clientGameVersion"], meta["playable"]) == ("1.0-preview", CLIENT_VERSION, False)
+    added = meta["trial"]["addedAffixes"]
     for section, count in (("bases", 695), ("affixes", 1235)):
-        assert tuple(by_id(baseline, section)) == tuple(by_id(candidate, section))
-        assert len(by_id(candidate, section)) == count
+        kept = tuple(by_id(candidate, section))[:count]
+        assert tuple(by_id(baseline, section)) == kept
+        assert tuple(by_id(candidate, section))[count:] == (tuple(added) if section == "affixes" else ())
     for section in ("rules", "names", "currencies", "charms"):
         assert candidate[section] == baseline[section]
 
@@ -65,6 +67,23 @@ def test_client_trial_affix_changes_keep_order_and_skip_unknown_effect_mappings(
     staff = by_id(candidate, "bases")["base.Spriggan_Staff"]
     weight = items.first_weight(zip(freeze["weightKey"], freeze["weightVal"], strict=True), frozenset(staff["tags"]))
     assert staff["nameEn"] == "Druidic Staff" and weight == 0
+
+
+def test_affixes_that_1_0_added_replace_the_ones_it_switched_off(packs):
+    _, candidate = packs
+    affixes, staff = by_id(candidate, "affixes"), by_id(candidate, "bases")["base.Ashen_Staff"]
+    rolls = lambda key: items.first_weight(list(zip(affixes[key]["weightKey"], affixes[key]["weightVal"], strict=True)), frozenset(staff["tags"]))
+    assert rolls("affix.SpellDamageOnTwoHandWeapon8") == 0
+    best = affixes["affix.MoreSpellDamageOnTwoHandWeapon8"]
+    assert rolls(best["id"]) == 1 and best["rollable"] and best["level"] == 80
+    assert [(line["template"], line["ranges"], line["statKey"]) for line in best["lines"]] == [
+        ("#% more Spell Damage", [[88, 99]], "spellDamageMorePct")]
+    hybrid = affixes["affix.MoreSpellDamageAndManaOnTwoHandWeapon7"]
+    assert [line["ranges"] for line in hybrid["lines"]] == [[[35, 40]], [[83, 90]]]
+    crit, = affixes["affix.LocalIncreasedCriticalStrikeChance6"]["lines"]
+    assert (crit["scope"], crit["statKey"], crit["ranges"]) == ("local", "local.incCritChancePct", [[57, 66]])
+    # What cannot roll yet is listed with the line that stands in the way.
+    assert candidate["meta"]["trial"]["unsupportedNewAffixes"]["CurseMagnitude"] == ["#% increased Curse Magnitudes"]
 
 
 def test_two_hand_damage_matches_client_in_runtime_min_max_order(packs):

@@ -7,6 +7,7 @@
 #include "core/SkillSystem.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/CastShow.h"
 #include "runtime/FieldScene.h"
 #include "runtime/InfusionRuntime.h"
 #include "runtime/ModelEffects.h"
@@ -1326,8 +1327,16 @@ namespace SkyrimPoE::Runtime::FieldSpellRuntime
             s.kind == Kind::LivingBomb || s.kind == Kind::Firestorm ? Core::SoundCue::CastFire :
             s.kind == Kind::Tornado ? Core::SoundCue::TornadoStart :
             s.kind == Kind::Entangle ? Core::SoundCue::VineBind : Core::SoundCue::OfferingRaise;
-        SoundEffects::Play(cue, z->at);
+        // 손으로 부른 혜성의 시전은 손에서 보이고 들린다. 메아리는 손을 쓰지 않는다.
+        const auto palm = s.kind == Kind::Comet && cast.isHandCast && cast.gen1.repeatKind == Core::Gen1RepeatKind::None ?
+            CastShow::PalmOf(*player, cast.castHands) : std::nullopt;
+        SoundEffects::Play(cue, palm.value_or(z->at));
         if (s.kind == Kind::Comet) SoundEffects::Play(Core::SoundCue::CometFall, z->at);
+        for (const auto hand : std::array<std::uint8_t, 2>{ 1, 2 }) {
+            if (!palm || (cast.castHands & hand) == 0) continue;
+            if (const auto at = CastShow::PalmOf(*player, hand))
+                ModelEffects::Play(ModelEffects::kCometHand, *at, CastShow::InFirstPerson() ? 0.5f : 1.0f, Core::kCometHandSec, z->at - feet);
+        }
         return true;
     }
 

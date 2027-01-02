@@ -112,6 +112,23 @@ def test_every_skill_name_fits_its_row(preview_page, size, scale):
     assert names and cut == []
 
 
+def test_a_slot_moves_between_its_button_and_the_shout_combos(preview_page):
+    """결정 595·596. 한 칸은 조합 하나에만 있고, 좁은 화면에서도 세 버튼이 밖으로 나가지 않는다."""
+    for size, scale in (((1920, 1080), 1), ((1280, 720), 1), ((1280, 720), 1.5)):
+        js = open_skills(preview_page, size=size, scale=scale)
+        js("window.combo=()=>all('.sk2-combo button').map(b=>[b.textContent,b.getAttribute('aria-pressed')]);0")
+        row = js("model.slots.find(s=>s.combo!==undefined).slotIndex")
+        js(f"row({row});0")
+        labels = [text for text, _ in js("combo()")]
+        assert labels[1:] == ["포효 + 왼손", "포효 + 오른손"]
+        for index in (1, 2, 0):
+            js(f"all('.sk2-combo button')[{index}].click();0")
+            assert [on for _, on in js("combo()")] == ["true" if i == index else "false" for i in range(3)]
+            assert js(FAULTS) == []
+            # 어느 버튼인지 왼쪽 목록에도 보인다.
+            assert js(f"all('.sk2-sub')[{row}].textContent").startswith(labels[index])
+
+
 def test_socketing_delivers_the_promised_figures(preview_page):
     js = open_skills(preview_page)
     assert js("figures()['마나']") == "18"

@@ -46,7 +46,8 @@ def test_trial_metadata_ids_and_deferred_effects(candidate):
         assert {k: v for k, v in after[key].items() if k != "qualityHelpKo"} == before[key]
         assert key in meta["trialDeferred"]
     for key in ("gem.Arc", "gem.BallLightning", "gem.Fireball"):
-        assert before[key]["effects"][0]["statSets"][1:] == after[key]["effects"][0]["statSets"][1:]
+        if key != "gem.Fireball":  # the client raises the damage of its burst and bolts with the first set
+            assert before[key]["effects"][0]["statSets"][1:] == after[key]["effects"][0]["statSets"][1:]
         assert before[key]["effects"][0]["levels"] == after[key]["effects"][0]["levels"]
 
 
@@ -462,6 +463,20 @@ def test_trial_resolved_damage_named_stats_and_speed(candidate):
     arctic = dict(gems["gem.ArcticArmour"]["effects"][0]["statSets"][0]["constantStats"])
     assert arctic["active_skill_chill_effect_+%_final"] == 300
     assert arctic["active_skill_hit_damage_freeze_multiplier_+%_final"] == 200
+
+
+def test_later_stat_sets_use_the_client_damage(candidate):
+    """The explosion inherits the ball's damage; the firebolts drop it and bring their own (client 1.0.1)."""
+    _, explosion, firebolts = candidate["gems"]["gem.Fireball"]["effects"][0]["statSets"]
+    low, high = "spell_minimum_base_fire_damage", "spell_maximum_base_fire_damage"
+    for level, expected in (("1", (9, 13)), ("20", (266, 399))):
+        for stat_set in (explosion, firebolts):
+            values = stat_set["levels"][level]["values"]
+            total = [sum(values[i] for i, name in enumerate(stat_set["stats"]) if name == stat) for stat in (low, high)]
+            assert tuple(total) == expected, (stat_set["label"], level)
+    _, burst, ground = candidate["gems"]["gem.BallLightning"]["effects"][0]["statSets"]
+    for stat_set, expected in ((burst, [0, 0, 570, 856]), (ground, [0, 0, 744, 1116])):
+        assert stat_set["levels"]["20"]["values"][:4] == expected
 
 
 def test_rejects_unowned_or_non_damage_stats_and_fixed_attack_time():

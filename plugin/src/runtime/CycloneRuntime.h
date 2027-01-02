@@ -51,6 +51,8 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] static bool IsActive() noexcept;
         // 몸을 돌리는 중이거나 멈춘 몸을 아직 되돌리지 못했다. 다른 동작은 그동안 몸을 건드리지 않는다(주 갱신 스레드).
         [[nodiscard]] static bool HoldsBody() noexcept;
+        // 이 손의 공격 버튼이 지금 눌려 있는가. 메뉴가 게임을 멈추면 놓은 것으로 친다.
+        [[nodiscard]] static bool AttackButtonHeld(bool left);
         [[nodiscard]] static bool IsYieldingToFrenzy() noexcept;
         [[nodiscard]] static CycloneTelemetry GetTelemetry() noexcept;
 

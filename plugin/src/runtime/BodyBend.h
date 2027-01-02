@@ -19,7 +19,7 @@ namespace SkyrimPoE::Runtime::BodyBend
     void Set(const RE::ActorHandle& who, const Pose& pose);
     void Drop(const RE::ActorHandle& who);
     void Clear();
-    // 동작을 다 쓴 뼈를 보고 할 일. 그리기 직전에 매 장 부른다. 시작할 때 한 번 정한다.
+    // 동작을 다 쓴 뼈를 보고 할 일. 그리기 직전에 매 장 부른다. 시작할 때 맡는 쪽마다 한 번 더한다.
     void OnDraw(void (*work)());
     [[nodiscard]] std::uint32_t DrawnForTest();  // 꺾어서 그린 몸의 누계. 적 하나를 한 장 그릴 때마다 하나다
 }

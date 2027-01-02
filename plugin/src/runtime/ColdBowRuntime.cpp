@@ -11,6 +11,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCombo.h"
 
 #include <atomic>
 #include <utility>
@@ -25,7 +26,8 @@ namespace SkyrimPoE::Runtime::ColdBowRuntime
         {
             if (!pack.FindGem("gem.Snipe", 1)) return false;
             const auto state = SaveLoad::GetStateCopy();
-            const auto input = Core::ResolveBowRelease(state.inputAssignments, state.slots, false, player.IsSneaking(),
+            const auto input = Core::ResolveBowRelease(SkillCombo::Chosen(state.inputAssignments), state.slots, false,
+                player.IsSneaking() && !SkillCombo::Claims(Core::SkillInputSlot::BowRelease),
                 [&](const auto& slot) { return BowCombatRuntime::Readiness(slot, &stats); }, pack);
             return input.gemId == "gem.Snipe" && input.disabledReason == Core::InputDisabledReason::None;
         }

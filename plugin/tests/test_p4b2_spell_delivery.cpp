@@ -225,12 +225,15 @@ POE_TEST("P4b-2 delivery: projectile plans come from source roles and values")
     const auto fb = Gen1HandCast(ComputeGen1("gem.Fireball", 1).Stats());
     const auto fbPlan = MakeGen1ProjectilePlan(fb.gen1);
     POE_CHECK(fbPlan.primary >= 0 && fbPlan.impactExplosion >= 0 && fbPlan.terrainExplosion < 0);
-    POE_CHECK(fbPlan.explodesAtEnd && !fbPlan.passesThroughEnemies && !fbPlan.pulsesInArea);
+    POE_CHECK(!fbPlan.passesThroughEnemies && !fbPlan.pulsesInArea);
     POE_CHECK_NEAR(fbPlan.maxRangeSkyrim, 1200.0, 1e-9);
+    // 갱신 사이에 사거리를 14 넘어 부딪힌 것은 1200에서 이미 꺼졌다. 딱 1200에서 부딪힌 것은 맞힌다.
+    POE_CHECK_NEAR(Gen1RangeOvershoot(20.0, 34.0), 14.0, 1e-12);
+    POE_CHECK(Gen1RangeOvershoot(20.0, 20.0) == 0.0 && Gen1RangeOvershoot(20.0, 5.0) == 0.0);
 
     const auto bolt = Gen1HandCast(ComputeGen1("gem.FrostBolt", 1).Stats());
     const auto boltPlan = MakeGen1ProjectilePlan(bolt.gen1);
-    POE_CHECK(boltPlan.terrainExplosion >= 0 && boltPlan.impactExplosion < 0 && !boltPlan.explodesAtEnd);
+    POE_CHECK(boltPlan.terrainExplosion >= 0 && boltPlan.impactExplosion < 0);
     POE_CHECK(boltPlan.passesThroughEnemies && !boltPlan.pulsesInArea);
     POE_CHECK_NEAR(boltPlan.lifetimeSec, 4.0, 1e-9);
     POE_CHECK_NEAR(bolt.gen1.sources[static_cast<std::size_t>(boltPlan.terrainExplosion)].radiusSkyrim, 240.0, 1e-9);
@@ -248,7 +251,7 @@ POE_TEST("P4b-2 delivery: projectile plans come from source roles and values")
 
     const auto ball = Gen1HandCast(ComputeGen1("gem.BallLightning", 1).Stats());
     const auto ballPlan = MakeGen1ProjectilePlan(ball.gen1);
-    POE_CHECK(ballPlan.pulsesInArea && ballPlan.passesThroughEnemies && !ballPlan.explodesAtEnd);
+    POE_CHECK(ballPlan.pulsesInArea && ballPlan.passesThroughEnemies && ballPlan.impactExplosion < 0);
     POE_CHECK(ball.gen1.sources[0].hitFrequencyMs == 200u);
     POE_CHECK_NEAR(ball.gen1.sources[0].radiusSkyrim, 180.0, 1e-9);
     // 정답표의 구형 번개 주 피해원에는 지속도 사거리도 없다(런타임은 핸들 무효화와 추적 상한으로 끝냄).
@@ -256,7 +259,7 @@ POE_TEST("P4b-2 delivery: projectile plans come from source roles and values")
 
     const auto spark = Gen1HandCast(ComputeGen1("gem.Spark", 1).Stats());
     const auto sparkPlan = MakeGen1ProjectilePlan(spark.gen1);
-    POE_CHECK(!sparkPlan.pulsesInArea && !sparkPlan.passesThroughEnemies && !sparkPlan.explodesAtEnd);
+    POE_CHECK(!sparkPlan.pulsesInArea && !sparkPlan.passesThroughEnemies && sparkPlan.impactExplosion < 0);
     POE_CHECK_NEAR(sparkPlan.lifetimeSec, 2.0, 1e-9);
 
     Gen1CastData empty;
@@ -903,6 +906,10 @@ POE_TEST("P4b-2 delivery: statSet spell and projectile flags let spell and proje
         const auto plain = ComputeGen1(c.gemId, 1);
         const auto spell = ComputeGen1(c.gemId, 1, {}, false, &spellInc);
         const auto projectile = ComputeGen1(c.gemId, 1, {}, false, &projectileInc);
+        // 지팡이의 증폭은 다른 증가와 더하지 않고 곱한다.
+        auto staff = spellInc;
+        staff.spellDamageMorePct = 99.0;
+        const auto amplified = ComputeGen1(c.gemId, 1, {}, false, &staff);
         const auto* p = plain.Stats().FindDamageSource(c.statSet);
         const auto* sp = spell.Stats().FindDamageSource(c.statSet);
         const auto* pr = projectile.Stats().FindDamageSource(c.statSet);
@@ -912,6 +919,9 @@ POE_TEST("P4b-2 delivery: statSet spell and projectile flags let spell and proje
         }
         POE_CHECK(p->hitDamage.TotalAverage() > 0.0);
         POE_CHECK_NEAR(sp->hitDamage.TotalAverage(), p->hitDamage.TotalAverage() * 1.5, 1e-9);
+        const auto* am = amplified.Stats().FindDamageSource(c.statSet);
+        POE_CHECK(am != nullptr);
+        POE_CHECK_NEAR(am->hitDamage.TotalAverage(), sp->hitDamage.TotalAverage() * 1.99, 1e-9);
         POE_CHECK(p->isProjectile == projectileFlag);
         POE_CHECK_NEAR(pr->hitDamage.TotalAverage(), p->hitDamage.TotalAverage() * (projectileFlag ? 1.5 : 1.0), 1e-9);
         ++(projectileFlag ? projectileSources : nonProjectileSources);

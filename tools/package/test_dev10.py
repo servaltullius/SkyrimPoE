@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -42,6 +43,7 @@ def test_private_trial_and_compilers_share_one_build_root(tmp_path, custom):
         env["POE_PLUGIN_BUILD_ROOT"] = str(tmp_path / "별도 빌드")
     subprocess.run([sys.executable, "-B", "-c", """
 import os
+import re
 from pathlib import Path
 import dev10
 import compile_gems_game10, compile_items_game10
@@ -109,10 +111,10 @@ def test_dev_esp_uses_exact_names_and_models():
     for name, editor in (("전쟁 깃발", b"WarBanner"), ("저격수의 징표", b"SnipersMark"), ("영혼 공물", b"SoulOffering"),
                          ("파편 탄환", b"FragmentationRounds")):
         assert expanded.count(b"SPOE_Gem_" + editor) == expanded.count(("스킬 젬: " + name).encode()) == 1
-    # The prior 25 gems plus 64 gems, one global, one power, three actors and one new group.
+    # The prior 25 gems plus 64 gems, one global, one power, three actors, two projectiles and one new group.
     assert len(dev10.DEV_FORMS) == 89
-    assert int.from_bytes(expanded[34:38], "little") == 431
-    assert int.from_bytes(expanded[38:42], "little") == 0x9A6
+    assert int.from_bytes(expanded[34:38], "little") == 433
+    assert int.from_bytes(expanded[38:42], "little") == 0x9A8
     # Three blue gems from the original preview, four from the first batch and 18 here.
     assert expanded.count(b"Sapphire.nif") == expected.count(b"Sapphire.nif") + 25
     with pytest.raises(ValueError):
@@ -155,11 +157,12 @@ def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, mon
         (0x951, "SPEL", "SPOE_TotemPlacement", "토템 설치"), (0x952, "NPC_", "SPOE_TotemTurret", "토템 포대"),
         *((int(form["formId"], 16), "MISC", form["editorId"], ("보조 젬: " if key.startswith("sup.") else "스킬 젬: ") + name)
           for key, form, name in dev10.DEV_FORMS if int(form["formId"], 16) >= 0x953),
-        (0x9A4, "NPC_", "SPOE_StormMage", "해골 폭풍 마법사"), (0x9A5, "NPC_", "SPOE_PounceWolf", "급습 늑대")]
+        (0x9A4, "NPC_", "SPOE_StormMage", "해골 폭풍 마법사"), (0x9A5, "NPC_", "SPOE_PounceWolf", "급습 늑대"),
+        (0x9A6, "PROJ", "SPOE_Proj_FireballInfused", None), (0x9A7, "PROJ", "SPOE_Proj_Firebolt", None)]
     for path in (dev10.ledger.DEFAULT_ESP, dev10.ledger.DEFAULT_GEN0_ESP):
-        assert not any(0x951 <= r.local_id <= 0x9A5 for r in dev10.ledger.read_esp(path).records)
+        assert not any(0x951 <= r.local_id <= 0x9A7 for r in dev10.ledger.read_esp(path).records)
     for path in (dev10.ledger.DEFAULT_LEDGER, dev10.ledger.DEFAULT_GEN0_LEDGER):
-        assert not any(0x951 <= int(row["formId"], 16) <= 0x9A5 for row in dev10.ledger.read_json(path)["entries"])
+        assert not any(0x951 <= int(row["formId"], 16) <= 0x9A7 for row in dev10.ledger.read_json(path)["entries"])
 
     def fields(editor, signature, local):
         pos = raw.index(editor + b"\0") - 30
@@ -203,6 +206,18 @@ def test_totem_forms_are_isolated_and_match_the_development_ledger(tmp_path, mon
         flags, *_, speed, _, template, _, _ = struct.unpack("<Ihh6Hhh", body[b"ACBS"])
         assert (flags, speed, template) == (0x20010040, 100, 0)
         assert not {b"SPLO", b"PKID", b"CNTO", b"TPLT", b"INAM", b"PRKR"} & set(body)
+
+    # The other Fireball bodies fly like the first one. Only the small bolt is dark and silent.
+    fireball = fields(b"SPOE_Proj_Fireball", b"PROJ", 0x8A8)
+    light, sound = (struct.unpack_from("<I", fireball[b"DATA"], at)[0] for at in (16, 40))
+    assert light and sound
+    for editor, local, model, lit in ((b"SPOE_Proj_FireballInfused", 0x9A6, b"fireball_infused.nif", True),
+                                      (b"SPOE_Proj_Firebolt", 0x9A7, b"firebolt_proj.nif", False)):
+        shot = fields(editor, b"PROJ", local)
+        data = bytearray(fireball[b"DATA"])
+        if not lit:
+            data[16:20] = data[40:44] = bytes(4)
+        assert shot == {**fireball, b"EDID": editor + b"\0", b"MODL": b"SkyrimPoE\\vfx\\" + model + b"\0", b"DATA": bytes(data)}
 
 
 def test_totem_rejects_a_different_power_effect_or_master():
@@ -257,8 +272,8 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
     base = dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes())
     rows = dev10.sound_records(sound_source)
     built = dev10.add_sounds(base, rows)
-    # One group and two records follow the 431 earlier ones.
-    assert int.from_bytes(built[34:38], "little") == 434
+    # One group and two records follow the 433 earlier ones.
+    assert int.from_bytes(built[34:38], "little") == 436
     assert int.from_bytes(built[38:42], "little") == 0xA02
     path = tmp_path / dev10.ESP
     path.write_bytes(built)
@@ -280,9 +295,13 @@ def test_development_sounds_follow_the_gems(sound_source, tmp_path):
 
 def test_repository_sounds_fill_every_form():
     rows = dev10.sound_records()
-    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0xA00, 0xA76))
+    assert [int(row["form"]["formId"], 16) for row in rows] == list(range(0xA00, 0xA81))
     built = dev10.add_sounds(dev10.add_development_forms((stamp.ROOT / "esp/SkyrimPoE.esp").read_bytes()), rows)
-    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows) == 309
+    assert built.count(b"ANAM") == sum(len(row["files"]) for row in rows)
+    assert len({path for row in rows for path in row["files"]}) == 336
+    # A Fireball leaves the hand with the recordings of the other fire spells, turned down.
+    cast, quiet = (next(row for row in rows if row["id"] == name) for name in ("cast_fire", "fireball_cast"))
+    assert quiet["files"] == cast["files"] and quiet["attenuationDb"] > cast.get("attenuationDb", 0)
 
 
 def test_sound_table_rejects_missing_extra_and_unplayable_files(sound_source):
@@ -333,6 +352,12 @@ def test_rain_assets_and_player_gate(development_package):
     shipped = {path.name: path for path in (package / "meshes/SkyrimPoE/vfx").glob("*.nif")}
     assert shipped.keys() == sources.keys()
     assert all(shipped[name].read_bytes() == sources[name].read_bytes() for name in sources)
+    # So does every texture of our own that a model names. Without it the game draws the model purple.
+    named = {name.decode().lower() for path in sources.values()
+             for name in re.findall(rb"(?i)textures\\SkyrimPoE\\vfx\\([\w.]+)", path.read_bytes())}
+    textures = {path.name: path for path in (package / "textures/SkyrimPoE/vfx").glob("*")}
+    assert textures.keys() == named
+    assert all(path.read_bytes() == (stamp.ROOT / "data/vfx" / name).read_bytes() for name, path in textures.items())
     # So does every sound its records name.
     folder = package / "sound" / dev10.SOUND_FOLDER
     sounds = {path.name: path for row in dev10.sound_records() for path in row["files"]}

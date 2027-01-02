@@ -1234,9 +1234,9 @@ POE_TEST("CORE v4 input assignment sanitization clears meaningless entries after
         POE_CHECK(CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.PoisonBurstArrow", packPtr));
         POE_CHECK(!CanAssignGemToInput(SkillInputSlot::BowRelease, "gem.MoltenBlast", packPtr));
 
-        POE_CHECK(CanAssignGemToInput(SkillInputSlot::SkillKey1, "gem.MoltenBlast", packPtr));
-        POE_CHECK(CanAssignGemToInput(SkillInputSlot::SkillKey2, "gem.MoltenBlast", packPtr));
-        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::SkillKey1, "gem.Spark", packPtr));
+        POE_CHECK(CanAssignGemToInput(SkillInputSlot::ComboLeft, "gem.LightningArrow", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ComboRight, "gem.MoltenBlast", packPtr));
+        POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ComboLeft, "gem.Spark", packPtr));
 
         POE_CHECK(CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.IronWard", packPtr));
         POE_CHECK(!CanAssignGemToInput(SkillInputSlot::ShoutKey, "gem.Archmage", packPtr));
@@ -1252,12 +1252,12 @@ POE_TEST("CORE v4 input assignment sanitization clears meaningless entries after
     save.state.slots[1] = { .slotIndex = 1, .occupied = true, .gem = { .instanceId = 101, .gemId = "gem.Spark", .socketCount = 2 } };
     save.state.slots[2] = { .slotIndex = 2, .occupied = true, .gem = { .instanceId = 102, .gemId = "gem.Cyclone", .socketCount = 2 } };
     save.state.slots[3] = { .slotIndex = 3, .occupied = false };  // 빈 칸
-    save.state.slots[4] = { .slotIndex = 4, .occupied = true, .gem = { .instanceId = 104, .gemId = "gem.MoltenBlast", .socketCount = 2 } };
+    save.state.slots[4] = { .slotIndex = 4, .occupied = true, .gem = { .instanceId = 104, .gemId = "gem.LightningArrow", .socketCount = 2 } };
     save.state.slots[5] = { .slotIndex = 5, .occupied = true, .gem = { .instanceId = 105, .gemId = "gem.Archmage", .socketCount = 2 } };
     save.state.slots[6] = { .slotIndex = 6, .occupied = true, .gem = { .instanceId = 106, .gemId = "gem.IronWard", .socketCount = 2 } };
 
     // NormalAttack=0(유효 S4), PowerAttack=1(불일치 S1), PowerAttackHold=2(유효 S12),
-    // BowRelease=3(빈 칸), SkillKey1=4(유효 S6), SkillKey2=4(유효 S6, 같은 칸 중복 배정), ShoutKey=5(사용 입력 없는 S8)
+    // BowRelease=3(빈 칸), ComboLeft=4(유효 S7, 같은 칸 중복 배정), ComboRight=4(유효 S7), ShoutKey=5(사용 입력 없는 S8)
     save.state.inputAssignments = { 0, 1, 2, 3, 4, 4, 5 };
     const auto batch = EncodeToMemory(save, kGen1Pack);
     POE_CHECK(batch.complete);
@@ -1268,11 +1268,13 @@ POE_TEST("CORE v4 input assignment sanitization clears meaningless entries after
     POE_CHECK(loaded.inputAssignments == save.state.inputAssignments);
 
     const auto cleared = SanitizeInputAssignments(loaded, &pack1);
-    POE_CHECK(cleared.size() == 3);
+    POE_CHECK(cleared.size() == 4);
     POE_CHECK(cleared[0].input == SkillInputSlot::PowerAttack && cleared[0].previousSlot == 1 && cleared[0].gemId == "gem.Spark");
     POE_CHECK(cleared[1].input == SkillInputSlot::BowRelease && cleared[1].previousSlot == 3 && cleared[1].gemId.empty());
-    POE_CHECK(cleared[2].input == SkillInputSlot::ShoutKey && cleared[2].previousSlot == 5 && cleared[2].gemId == "gem.Archmage");
-    POE_CHECK(loaded.inputAssignments == (InputAssignments{ 0, 255, 2, 255, 4, 4, 255 }));
+    // 한 칸은 조합 하나에만 둔다(결정 595).
+    POE_CHECK(cleared[2].input == SkillInputSlot::ComboLeft && cleared[2].previousSlot == 4);
+    POE_CHECK(cleared[3].input == SkillInputSlot::ShoutKey && cleared[3].previousSlot == 5 && cleared[3].gemId == "gem.Archmage");
+    POE_CHECK(loaded.inputAssignments == (InputAssignments{ 0, 255, 2, 255, 255, 4, 255 }));
 
     // ShoutKey에 사용 입력이 있는 IronWard를 배정하면 유지된다.
     loaded.inputAssignments[static_cast<std::size_t>(SkillInputSlot::ShoutKey)] = 6;
@@ -1280,6 +1282,7 @@ POE_TEST("CORE v4 input assignment sanitization clears meaningless entries after
     POE_CHECK(loaded.inputAssignments[static_cast<std::size_t>(SkillInputSlot::ShoutKey)] == 6);
 
     // ClearInputAssignmentsForSlot: 한 칸이 여러 입력에 배정돼 있어도 모두 풀고 다른 칸은 건드리지 않는다.
+    loaded.inputAssignments[static_cast<std::size_t>(SkillInputSlot::BowRelease)] = 4;
     POE_CHECK(ClearInputAssignmentsForSlot(loaded, 4) == 2);
     POE_CHECK(loaded.inputAssignments == (InputAssignments{ 0, 255, 2, 255, 255, 255, 6 }));
     POE_CHECK(ClearInputAssignmentsForSlot(loaded, 4) == 0);

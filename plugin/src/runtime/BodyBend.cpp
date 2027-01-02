@@ -6,6 +6,7 @@
 
 #include <array>
 #include <unordered_map>
+#include <vector>
 
 namespace SkyrimPoE::Runtime::BodyBend
 {
@@ -50,7 +51,7 @@ namespace SkyrimPoE::Runtime::BodyBend
         using Draw = void (*)(RE::Main*);
         std::atomic<Draw> g_draw{ nullptr };
         bool g_installed = false;
-        void (*g_work)() = nullptr;
+        std::vector<void (*)()> g_works;
 
         RE::NiAVObject* Find(RE::NiAVObject* root, std::size_t bone)
         {
@@ -105,7 +106,7 @@ namespace SkyrimPoE::Runtime::BodyBend
         void Thunk(RE::Main* main)
         {
             for (const auto& [id, body] : g_bodies) Bend(body);
-            if (g_work) g_work();
+            for (const auto work : g_works) work();
             if (const auto draw = g_draw.load(std::memory_order_acquire)) draw(main);
             for (const auto& kept : g_kept) kept.node->world = kept.world;
             g_kept.clear();
@@ -135,6 +136,6 @@ namespace SkyrimPoE::Runtime::BodyBend
 
     void Drop(const RE::ActorHandle& who) { g_bodies.erase(who.native_handle()); }
     void Clear() { g_bodies.clear(); }
-    void OnDraw(void (*work)()) { g_work = work; }
+    void OnDraw(void (*work)()) { g_works.push_back(work); }
     std::uint32_t DrawnForTest() { return g_drawn; }
 }

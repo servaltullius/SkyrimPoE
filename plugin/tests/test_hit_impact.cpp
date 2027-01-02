@@ -82,6 +82,27 @@ POE_TEST("The head and the arms stay behind the chest and then swing past it (de
     }
 }
 
+POE_TEST("A body thrown back by a blast is still getting up when the fire clears (decision 593)")
+{
+    constexpr float kFireSec = 0.6f, kFine = 0.001f;
+    const auto lean = [](bool blast, float seconds) {
+        HitBend bend;
+        bend.Kick(1.0f, 0.0f, 1.0f, blast);
+        for (float t = 0.0f; t < seconds; t += kFine) bend.Step(kFine);
+        return bend.Chest().X();
+    };
+    POE_CHECK(lean(false, kFireSec) < 0.1f);
+    POE_CHECK(lean(true, kFireSec) > 0.75f);
+    POE_CHECK(lean(true, 2.0f) < 0.1f);
+
+    HitBend bend;  // 폭발 뒤에 맞은 여느 타격은 다시 빠르게 돌아온다
+    bend.Kick(1.0f, 0.0f, 1.0f, true);
+    for (float t = 0.0f; t < 0.2f; t += kFine) bend.Step(kFine);
+    bend.Kick(1.0f, 0.0f, 0.5f);
+    for (float t = 0.0f; t < 0.6f; t += kFine) bend.Step(kFine);
+    POE_CHECK(bend.Chest().X() < 0.1f);
+}
+
 POE_TEST("Fast hits keep the body moving within the limit")
 {
     HitJolt jolt;

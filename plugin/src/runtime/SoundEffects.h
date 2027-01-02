@@ -12,8 +12,11 @@ namespace SkyrimPoE::Runtime::SoundEffects
     using Core::SoundCue;
 
     void Play(SoundCue cue, const RE::NiPoint3& at, double delaySec = 0.0);
+    // 이 소리의 폼이 지금 ESP에 있는지. 1.0 개발판이 아니면 없다.
+    [[nodiscard]] bool Has(SoundCue cue);
     // 반복음. 갱신마다 부르는 동안만 이어지고, 같은 종류는 가장 가까운 하나만 들린다.
-    void Hold(SoundCue cue, const RE::NiPoint3& at);
+    // volume은 파일에 대한 배율이고, 이어지는 동안 바꿔 부르면 소리도 따라 바뀐다.
+    void Hold(SoundCue cue, const RE::NiPoint3& at, float volume = 1.0f);
     void Update(double seconds, bool paused);
     void Reset();
 

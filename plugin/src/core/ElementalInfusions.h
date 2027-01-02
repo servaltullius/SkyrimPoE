@@ -85,6 +85,12 @@ namespace SkyrimPoE::Core
             return static_cast<std::uint8_t>(expiresAt_[Index(kind)].size());
         }
 
+        // Consume이 낼 것이 있는지. 베리시움은 모든 종류를 대신한다.
+        [[nodiscard]] bool Holds(InfusionKind wanted, double now, const InfusionRules& rules) noexcept
+        {
+            return Count(wanted, now, rules) > 0 || Count(InfusionKind::Verisium, now, rules) > 0;
+        }
+
         // 스킬 한 번의 발생이 원하는 종류 하나를 소모한다. 반복·재발생은 저마다 따로 부른다.
         // 그 종류를 먼저 쓰고, 없으면 베리시움으로 대신한다. 실제로 낸 종류를 돌려준다.
         template <class Roll>

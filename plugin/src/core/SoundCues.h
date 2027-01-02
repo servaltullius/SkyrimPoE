@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // 위치에서 나는 스킬 소리의 목록과 재생 규칙. 어떤 파일을 어떤 크기로 낼지는 data/sound/cues.json과 ESP의 SNDR 폼이 정한다.
@@ -27,7 +28,8 @@ namespace SkyrimPoE::Core
         EvisOpen, EvisFinish, ChargeSpend, InfuseSpend, GloryReady, ParryOpen, ShadowStrike, EchoStrike, ArmourBreak,
         VineBind, InfernalCry, CometFall, CollectMana, ManaTempest, AvatarRise, BladeBurst, FrostHit, EvisEnd, KnifeThrow,
         FrostNock, FireBurst, ForgeSlam, OilIgnite, FireSpray, FirestormHit, BombBurst, Contagion, ShadowBurst,
-        GroundBreak, TornadoStart, TornadoLoop, BladeSwing, DaggerSlash, WallRise, WallBreak, EvisDash, EvisBurst, Count
+        GroundBreak, TornadoStart, TornadoLoop, BladeSwing, DaggerSlash, WallRise, WallBreak, EvisDash, EvisBurst,
+        FireballBurst, FireboltHit, FireballFizzle, FireballCast, FireballBoom, FireboltFlight, CometSurge, CometSwell, CometCrest, CometGather, FireballSurge, Count
     };
     inline constexpr std::size_t kSoundCueCount = static_cast<std::size_t>(SoundCue::Count);
 
@@ -64,6 +66,8 @@ namespace SkyrimPoE::Core
         { "frost_nock", 0.15 }, { "fire_burst", 0.08 }, { "forge_slam", 0.15 }, { "oil_ignite", 0.15 }, { "fire_spray", 0.10 },
         { "firestorm_hit", 0.12 }, { "bomb_burst", 0.12 }, { "contagion", 0.15 }, { "shadow_burst", 0.12 }, { "ground_break", 0.10 },
         { "tornado_start", 0.20 }, { "tornado_loop" }, { "blade_swing", 0.10 }, { "dagger_slash", 0.06 }, { "wall_rise", 0.30 }, { "wall_break", 0.12 }, { "evis_dash", 0.05 }, { "evis_burst", 0.30 },
+        { "fireball_burst", 0.08 }, { "firebolt_hit", 0.05 }, { "fireball_fizzle", 0.10 }, { "fireball_cast", 0.06 }, { "fireball_boom", 0.08 }, { "firebolt_flight", 0.08 }, { "comet_surge", 0.10 }, { "comet_swell", 0.10 }, { "comet_crest", 0.10 },
+        { "comet_gather" }, { "fireball_surge", 0.10 },
     } };
 
     // 간격이 없는 소리는 이어지는 동안 되풀이되는 반복음이다. 멈춰 줄 주체가 있어야 하므로 Hold로만 낸다.
@@ -82,6 +86,13 @@ namespace SkyrimPoE::Core
         }
     };
 
+    // 이어지는 반복음의 자리와, 파일에 대한 크기의 배율.
+    struct HeldSound
+    {
+        SoundPoint at;
+        float volume{ 1.0f };
+    };
+
     // 요청을 모았다가 갱신마다 낼 소리만 고른다.
     class SoundScheduler
     {
@@ -96,8 +107,8 @@ namespace SkyrimPoE::Core
         struct Frame
         {
             std::vector<Start> started;
-            // 이번 갱신에 이어져야 하는 반복음의 위치. 종류마다 듣는 사람에게 가장 가까운 하나다. 없으면 멈춘다.
-            std::array<std::optional<SoundPoint>, kSoundCueCount> held;
+            // 이번 갱신에 이어져야 하는 반복음. 종류마다 듣는 사람에게 가장 가까운 하나다. 없으면 멈춘다.
+            std::array<std::optional<HeldSound>, kSoundCueCount> held;
         };
 
         void Play(SoundCue cue, const SoundPoint& at, double delaySec = 0.0)
@@ -106,9 +117,9 @@ namespace SkyrimPoE::Core
         }
 
         // 반복음. 갱신마다 부르는 동안만 이어진다.
-        void Hold(SoundCue cue, const SoundPoint& at)
+        void Hold(SoundCue cue, const HeldSound& sound)
         {
-            if (IsLoop(cue)) m_holds.push_back({ cue, at });
+            if (IsLoop(cue)) m_holds.emplace_back(cue, sound);
         }
 
         [[nodiscard]] Frame Advance(double seconds, const SoundPoint& listener)
@@ -126,9 +137,9 @@ namespace SkyrimPoE::Core
                 ready = m_clock + kSoundCueRules[static_cast<std::size_t>(start.cue)].minGapSec;
                 frame.started.push_back(start);
             }
-            for (const auto& hold : m_holds) {
-                auto& nearest = frame.held[static_cast<std::size_t>(hold.cue)];
-                if (!nearest || hold.at.DistanceSquared(listener) < nearest->DistanceSquared(listener)) nearest = hold.at;
+            for (const auto& [cue, sound] : m_holds) {
+                auto& nearest = frame.held[static_cast<std::size_t>(cue)];
+                if (!nearest || sound.at.DistanceSquared(listener) < nearest->at.DistanceSquared(listener)) nearest = sound;
             }
             m_holds.clear();
             return frame;
@@ -143,7 +154,7 @@ namespace SkyrimPoE::Core
             double delaySec{};
         };
         std::vector<Pending> m_pending;
-        std::vector<Start> m_holds;
+        std::vector<std::pair<SoundCue, HeldSound>> m_holds;
         std::array<double, kSoundCueCount> m_readyAt{};
         double m_clock{};
     };

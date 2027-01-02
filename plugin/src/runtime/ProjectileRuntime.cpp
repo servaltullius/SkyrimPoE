@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "core/TotemCommands.h"
 #include "runtime/BladePillarRuntime.h"
+#include "runtime/BlastLight.h"
 #include "core/BuffShow.h"
 #include "core/DamageConversion.h"
 #include "core/ProjectileStats.h"
@@ -13,6 +14,7 @@
 #include "runtime/BowExpansionRuntime.h"
 #include "runtime/BowGemRuntime.h"
 #include "runtime/CameraShake.h"
+#include "runtime/CastShow.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/FormIds.h"
 #include "runtime/InfusionRuntime.h"
@@ -117,6 +119,8 @@ namespace SkyrimPoE::Runtime
             // 주입을 소모한 구형 번개: 지금까지 느려진 배율(재발사가 이어받음)과 다음 점화 지대까지의 시간
             double speedFactor = 1.0;
             double groundAccumMs = 0.0;
+            // 한 번에 쏜 것들(갈라지고 튄 것까지)이 함께 쓰는 맞은 적 목록. 없으면 투사체마다 따로 센다.
+            std::shared_ptr<std::vector<RE::FormID>> volleyHits;
         };
 
         constexpr std::uint8_t kMaxSparkWallBounces = 8;
@@ -304,6 +308,8 @@ namespace SkyrimPoE::Runtime
         ProjectileRuntime::TestHitResult g_testHitResult;
         // 시험 표적이 지정된 동안만 남기는 세대 1 진단 로그의 남은 줄 수(SetHitTargetForTest가 채움)
         std::uint32_t g_gen1TraceBudget = 0;
+        bool g_gen1Watch = false;
+        std::vector<std::string> g_gen1Watched;
         constexpr std::uint32_t kGen1TraceLinesPerTest = 400;
         bool g_hookInstalled = false;
 
@@ -379,18 +385,20 @@ namespace SkyrimPoE::Runtime
             return state.segmentOrigin + d * t;
         }
 
-        // ---- P4b-2 진단: 시험 표적이 지정된 동안만, 시험마다 정해진 줄 수까지 남긴다 ----
+        // ---- P4b-2 진단: 시험 표적이 지정된 동안 정해진 줄 수까지 남긴다. 시험이 g_gen1Watch를 켜면 시험이 읽을 줄도 모은다 ----
         template <class... Args>
         void TraceGen1(std::format_string<Args...> fmt, Args&&... args)
         {
+            std::string line;
             {
                 std::scoped_lock lk(g_shotMutex);
-                if (g_testHitTarget == 0 || g_gen1TraceBudget == 0) {
-                    return;
-                }
-                --g_gen1TraceBudget;
+                const bool logged = g_testHitTarget != 0 && g_gen1TraceBudget != 0;
+                if (!logged && !g_gen1Watch) return;
+                if (logged) --g_gen1TraceBudget;
+                line = std::format(fmt, std::forward<Args>(args)...);
+                if (g_gen1Watch) g_gen1Watched.push_back(line);
             }
-            SKSE::log::info("Gen1Trace: {}", std::format(fmt, std::forward<Args>(args)...));
+            SKSE::log::info("Gen1Trace: {}", line);
         }
 
         std::string DescribeGen1Ref(RE::TESObjectREFR* ref, RE::PlayerCharacter* player)
@@ -549,10 +557,12 @@ namespace SkyrimPoE::Runtime
             }
             const bool traceLaunch = shot.gen1.active;
             const auto shooterId = shooter ? shooter->GetFormID() : 0u;
+            std::uint64_t launchedId = 0;
+            const unsigned corpsePasses = shot.gen1.corpsePasses;
 
             {
                 std::scoped_lock lk(g_shotMutex);
-                shot.shotId = g_nextShotId++;
+                shot.shotId = launchedId = g_nextShotId++;
                 g_handleToShotId[handle.native_handle()] = shot.shotId;
                 if (g_testHitTarget && shot.gen1.active && generation == 0 && allyPassHops == 0 && shot.gen1.corpsePasses == 0) {
                     ++g_testHitResult.launched;
@@ -560,8 +570,8 @@ namespace SkyrimPoE::Runtime
                 g_shots[shot.shotId] = std::move(shot);
             }
             if (traceLaunch) {
-                TraceGen1("launch {} form={:06X} gen={} hops={} aimed={} shooter={:08X} origin=({:.0f},{:.0f},{:.0f}) dir=({:.3f},{:.3f},{:.3f})",
-                    cast.gemId, projLocalId, generation, allyPassHops, isAimedPrimary, shooterId, origin.x, origin.y, origin.z,
+                TraceGen1("launch {} shot={} form={:06X} gen={} hops={} corpses={} aimed={} shooter={:08X} origin=({:.0f},{:.0f},{:.0f}) dir=({:.3f},{:.3f},{:.3f})",
+                    cast.gemId, launchedId, projLocalId, generation, allyPassHops, corpsePasses, isAimedPrimary, shooterId, origin.x, origin.y, origin.z,
                     ndir.x, ndir.y, ndir.z);
             }
             g_totalLaunched.fetch_add(1, std::memory_order_relaxed);
@@ -580,6 +590,35 @@ namespace SkyrimPoE::Runtime
             static float turn = 0.0f;
             turn = std::fmod(turn + kGoldenAngle, 2.0f * std::numbers::pi_v<float>);
             return { std::sin(turn), std::cos(turn), 0.0f };
+        }
+
+        // 화염구의 폭발은 늘 카메라를 보는 낱장 그림이라 돌려도 같아 보인다. 그래서 터질 때마다 다음 모양을 쓴다.
+        // 연기(DrawLinger)는 따로 띄우지만 방금 터진 불과 한 폭발이라 같은 모양을 쓴다.
+        std::size_t g_fireballBlast = 0;
+
+        bool IsFireball(std::string_view gemId) noexcept { return FormIds::Gen1SpellProjectileFor(gemId) == FormIds::kProjFireball; }
+
+        // 화염구가 손을 떠나는 순간. 손에 모인 불과 발밑의 불길은 준비하는 동안 CastShow가 그린다.
+        void DrawFireballCast(const RE::NiPoint3& hand, const RE::NiPoint3& dir)
+        {
+            if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
+            ModelEffects::Play(ModelEffects::kFireballHand, hand, CastShow::InFirstPerson() ? 0.5f : 1.0f, Core::kFireballHandSec, dir);
+        }
+
+        // 화염 화살이 몸이나 벽에 부딪힌 자리
+        void DrawFireboltHit(const RE::NiPoint3& at, const RE::NiPoint3& dir)
+        {
+            if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
+            ModelEffects::Play(ModelEffects::kFireboltHit, at, 1.0f, Core::kFireboltHitSec, dir);
+            SoundEffects::Play(SoundEffects::SoundCue::FireboltHit, at);
+        }
+
+        // 아무것도 맞히지 못한 화염구가 사거리 끝에서 꺼진다.
+        void DrawFireballFizzle(const RE::NiPoint3& at, const RE::NiPoint3& dir)
+        {
+            if (g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
+            ModelEffects::Play(ModelEffects::kFireballFizzle, at, 1.0f, Core::kFireballFizzleSec, dir);
+            SoundEffects::Play(SoundEffects::SoundCue::FireballFizzle, at);
         }
 
         // 범위·폭발 연출은 피해원의 주 피해 유형으로 고른다(젬 이름을 보지 않음).
@@ -705,7 +744,7 @@ namespace SkyrimPoE::Runtime
         Gen1AreaOutcome ExecuteGen1Area(const Core::TriggeredSpellCast& cast, const Core::Gen1CastSource& source,
             const RE::NiPoint3& center, float radius, RE::FormID vfxId, double damageMult,
             RE::NiPointer<RE::Actor> directTarget = {}, const FieldScene* fieldScene = nullptr,
-            Core::StormTargetWindow* rain = nullptr)
+            Core::StormTargetWindow* rain = nullptr, const RE::NiPoint3& travel = {})
         {
             Gen1AreaOutcome out;
             auto* player = RE::PlayerCharacter::GetSingleton();
@@ -717,7 +756,19 @@ namespace SkyrimPoE::Runtime
             const bool frost = vfxId == FormIds::kVfxIceNova && cast.gemId != "gem.IceNova" && std::isfinite(radius) && radius > 0.0f &&
                 g_testHitTargetAtomic.load(std::memory_order_acquire) == 0;
             const bool airborne = frost && (cast.gemId == "gem.FrostBolt" || center.z - ProjectileRuntime::GroundZ(player, center) > kAboveFloor);
-            if (airborne) {
+            if (vfxId == FormIds::kVfxFireBurst && IsFireball(cast.gemId) && std::isfinite(radius) && radius > 0.0f &&
+                g_testHitTargetAtomic.load(std::memory_order_acquire) == 0) {
+                // 모델을 바로 띄워 부딪힌 순간과 불덩이 사이가 비지 않게 한다.
+                g_fireballBlast = (g_fireballBlast + 1) % std::size(ModelEffects::kFireballBlasts);
+                ModelEffects::Play(ModelEffects::kFireballBlasts[g_fireballBlast].burst, center, radius / ModelEffects::kModelRadius, Core::kFireballBurstSec, NextModelFacing());
+                BlastLight::Flash(center + RE::NiPoint3{ 0.0f, 0.0f, 0.4f * radius }, 10.0f * radius);
+                if (SoundEffects::Has(SoundEffects::SoundCue::FireballBurst)) {
+                    SoundEffects::Play(SoundEffects::SoundCue::FireballBurst, center);
+                    SoundEffects::Play(SoundEffects::SoundCue::FireballBoom, center);
+                } else {
+                    SkillExecution::SpawnHarmlessVfx(center, vfxId, {}, 0.2f, 1.15f, 0.08f);  // 소리만 얻을 만큼 작게 겹친다
+                }
+            } else if (airborne) {
                 const auto from = center - player->GetPosition();
                 ModelEffects::Play(ModelEffects::kFrostBurst, center, 0.6f * radius / ModelEffects::kModelRadius, Core::kFrostBurstSec, NextModelFacing());
                 ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, center, from, radius);
@@ -731,10 +782,12 @@ namespace SkyrimPoE::Runtime
             }
             // 피해가 다른 원소로 바뀌어 폭발의 색이 달라졌으면 원래 원소의 여운을 남기지 않는다.
             if (const auto linger = Core::LingerOf(cast.gemId); linger &&
-                vfxId == VfxForDamageType(*linger == Core::LingerKind::Fire ? Core::DamageType::Fire : Core::DamageType::Cold)) {
+                vfxId == VfxForDamageType(*linger == Core::LingerKind::Ice || *linger == Core::LingerKind::Frost ? Core::DamageType::Cold : Core::DamageType::Fire)) {
                 ProjectileRuntime::DrawLinger(*linger, center, radius);
             }
             if (cast.gemId == "gem.IceNova") CameraShake::Play(Core::ShakeKind::IceNova, center);
+            std::optional<HitImpact::Blast> blast;
+            if (IsFireball(cast.gemId)) blast.emplace(center, travel);
             const auto rolled = RollGen1Hit(cast, source, damageMult);
             FieldSpellRuntime::ContactArea(cast, center, radius, rolled.hit.poeDamage.TotalAverage());
             if (rolled.hit.poeDamage.byType[static_cast<std::size_t>(Core::DamageType::Fire)].Average() > 0)
@@ -786,14 +839,15 @@ namespace SkyrimPoE::Runtime
         }
 
         // 충돌·지형·사거리 끝 폭발: 피해원 반경과 피해 유형 연출로 범위 피해
-        bool ExplodeGen1Source(const Core::TriggeredSpellCast& cast, int sourceIndex, const RE::NiPoint3& at, double damageMult)
+        bool ExplodeGen1Source(const Core::TriggeredSpellCast& cast, int sourceIndex, const RE::NiPoint3& at, double damageMult,
+            const RE::NiPoint3& travel = {})
         {
             const auto* src = Gen1SourceAt(cast, sourceIndex);
             if (!src) {
                 return false;
             }
             const auto outcome = ExecuteGen1Area(cast, *src, at, static_cast<float>(src->radiusSkyrim),
-                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), damageMult);
+                VfxForDamageType(DominantDamageTypeOf(src->hitDamage)), damageMult, {}, nullptr, nullptr, travel);
             return outcome.elementalCrit;
         }
 
@@ -1517,8 +1571,7 @@ namespace SkyrimPoE::Runtime
         // 투사체가 폭발한 자리에서 원형으로 새로 쏘는 투사체의 출발 조건
         struct Gen1Burst
         {
-            RE::Actor* emitter = nullptr;  // 폭발에 맞은 적. 새 투사체가 그 몸에 곧바로 부딪히지 않게 발사자로 둔다.
-            std::vector<RE::FormID> alreadyHit;
+            RE::Actor* emitter = nullptr;  // 부딪힌 적. 새 투사체가 그 몸에 걸리지 않게 발사자로 둔다.
         };
         bool LaunchGen1Projectiles(const Core::TriggeredSpellCast& cast, const RE::NiPoint3& aimOrigin,
             const RE::NiPoint3& aimDir, const Gen1Burst* burst = nullptr);
@@ -1536,26 +1589,19 @@ namespace SkyrimPoE::Runtime
             if (!bolts) {
                 return;
             }
-            Gen1Burst burst{ hitActor, {} };
-            if (hitActor) {
-                burst.alreadyHit.push_back(hitActor->GetFormID());
-            }
+            const Gen1Burst burst{ hitActor };
             // 벽·바닥에 닿은 폭발은 면에서 조금 떼어 놓아야 새 투사체가 그 면에 바로 부딪히지 않는다.
             const auto origin = (hitActor ? at : at - travelDir * 24.0f) + RE::NiPoint3{ 0.0f, 0.0f, hitActor ? 0.0f : 24.0f };
-            (void)LaunchGen1Projectiles(*bolts, origin, travelDir, &burst);
+            if (LaunchGen1Projectiles(*bolts, origin, travelDir, &burst)) SoundEffects::Play(SoundEffects::SoundCue::FireboltFlight, origin);
         }
 
-        // 세대 1 투사체가 사거리·수명 끝에 닿았을 때(충돌 폭발·소멸 폭발 피해원이 있으면 그 자리에서 폭발)
+        // 세대 1 투사체가 사거리·수명 끝에 닿았을 때. 소멸 폭발만 터진다. 부딪혀야 터지는 것은 꺼지고 피해가 없다.
         void FinishGen1Shot(const Core::TriggeredSpellCast& cast, const Gen1ShotState& state, const RE::NiPoint3& at)
         {
             CountGen1ForTest(&ProjectileRuntime::TestHitResult::gen1Expired);
             const double mult = Core::Gen1HitDamageMultiplier(cast.gen1, state.forked);
-            bool elementalCrit = ExplodeGen1Source(cast, state.plan.dissipationExplosion, at, mult);
-            if (state.plan.explodesAtEnd) {
-                elementalCrit |= ExplodeGen1Source(cast, state.plan.impactExplosion, at, mult);
-                LaunchInfusedFirebolts(cast, at, state.launchDir, nullptr);
-            }
-            if (elementalCrit) {
+            if (state.plan.impactExplosion >= 0) DrawFireballFizzle(at, state.launchDir);
+            if (ExplodeGen1Source(cast, state.plan.dissipationExplosion, at, mult)) {
                 CombatHooks::NotifyPlayerElementalCrit();
             }
         }
@@ -1647,10 +1693,17 @@ namespace SkyrimPoE::Runtime
             state.travel.Advance(finalStep, engineDistance);
             shot.cast.gen1.projectileTravelSkyrim = state.travel.Total();
             if (plan.maxRangeSkyrim > 0.0) {
+                // 지난 갱신과 이번 충돌 사이에 사거리를 넘었으면 부딪히기 전에 끝난 것이다.
+                if (const auto over = Core::Gen1RangeOvershoot(state.rangeRemainingSkyrim, finalStep); over > 0.0) {
+                    TraceGen1("end {} shot={} reason=range before impact, over={:.0f}", cast.gemId, shot.shotId, over);
+                    FinishGen1Shot(cast, state, location - travelDir * static_cast<float>(over));
+                    return;
+                }
                 state.rangeRemainingSkyrim -= finalStep;
             }
             state.lastPos = location;
             const std::uint8_t generationCap = plan.passesThroughEnemies ? kMaxPassThroughGeneration : kMaxGeneration;
+            const bool firebolt = plan.impactExplosion < 0 && IsFireball(cast.gemId);
 
             // 재발사 기준점: 이번 탄도 위의 충돌 지점(높이를 누적해 올리지 않음)
             const auto trajectoryPoint = Gen1TrajectoryPoint(state, location);
@@ -1691,7 +1744,8 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
                 // 적과 충돌하지 않는 주기 적중 투사체, 또는 이미 맞힌 적: 피해 없이 지나간다.
-                const bool alreadyHit = std::ranges::find(shot.alreadyHit, hitActor->GetFormID()) != shot.alreadyHit.end();
+                const auto hitBefore = [id = hitActor->GetFormID()](const auto& list) { return std::ranges::find(list, id) != list.end(); };
+                const bool alreadyHit = hitBefore(shot.alreadyHit) || (state.volleyHits && hitBefore(*state.volleyHits));
                 if (plan.pulsesInArea || alreadyHit) {
                     if (plan.pulsesInArea && shot.generation < generationCap) {
                         passThrough(hitActor, static_cast<std::uint8_t>(shot.generation + 1), shot.allyPassHops, state);
@@ -1704,7 +1758,7 @@ namespace SkyrimPoE::Runtime
 
             // 시체: PoE에는 시체 충돌이 없으므로 모든 세대 1 투사체가 피해 없이 지나간다.
             // 횟수는 아군 통과와 따로 센다. 관통 투사체는 살아 있는 적과 같은 상한, 그 밖은 kMaxGen1CorpsePasses.
-            // 상한에 닿으면 그 자리에서 끝난다(충돌 폭발 피해원이 있으면 끝 폭발).
+            // 상한에 닿으면 그 자리에서 끝난다.
             if (hitActor && hitActor->IsDead()) {
                 const std::uint8_t corpseCap = plan.passesThroughEnemies ? kMaxPassThroughGeneration : kMaxGen1CorpsePasses;
                 if (state.corpsePasses < corpseCap) {
@@ -1751,9 +1805,10 @@ namespace SkyrimPoE::Runtime
                 }
                 // 지형·사물 충돌: 지형 폭발·충돌 폭발 피해원. 관통·주기 투사체도 지형에서는 끝난다.
                 elementalCrit |= ExplodeGen1Source(cast, plan.terrainExplosion, location, hitMult);
-                elementalCrit |= ExplodeGen1Source(cast, plan.impactExplosion, location, hitMult);
+                elementalCrit |= ExplodeGen1Source(cast, plan.impactExplosion, location, hitMult, travelDir);
                 elementalCrit |= ExplodeGen1Source(cast, plan.dissipationExplosion, location, hitMult);
                 LaunchInfusedFirebolts(cast, location, travelDir, nullptr);
+                if (firebolt) DrawFireboltHit(location, travelDir);
                 if (elementalCrit) {
                     CombatHooks::NotifyPlayerElementalCrit();
                 }
@@ -1763,6 +1818,7 @@ namespace SkyrimPoE::Runtime
             // 냉각·동결 여부는 이번 적중을 적용하기 전에 읽는다.
             const bool chilledBefore = plan.chilledHitChunks >= 0 && AilmentRuntime::IsChilledOrFrozen(hitActor->GetFormID());
             const auto actorPos = hitActor->GetPosition();
+            if (state.volleyHits) state.volleyHits->push_back(hitActor->GetFormID());
             const auto rolled = RollGen1Hit(cast, *primary, hitMult);
             const auto dealt = [&] {
                 const HitImpact::Contact contact{ *hitActor, location };
@@ -1775,7 +1831,7 @@ namespace SkyrimPoE::Runtime
                 elementalCrit = true;
             }
             // 충돌 폭발은 직접 맞은 적도 포함한다(PoE2 화염구: 투사체 적중과 폭발이 따로 맞음, 가정).
-            elementalCrit |= ExplodeGen1Source(cast, plan.impactExplosion, location, hitMult);
+            elementalCrit |= ExplodeGen1Source(cast, plan.impactExplosion, location, hitMult, travelDir);
             LaunchInfusedFirebolts(cast, location, travelDir, hitActor);
             // 충돌 폭발이 없는 투사체(서리 구체 관통, 서리 화살침 직격, 전기불꽃 적중)에도 소형 원소 타격 연출을 띄운다.
             if (dealt.dealt && plan.impactExplosion < 0 && g_testHitTargetAtomic.load(std::memory_order_acquire) == 0) {
@@ -1784,6 +1840,8 @@ namespace SkyrimPoE::Runtime
                     ModelEffects::Play(ModelEffects::kDartPuff, location, 1.0f, Core::kDartPuffSec, travelDir);
                     ProjectileRuntime::DrawFrostFloor(ProjectileRuntime::FrostFloor::Crust, location, travelDir, kColdHitRadius);
                     SoundEffects::Play(Core::SoundCue::FrostHit, location);
+                } else if (firebolt && rolled.domType == Core::DamageType::Fire) {
+                    DrawFireboltHit(location, travelDir);
                 } else if (const auto hitVfx = VfxForDamageType(rolled.domType); hitVfx != 0) {
                     SkillExecution::SpawnHarmlessVfx(location, hitVfx, RE::NiPoint3{}, 0.26f, 0.45f);
                 }
@@ -1865,6 +1923,7 @@ namespace SkyrimPoE::Runtime
                 for (const auto& cand : nearby) {
                     if (!cand) continue;
                     if (std::ranges::find(nextHitList, cand->GetFormID()) != nextHitList.end()) continue;
+                    if (state.volleyHits && std::ranges::find(*state.volleyHits, cand->GetFormID()) != state.volleyHits->end()) continue;
                     const float d = VecLen(ActorAimCenter(cand.get()) - location);
                     if (d < bestDist) {
                         bestDist = d;
@@ -2793,6 +2852,8 @@ namespace SkyrimPoE::Runtime
             return;
         }
         if (kind == Core::LingerKind::Fire) ModelEffects::Play(ModelEffects::kFireSmoke, at, scale, Core::kFireSmokeSec, facing);
+        if (kind == Core::LingerKind::Fireball)
+            ModelEffects::Play(ModelEffects::kFireballBlasts[g_fireballBlast].smoke, at, scale, Core::kFireSmokeSec, facing);
 
         // 폭발이 닿지 않는 바닥에는 자국을 남기지 않는다. 번개는 언제나 바닥까지 내려온다(DrawSkyBolt).
         const float z = GroundZ(player, at);
@@ -2804,6 +2865,7 @@ namespace SkyrimPoE::Runtime
         switch (kind) {
         case Core::LingerKind::Ice: onFloor(ModelEffects::kIceAfter, Core::kIceAfterSec); break;
         case Core::LingerKind::Fire: onFloor(ModelEffects::kFireEmbers, Core::kFireEmbersSec); break;
+        case Core::LingerKind::Fireball: onFloor(ModelEffects::kFireballEmbers, Core::kFireEmbersSec); break;
         case Core::LingerKind::Slam: onFloor(ModelEffects::kSlamAfter, Core::kSlamAfterSec); break;
         case Core::LingerKind::Storm: onFloor(ModelEffects::kStormScar, Core::kStormScarSec); break;
         case Core::LingerKind::HeraldIce: onFloor(ModelEffects::kHeraldIce, Core::kHeraldIceSec); break;
@@ -3036,7 +3098,7 @@ namespace SkyrimPoE::Runtime
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto* entry = FormIds::FindGen1SpellProjectile(cast.gemId);
-            const RE::FormID projLocalId = entry ? entry->projectile : 0;
+            RE::FormID projLocalId = entry ? entry->projectile : 0;
             const auto plan = Core::MakeGen1ProjectilePlan(cast.gen1);
             const auto* primary = Gen1SourceAt(cast, plan.primary);
             if (!player || projLocalId == 0 || !primary) {
@@ -3047,6 +3109,9 @@ namespace SkyrimPoE::Runtime
                 SKSE::log::warn("ProjectileRuntime: projectile form 0x{:06X} for '{}' is missing.", projLocalId, cast.gemId);
                 return false;
             }
+            const auto variant = burst ? entry->burstProjectile :
+                cast.gen1.infusion && cast.gen1.infusion->ConsumedByExplosion() && InfusionRuntime::Holds(cast.gen1.infusion->kind) ? entry->infusedProjectile : 0;
+            if (variant != 0 && FormIds::Lookup<RE::BGSProjectile>(variant)) projLocalId = variant;
 
             Gen1ShotState state;
             state.active = true;
@@ -3055,6 +3120,7 @@ namespace SkyrimPoE::Runtime
             state.lifetimeRemainingSec = plan.lifetimeSec;
             state.rangeRemainingSkyrim = plan.maxRangeSkyrim;
             state.world = CurrentGen1WorldStamp();
+            if (entry->oneHitPerVolley) state.volleyHits = std::make_shared<std::vector<RE::FormID>>();
 
             std::uniform_real_distribution<double> u01(0.0, 1.0);
             const auto roll = [&] { return u01(ProjRng()); };
@@ -3126,12 +3192,17 @@ namespace SkyrimPoE::Runtime
                         dir = aimDir;
                     }
                 }
-                if (burst) {
-                    launchOrigin += dir * (burst->emitter ? Gen1PassClearance(burst->emitter) : 0.0f);
+                auto* shooter = burst && burst->emitter ? burst->emitter : player;
+                if (shooter != player) {
+                    // 폭발이 쏜 것 가운데 앞으로 나가는 하나는 부딪힌 적을 다시 맞힌다. 나머지는 그 몸 밖에서 떠난다.
+                    constexpr float kRunUp = 40.0f;
+                    if (i == 0) shooter = player;
+                    const float ahead = i == 0 ? -kRunUp : Gen1PassClearance(burst->emitter);
+                    launchOrigin += dir * ahead;
+                    shotState.rangeRemainingSkyrim -= ahead;  // 사거리는 터진 자리부터 센다
                 }
-                launched += LaunchSingleMissile(projLocalId, launchOrigin, dir, burst && burst->emitter ? burst->emitter : player, cast, 0,
-                    chains, cast.forkEnabled, false, 0, 0, i == 0 && !burst,
-                    burst ? burst->alreadyHit : std::vector<RE::FormID>{}, &shotState) ? 1u : 0u;
+                launched += LaunchSingleMissile(projLocalId, launchOrigin, dir, shooter, cast, 0,
+                    chains, cast.forkEnabled, false, 0, 0, i == 0 && !burst, {}, &shotState) ? 1u : 0u;
             }
             if (launched < count) {
                 SKSE::log::warn("ProjectileRuntime: '{}' launched {} of {} projectiles.", cast.gemId, launched, count);
@@ -3236,8 +3307,9 @@ namespace SkyrimPoE::Runtime
             using enum SoundEffects::SoundCue;
             const auto* source = Core::FindGen1Source(cast.gen1, Core::DamageSourceRole::Primary);
             if (!source || cast.gen1.ailmentBlast) return;
+            if (cast.isHandCast && cast.gen1.repeatKind == Core::Gen1RepeatKind::None && CastShow::Sounds(cast.gemId)) return;
             switch (DominantDamageTypeOf(source->hitDamage)) {
-            case Core::DamageType::Fire: SoundEffects::Play(CastFire, hand); break;
+            case Core::DamageType::Fire: SoundEffects::Play(IsFireball(cast.gemId) ? FireballCast : CastFire, hand); break;
             case Core::DamageType::Lightning: SoundEffects::Play(CastLightning, hand); break;
             case Core::DamageType::Cold:
                 if (delivery == Core::Gen1DeliveryKind::Nova) SoundEffects::Play(NovaCold, center);
@@ -3246,6 +3318,29 @@ namespace SkyrimPoE::Runtime
                 break;
             default: break;
             }
+        }
+
+        // 가슴 앞에서 조준하던 길을 시전한 손에서 같은 조준점으로 가는 길로 바꾼다.
+        // 코앞을 겨눴거나, 손이 벽에 묻혔거나, 손에서 가는 길만 막혔으면 그대로 둔다. 맞을 것이 맞지 않게 되면 안 된다.
+        void AimFromHand(RE::PlayerCharacter* player, std::uint8_t hands, RE::NiPoint3& origin, RE::NiPoint3& dir)
+        {
+            constexpr float kReach = 4096.0f, kArmLength = 140.0f, kTooClose = 150.0f, kSlack = 40.0f;
+            if (hands == 0 || g_testHitTargetAtomic.load(std::memory_order_acquire) != 0) return;
+            const auto palm = CastShow::PalmOf(*player, hands);
+            if (!palm) return;
+            const auto hand = *palm;
+            const auto feet = player->GetPosition();
+            const RE::NiPoint3 chest{ feet.x, feet.y, origin.z };
+            if (!(VecLen(hand - chest) < kArmLength)) return;
+            const auto aimed = CastWorldAimRay(player, origin, origin + dir * kReach, true);
+            const auto target = aimed.hit ? aimed.position : origin + dir * kReach;
+            if (VecLen(target - hand) < kTooClose || CastWorldAimRay(player, chest, hand, true, true).hit) return;
+            const auto clear = CastWorldAimRay(player, hand, target, true);
+            if (clear.hit && VecLen(clear.position - target) > kSlack) return;
+            // 1인칭의 손은 눈앞에 있다. 거기서 바로 떠나면 불덩이가 화면을 덮으므로 팔 길이만큼 앞에서 시작한다.
+            constexpr float kPastPalm = 12.0f, kPastEyes = 70.0f;
+            dir = NormalizeVec(target - hand);
+            origin = hand + dir * (CastShow::InFirstPerson() ? kPastEyes : kPastPalm);
         }
 
         // 세대 1 시전 하나를 실행 방식대로 전달하고, 첫 시전이면 메아리·봉인 반복을 예약한다.
@@ -3314,6 +3409,10 @@ namespace SkyrimPoE::Runtime
                 cast.gemId, static_cast<unsigned>(cast.gen1.repeatKind), cast.isHandCast, player->GetPosition().x,
                 player->GetPosition().y, player->GetPosition().z, aimOrigin.x, aimOrigin.y, aimOrigin.z, aimDir.x, aimDir.y, aimDir.z);
             bool executed = false;
+            auto muzzle = aimOrigin;
+            auto path = aimDir;
+            if (const auto* entry = FormIds::FindGen1SpellProjectile(live.gemId); entry && entry->fromHand)
+                AimFromHand(player, live.castHands, muzzle, path);
             switch (deliveryKind) {
             case Core::Gen1DeliveryKind::Nova:
                 if (Core::IsElementalField(live.gemId)) {
@@ -3333,7 +3432,7 @@ namespace SkyrimPoE::Runtime
                 executed = true;
                 break;
             case Core::Gen1DeliveryKind::Projectile:
-                executed = LaunchGen1Projectiles(live, aimOrigin, aimDir);
+                executed = LaunchGen1Projectiles(live, muzzle, path);
                 break;
             default:
                 break;
@@ -3344,6 +3443,7 @@ namespace SkyrimPoE::Runtime
             if (live.gen1.repeatKind == Core::Gen1RepeatKind::None)
                 ElementalFieldRuntime::OnSpellCast(live, aimOrigin, center);
             if (!Core::IsElementalField(live.gemId)) PlayCastSound(live, deliveryKind, aimOrigin, center);
+            if (live.isHandCast && IsFireball(live.gemId)) DrawFireballCast(muzzle, path);
             {
                 std::scoped_lock lk(g_shotMutex);
                 if (g_testHitTarget != 0) {
@@ -3739,6 +3839,7 @@ namespace SkyrimPoE::Runtime
             std::vector<std::pair<RE::NiPointer<RE::Projectile>, float>> speedSteps;
             std::vector<SparkSteer> sparkSteers;
             std::vector<InfusedShell> shells;
+            std::vector<std::pair<RE::NiPointer<RE::Projectile>, float>> tails;
             std::vector<Gen1Ending> endings;
             std::vector<RE::NiPointer<RE::Projectile>> expiredShards;
             struct WallPath
@@ -3850,6 +3951,9 @@ namespace SkyrimPoE::Runtime
                                 Core::Gen1HitDamageMultiplier(shot.cast.gen1, st.forked), st.world });
                         }
                     }
+                    if (!ended && probe.projectile && IsFireball(shot.cast.gemId) && st.plan.impactExplosion >= 0) {
+                        tails.emplace_back(probe.projectile, VecLen(probe.position - st.segmentOrigin));
+                    }
                     if (const auto* model = InfusedShellModel(shot); model && !ended) {
                         shells.push_back({ shot.shotId, model, at });
                     }
@@ -3905,6 +4009,13 @@ namespace SkyrimPoE::Runtime
                 rt.velocity = rt.linearVelocity;
                 steer.projectile->data.angle.x = -std::asin(std::clamp(dir.z, -1.0f, 1.0f));
                 steer.projectile->data.angle.z = std::atan2(dir.x, dir.y);
+            }
+            // 화염구의 불길과 꼬리는 날아간 만큼만 편다. 처음부터 다 펴면 시전자의 등 뒤로 뻗는다.
+            for (const auto& [projectile, flown] : tails) {
+                auto* model = projectile->Get3D();
+                if (!model) continue;
+                for (const auto& [name, length] : { std::pair{ "FireballBodyNode", Core::kFireballBody }, { "FireballTrailNode", Core::kFireballTrail } })
+                    if (auto* part = model->GetObjectByName(name)) part->local.scale = std::clamp(flown / length, 0.1f, 1.0f);
             }
             // 터지거나 멎은 것의 모형을 바로 치운다. 그대로 두면 마지막 자리의 허공에 0.4초 떠 있다.
             static std::vector<std::uint64_t> flying;  // 주 갱신에서만 쓴다
@@ -4295,6 +4406,13 @@ namespace SkyrimPoE::Runtime
         }
     }
 
+    std::vector<std::string> ProjectileRuntime::WatchGen1ForTest(bool on)
+    {
+        std::scoped_lock lock(g_shotMutex);
+        g_gen1Watch = on;
+        return std::exchange(g_gen1Watched, {});
+    }
+
     ProjectileRuntime::TestHitResult ProjectileRuntime::GetHitForTest()
     {
         std::scoped_lock lock(g_shotMutex);
@@ -4334,5 +4452,7 @@ namespace SkyrimPoE::Runtime
         g_testHitTargetAtomic.store(0, std::memory_order_release);
         g_testHitResult = {};
         g_gen1TraceBudget = 0;
+        g_gen1Watch = false;
+        g_gen1Watched.clear();
     }
 }

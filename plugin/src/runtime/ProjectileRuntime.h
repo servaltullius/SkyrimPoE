@@ -236,6 +236,8 @@ namespace SkyrimPoE::Runtime
         };
         static void SetHitTargetForTest(RE::FormID actorId);
         [[nodiscard]] static TestHitResult GetHitForTest();
+        // 세대 1 시전의 기록(발사, 충돌, 직격, 폭발, 끝)을 모으기 시작하거나 그만둔다. 그동안 모은 줄을 돌려준다.
+        static std::vector<std::string> WatchGen1ForTest(bool on);
         // 자동 시험 전용(주 갱신 스레드): 스카이림 원본 주문 투사체를 원점·방향·power로 한 발 쏜다(결정 297 배율 전달 확인).
         static bool LaunchNativeSpellForTest(RE::SpellItem* spell, const RE::NiPoint3& origin, const RE::NiPoint3& dir, float power);
         static void ForgetBowShards();

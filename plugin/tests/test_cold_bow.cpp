@@ -251,6 +251,12 @@ void CheckDevColdBow(const DataPack& pack)
     POE_CHECK(AssignInput(keys, slots, release, 1, {}, &pack).ok);
     POE_CHECK(input(false, true).slotIndex == 1 && input(false, false).slotIndex == 1);
     POE_CHECK(input(false, true, unready).disabledReason == InputDisabledReason::RequirementNotMet);
+    // 저격을 포효 조합에 두면 은신해도 저절로 나가지 않는다. 조합을 눌러 지정했을 때만 나간다(결정 595·596).
+    POE_CHECK(AssignInput(keys, slots, release, 0, {}, &pack).ok && AssignInput(keys, slots, SkillInputSlot::ComboLeft, 1, {}, &pack).ok);
+    POE_CHECK(input(false, true).slotIndex == 0 && input(false, false).slotIndex == 0);
+    keys[static_cast<std::size_t>(release)] = 1;
+    POE_CHECK(input(false, false).slotIndex == 1);
+    keys = original;
     slots[1].gem.socketedGems.push_back({.instanceId = 13, .gemId = "sup.MagnifiedArea2"});
     slots[1].gem.socketedGems.push_back({.instanceId = 14, .gemId = "sup.Multishot1"});
     const auto supports = ComputeNativeAttackAugment(slots[1], pack, 1);

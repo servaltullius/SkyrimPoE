@@ -31,6 +31,8 @@
 #include "core/Gen1ItemStats.h"
 #include "runtime/Gen1CharmRuntime.h"
 #include "runtime/NativeAttackRuntime.h"
+#include "core/ComboKey.h"
+#include "runtime/SkillCombo.h"
 #include "core/ItemAffixParser.h"
 #include "core/EnergyShield.h"
 #include "core/MapSave.h"
@@ -2295,7 +2297,8 @@ namespace SkyrimPoE::Runtime
     {
         std::scoped_lock lock(g_stateMutex);
         if (!g_dataPack) return {};
-        const auto index = Core::RainMotionSlot(g_state.inputAssignments, g_state.slots, bolt, sneaking, readiness, *g_dataPack);
+        const auto index = Core::RainMotionSlot(SkillCombo::Chosen(g_state.inputAssignments), g_state.slots, bolt,
+            sneaking && !SkillCombo::Claims(Core::SkillInputSlot::BowRelease), readiness, *g_dataPack);
         if (!index) return {};
         return g_state.slots[*index];
     }
@@ -2303,12 +2306,20 @@ namespace SkyrimPoE::Runtime
     SaveLoad::HailGem SaveLoad::EquippedHail()
     {
         std::scoped_lock lock(g_stateMutex);
-        const auto binding = g_state.inputAssignments[static_cast<std::size_t>(Core::SkillInputSlot::BowRelease)];
-        for (std::size_t i = 0; i < g_state.slots.size(); ++i) {
-            if (binding != Core::kUnassignedSkillSlot && binding != i) continue;
+        const auto hail = [](std::size_t i) -> HailGem {
             const auto& slot = g_state.slots[i];
-            if (slot.occupied && slot.gem.gemId == "gem.HailstormRounds")
-                return {slot.gem.instanceId, slot.gem.level, slot.gem.quality};
+            return slot.occupied && slot.gem.gemId == "gem.HailstormRounds" ? HailGem{slot.gem.instanceId, slot.gem.level, slot.gem.quality} : HailGem{};
+        };
+        const auto combo = [](std::size_t i) {
+            return std::ranges::any_of(Core::kComboInputs, [&](auto input) { return g_state.inputAssignments[static_cast<std::size_t>(input)] == i; });
+        };
+        // 평소에 쏘거나 다음 발사로 지정한 것이 먼저다. 조합에 둔 것도 지정하자마자 쏠 수 있게 미리 장전한다.
+        const auto binding = SkillCombo::Chosen(g_state.inputAssignments)[static_cast<std::size_t>(Core::SkillInputSlot::BowRelease)];
+        for (const bool inCombo : { false, true }) {
+            for (std::size_t i = 0; i < g_state.slots.size(); ++i) {
+                if (inCombo ? !combo(i) : binding == Core::kUnassignedSkillSlot ? combo(i) : binding != i) continue;
+                if (const auto found = hail(i); found.id) return found;
+            }
         }
         return {};
     }

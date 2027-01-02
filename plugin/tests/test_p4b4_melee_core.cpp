@@ -5,6 +5,7 @@
 #include "core/GemHelp.h"
 #include "core/GemTransaction.h"
 #include "core/HeraldCore.h"
+#include "core/ComboKey.h"
 #include "core/InputAssignment.h"
 #include "core/MapSystem.h"
 #include "core/NativeBinding.h"
@@ -155,8 +156,10 @@ POE_TEST("P4b4 native attack keys, input rules and inferred PoE types")
     }
     for (std::size_t i = 0; i < kSkillInputCount; ++i) {
         const auto input = static_cast<SkillInputSlot>(i);
-        POE_CHECK(CanAssignGemToInput(input, kStrike) == (input == SkillInputSlot::NormalAttack));
-        POE_CHECK(CanAssignGemToInput(input, kSlam) == (input == SkillInputSlot::PowerAttack));
+        // 포효 키 조합에 두면 다음 공격 한 번을 맡는다(결정 596).
+        const bool combo = IsComboInput(input);
+        POE_CHECK(CanAssignGemToInput(input, kStrike) == (combo || input == SkillInputSlot::NormalAttack));
+        POE_CHECK(CanAssignGemToInput(input, kSlam) == (combo || input == SkillInputSlot::PowerAttack));
     }
     for (const auto& row : Answers().at("nativeAttackCompat")) {
         const auto& input = row.at("input");
@@ -484,7 +487,7 @@ POE_TEST("P4b4 assignment precedence, disabled reasons, shared slot and immutabl
     PutGem(slots, 3, Gem(kStrike, 40));
     PutGem(slots, 4, Gem(kSlam, 50));
     PutGem(slots, 5, Gem("gem.Cyclone", 60));
-    PutGem(slots, 6, Gem("gem.MoltenBlast", 70));
+    PutGem(slots, 6, Gem("gem.IronWard", 70));
     const auto rejected = AssignInput(assignments, slots, NormalAttack, 256);
     POE_CHECK(!rejected.ok && !rejected.reason.empty());
     POE_CHECK(!AssignInput(assignments, slots, NormalAttack, 0).ok);
@@ -495,9 +498,10 @@ POE_TEST("P4b4 assignment precedence, disabled reasons, shared slot and immutabl
     const InputSlotPredicate custom = [](SkillInputSlot, std::string_view id) { return id == kStrike; };
     POE_CHECK(AssignInput(assignments, slots, BowRelease, 1, custom).ok);
     POE_CHECK(ResolveInput(assignments, slots, BowRelease, { OneHandSword }, {}, Pack(), custom).slotIndex == 1);
-    POE_CHECK(AssignInput(assignments, slots, SkillKey1, 6).ok);
-    POE_CHECK(AssignInput(assignments, slots, SkillKey2, 6).ok);
-    POE_CHECK(ClearInputAssignmentsForSlot(state, 6) == 2);
+    POE_CHECK(AssignInput(assignments, slots, ComboLeft, 6).ok);
+    POE_CHECK(AssignInput(assignments, slots, ComboRight, 6).ok);
+    // 한 칸은 조합 하나에만 둔다(결정 595).
+    POE_CHECK(ClearInputAssignmentsForSlot(state, 6) == 1);
 
     const auto fallback = ResolveInput(assignments, slots, NormalAttack, { OneHandSword }, {}, Pack());
     POE_CHECK(fallback.slotIndex == 1 && fallback.source == InputSource::Default);

@@ -44,6 +44,8 @@ namespace SkyrimPoE::Runtime
         static void ClosePanelOnMainThread();
         static void SuspendHudOnMainThread();
 
+        // 조합을 쓰는 사람만 입력 훅을 미리 건다. 평소에는 패널을 처음 열 때 건다.
+        static void EnsureInputHook();
         [[nodiscard]] static bool IsPanelOpen() noexcept;
         // 결정 185: 적 ES 표시로 마지막에 보낸 값(주 갱신 스레드 전용, AutoTest -Only es가 읽음)
         [[nodiscard]] static Core::EnemyEsView GetLastEnemyEsViewForTest();

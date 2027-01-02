@@ -1,19 +1,20 @@
 # 스킬 소리
 
-1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람, 장비로 얻는 스킬, 많이 쓰는 새 스킬에서 나는 소리 118종(파일 309개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
+1.0 개발판의 주문, 활, 석궁, 주입 잔류물, 지대, 정신력 젬, 회오리바람, 장비로 얻는 스킬, 많이 쓰는 새 스킬에서 나는 소리 124종(파일 324개)이다. [결정 517](../../docs/검토/2026-12-22-원작-연출-대조.md#sound-517)에 따라 Path of Exile 2 소리의 길이, 층의 순서, 저음과 고음의 균형만 참고해 처음부터 새로 만들었다. 원작의 음원은 들어 있지 않다.
 
 소리는 GPT-6.3 Astra가 원작과 번갈아 들으며 설계했다. 깃발, 징표, 공물, 순풍, 파편 탄환의 아홉 종(`banner_*`, `mark_*`, `offering_*`, `tailwind`, `fragment_*`)은 Claude Opus가 초안을 쓰고 Astra가 들으며 고쳤다([결정 551](../../docs/검토/2026-12-22-원작-연출-대조.md#equipment-show)). 재료는 [sfx-skill](https://github.com/owoevan-dev/sfx-skill)의 합성과 아래의 CC0 녹음이다. 얼음 침(`cast_darts`)과 주입 잔류물이 생기고 줍는 소리(`remnant_*`, `collect_*`)는 [따로 만들었고](#made-elsewhere), 화염과 번개의 잔류물 소리에는 AI 생성음이 섞여 있다.
 
 ## 파일
 
 - `cues.json`: 소리마다 들리는 거리, 줄일 양, 재생마다 흔들 높낮이, 반복 여부, 따를 음량 설정을 적은 표다. 무기와 무기 스킬에서 나는 소리는 `"slider": "effects"`로 게임의 효과음 음량을 따르고, 적지 않으면 마법 음량을 따른다. 개발판의 소리 폼을 이 표로 만든다. 순서는 `plugin/src/core/SoundCues.h`와 같아야 한다.
+  `files`를 적은 소리는 다른 소리의 파일을 함께 쓴다. `fireball_cast`는 `cast_fire`의 녹음을 5dB 줄여 튼다.
 - `<id>_<번호>.wav`: 44.1kHz 16비트 모노다. 번호가 여럿이면 게임이 그중 하나를 골라 재생한다.
 
 크기만 바꾸려면 `cues.json`의 `attenuationDb`를 고치고 개발판을 다시 만든다. 게임에 있는 소리나 다른 녹음으로 바꾸려면 같은 이름의 WAV를 바꿔 넣는다. DLL은 고치지 않아도 된다.
 
 ## 다시 만들기
 
-sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 116개가 같은 파일로 나온다. [따로 만든 193개](#made-elsewhere)는 건드리지 않는다.
+sfx-skill 0.5.2와 그 도구가 받는 FSD50K의 CC0 녹음 라이브러리가 필요하다. `$sfx`는 그 스킬의 `scripts` 폴더, `$work`는 저장소 밖의 빈 폴더다. 같은 버전으로 만들면 116개가 같은 파일로 나온다. [따로 만든 208개](#made-elsewhere)는 건드리지 않는다.
 
 ```powershell
 python tools/sound/build_sounds.py $sfx "$work/project.json"
@@ -37,12 +38,46 @@ python tools/sound/deliver.py $sfx "$work/project.json" "$work/render" data/soun
 
 이 열다섯은 저장소의 스크립트로 다시 만들 수 없다. 설계와 섞은 순서는 `G:\skyrim-build\opus-sfx-lab\handoff`에 있다. 밖에서 만든 44.1kHz 모노 WAV는 다음 명령으로 크기를 맞춰 넣는다. 같은 파일을 넣으면 같은 결과가 나온다.
 
+<a id="cast-surges"></a>
+### 준비하는 동안 기운이 모이는 소리
+
+[잠정 590](../../docs/검토/2027-01-01-스킬별-원작-대조.md#cast-order)에 따라 Claude가 만들었다. 재료는 CC0 녹음과 합성이고 생성음은 없다. 가장 커지는 때와 저음, 고음의 비율을 원작의 준비 소리를 잰 값에 맞췄다. 혜성은 일부러 다르게 한 것이 둘이다. 바람의 여운이 다음 냉기까지 이어져 원작보다 길고, 마지막 냉기는 0.41초에 가장 크다(원작은 0.16~0.22초). Astra에게 들려주니 원작의 모양을 그대로 세 번 되풀이한 것은 힘이 차오르는 것으로 들리지 않았다. 사용자는 아직 듣지 않았다.
+
+| 파일 | 쓰는 때 | 넣은 크기 |
+|---|---|---|
+| `comet_surge_1~2.wav` | 혜성을 준비하는 동안 냉기가 처음 밀려들 때 | −16 LUFS |
+| `comet_swell_1~2.wav` | 두 번째로 밀려들 때. 바람이 더 무겁고 얼음이 한 번 더 갈라진다 | −14 LUFS |
+| `comet_crest_1~2.wav` | 부르기 직전에 마지막으로 밀려들 때. 가장 무겁고, 혜성이 떠날 때까지 계속 커진다 | −11 LUFS |
+| `comet_gather_1.wav` | 혜성을 준비하는 내내(반복). 게임이 준비에 맞춰 크기를 0.15배에서 1배로 올린다 | −12 LUFS |
+| `fireball_surge_1~5.wav` | 화염구를 준비하기 시작할 때. 1.2초마다 나므로 높이와 길이가 조금씩 다르다 | −14 LUFS |
+
+설계는 `G:\skyrim-build\SkyrimPoE\compare\comet\sfx`의 `design.py`에 있고 `put.py`가 크기를 맞춰 넣는다. 반복음은 `gather.py`가 만들며 녹음 104078, 119452, 187381, 262634, 329744, 380810, 413854를 쓴다. 준비에 맞춰 높이까지 올린 판은 전자음처럼 들려서 크기만 키운다. 쓴 녹음은 그 폴더의 `work\README.md`에 파일마다 적혀 있다.
+
 다른 소리의 파일은 −11 LUFS이고 `cues.json`이 일부를 줄여 재생한다. 얼음 침은 그대로 −11에 맞췄다. 잔류물 소리는 5dB 줄여 재생하던 것이라 파일을 −16에 맞추고 `attenuationDb`를 뺐다. 들리는 크기는 같고, 튀는 정점을 누르지 않아도 된다. 회오리바람 여섯 종도 `attenuationDb`를 쓰지 않는다. 게임에서 작게 들려 [파일을 키웠고](../../docs/검토/2026-12-22-원작-연출-대조.md#cyclone-loud), 크기는 `tools/sound/build_sounds.py`의 `trim`으로 정한다.
 
 ```powershell
 python tools/sound/import_wav.py $sfx data/sound -11 "$work/cast_darts_1.wav"
 python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 ```
+
+<a id="fireball"></a>
+### 화염구의 폭발, 화살, 꺼지는 소리
+
+[잠정 589](../../docs/검토/2027-01-01-스킬별-원작-대조.md#fireball)에 따라 화염구의 소리를 원작의 길이와 저음에 맞춰 GPT-6.3 Astra가 만들었다. 재료는 합성과 CC0 녹음이고 생성음은 없다. 사용자는 아직 듣지 않았다.
+
+| 파일 | 쓰는 때 | 넣은 크기 |
+|---|---|---|
+| `fireball_burst_1~3.wav` | 화염구가 터질 때 | −11 LUFS |
+| `fireball_boom_1~3.wav` | 폭발 밑에 함께 까는 저음 | −12 LUFS |
+| `firebolt_flight_1~3.wav` | 폭발이 작은 화살을 쏠 때. 떠나는 소리와 날아가는 0.7초를 함께 담았다 | −16 LUFS |
+| `firebolt_hit_1~4.wav` | 폭발이 쏜 작은 화살이 맞을 때 | −11 LUFS |
+| `fireball_fizzle_1~2.wav` | 사거리 끝에서 꺼질 때. 폭발보다 작게 들리도록 낮췄다 | −16 LUFS |
+
+`fireball_boom`은 Claude가 `fireball_burst`의 높이를 3.5~4.5반음 낮추고 저음만 남겨 만들었다. 바닐라의 화염구 폭발은 소리 두 개를 겹쳐 가장 큰 0.2초가 −5~−8 LUFS인데 `fireball_burst` 하나는 −11이라 게임에서 가볍게 들렸다. 둘을 겹치면 −8.3~−8.8이 된다.
+
+`firebolt_flight`는 Claude가 위와 같은 CC0 녹음 일곱 개와 합성 잡음으로 만들었다. 화살 열두 발이 저마다 소리를 내면 한 점에서 겹쳐 굉음이 되므로 한 묶음에 한 번 낸다.
+
+이 열다섯은 저장소의 스크립트로 다시 만들 수 없다. 설계와 재료 목록은 `G:\skyrim-build\SkyrimPoE\compare\fireball\sfx`의 `build.py`, `boom.py`, `flight.py`, `notes.md`에 있다.
 
 <a id="new-skills"></a>
 ### 많이 쓰는 새 스킬의 소리
@@ -101,6 +136,9 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [75544](https://freesound.org/s/75544/) | swish Bamboo pole w insect net 12.wav | ra\_gun |
 | [77466](https://freesound.org/s/77466/) | Sea-waves gargle gully-090714.wav | ra\_gun |
 | [79390](https://freesound.org/s/79390/) | spongesqueezeinsink.wav | j1987 |
+| [82111](https://freesound.org/s/82111/) | Balloon-Burst-02-edit2.wav | Gniffelbaf |
+| [82114](https://freesound.org/s/82114/) | Balloon-Burst-04-edit.wav | Gniffelbaf |
+| [82119](https://freesound.org/s/82119/) | Balloon-Burst-05.wav | Gniffelbaf |
 | [88470](https://freesound.org/s/88470/) | PapierSablé.wav | davidou |
 | [88532](https://freesound.org/s/88532/) | Woosh\_northern87 | northern87 |
 | [94185](https://freesound.org/s/94185/) | Explosion.wav | Nbs Dark |
@@ -209,6 +247,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [240365](https://freesound.org/s/240365/) | 9\_veryheavybreath.wav | mariiao2 |
 | [240475](https://freesound.org/s/240475/) | velcro3.wav | Godowan |
 | [242721](https://freesound.org/s/242721/) | burning air | sergeeo |
+| [242867](https://freesound.org/s/242867/) | blowing out candle.wav | Reitanna |
 | [244736](https://freesound.org/s/244736/) | egg crack5.wav | Reitanna |
 | [244926](https://freesound.org/s/244926/) | fire-whoosh.wav | hnhnh |
 | [245199](https://freesound.org/s/245199/) | duct tape unroll 6 | AlaskaRobotics |
@@ -326,6 +365,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [378568](https://freesound.org/s/378568/) | Glass Breaking | ToxicFilmzSRsounds |
 | [378636](https://freesound.org/s/378636/) | fire\_stick\_shake.wav | 13FPanska\_Kolar\_Jan |
 | [378639](https://freesound.org/s/378639/) | fire\_short.wav | 13FPanska\_Kolar\_Jan |
+| [380810](https://freesound.org/s/380810/) | Wind.wav | Giannisk3 |
 | [381156](https://freesound.org/s/381156/) | Rock drop (edited).wav | 16coreyn |
 | [381954](https://freesound.org/s/381954/) | Flapping Foley | bbrocer |
 | [386111](https://freesound.org/s/386111/) | Anvil - Lokomo 125 kg - Hammer on 3mm steel 1 time | ldezem |
@@ -354,6 +394,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [390175](https://freesound.org/s/390175/) | Plastic Bottle Scrunch 170427\_1461.wav | megashroom |
 | [390330](https://freesound.org/s/390330/) | Glass Taps 170428\_1484.wav | megashroom |
 | [391767](https://freesound.org/s/391767/) | METAL SFX & FOLEY, Fast light metal scrapes on sand paper.wav | Alexbuk |
+| [391882](https://freesound.org/s/391882/) | Running with leather bag filled with rocks | Ephisus |
 | [393943](https://freesound.org/s/393943/) | Whoosh | jsbarrett |
 | [394178](https://freesound.org/s/394178/) | Longbow Release 1.wav | saturdaysoundguy |
 | [394185](https://freesound.org/s/394185/) | Arrow  Loose.wav | saturdaysoundguy |
@@ -378,6 +419,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [399656](https://freesound.org/s/399656/) | sfx\_thunder blast.wav | bajko |
 | [400407](https://freesound.org/s/400407/) | oheň\_v\_lese\_v\_noci-flame\_in\_night\_in\_woods.wav | speedyrce |
 | [400653](https://freesound.org/s/400653/) | Wood panel small snap crack prise | LampEight |
+| [400992](https://freesound.org/s/400992/) | Winter Winds | UrsaDaBear |
 | [401346](https://freesound.org/s/401346/) | SFX\_Steps\_Gravel\_Run.wav | GiocoSound |
 | [402181](https://freesound.org/s/402181/) | Live Swoosh\_09.wav | s-cheremisinov |
 | [402188](https://freesound.org/s/402188/) | Live Swoosh\_08.wav | s-cheremisinov |
@@ -398,6 +440,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [405431](https://freesound.org/s/405431/) | open\_bottle\_gas\_3.wav | joseph.larralde |
 | [405432](https://freesound.org/s/405432/) | open\_bottle\_gas\_2.wav | joseph.larralde |
 | [405632](https://freesound.org/s/405632/) | footsteps - ice 03.wav | Anthousai |
+| [405633](https://freesound.org/s/405633/) | footsteps - ice 02.wav | Anthousai |
 | [405646](https://freesound.org/s/405646/) | found can crush 3.wav | apinasaundi |
 | [405754](https://freesound.org/s/405754/) | sizzle3-water-into-hot-pan.wav | davidh4976 |
 | [406071](https://freesound.org/s/406071/) | water - ice - cooler - dropping a chunk of ice into cooler 03.wav | Anthousai |
@@ -409,6 +452,7 @@ python tools/sound/import_wav.py $sfx data/sound -16 "$work/collect_fire_1.wav"
 | [412430](https://freesound.org/s/412430/) | Small Knife Slide | 1histori |
 | [413854](https://freesound.org/s/413854/) | Ambience - Freezing Rain falling on snow-covered leaves | jaegrover |
 | [414693](https://freesound.org/s/414693/) | Evil Exhale | Mafon2 |
+| [415155](https://freesound.org/s/415155/) | Match Strike, 4x | Kinoton |
 | [417998](https://freesound.org/s/417998/) | Ophelia's Voice | JavierZumer |
 | [418274](https://freesound.org/s/418274/) | Fire\_Wood\_Crackle\_Dry.WAV | 29chaza |
 | [418417](https://freesound.org/s/418417/) | Water splash, emptying a bucket 9 | wormer2 |

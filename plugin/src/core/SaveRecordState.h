@@ -25,8 +25,8 @@ namespace SkyrimPoE::Core
         PowerAttack = 1,      // 강공격 (S5)
         PowerAttackHold = 2,  // 강공격 누르기 (S12)
         BowRelease = 3,       // 활 발사 (S7)
-        SkillKey1 = 4,        // 스킬 키 1 (S6)
-        SkillKey2 = 5,        // 스킬 키 2 (S6)
+        ComboLeft = 4,        // 포효 키를 누른 채 왼손 공격(파워와 공격 젬, 결정 595)
+        ComboRight = 5,       // 포효 키를 누른 채 오른손 공격
         ShoutKey = 6,         // 포효 키 (사용 입력이 있는 S8, S13)
         Count = 7
     };

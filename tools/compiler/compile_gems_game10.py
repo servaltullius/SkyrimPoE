@@ -23,7 +23,7 @@ from cyclone_game10 import build_cyclone_trial
 OUTPUT = TRIAL_BUILD / "trial-gems.json"
 TRIAL_VERSION = "1.0-preview"
 # Same skill, stat set, stat ID and unit on each side. Read already-resolved
-# client damage for the main spell only; secondary sets need inheritance rules.
+# client damage. Later stat sets follow apply_inherited_damage.
 BASE_DAMAGE = {
     "gem.Arc": ("ArcPlayer", "lightning"),
     "gem.BallLightning": ("BallLightningPlayer", "lightning"),
@@ -50,7 +50,6 @@ CONSTANT_STATS = {
 DEFERRED = {
     "gem.Cyclone": "The client weapon restrictions, movement penalty and Sand/Blood stance behavior need separate runtime mapping.",
     "gem.Archmage": "The runtime applies bonus mana after supports. The client stat gives the rate without aggregation order.",
-    "gem.BallLightning": "The infused explosion and ground keep the baseline damage; the base hit is updated.",
     "gem.Boneshatter": "Per-target endurance charge generation needs its own runtime hook.",
     "gem.PoisonBurstArrow": "The client stat describes the cloud; the Skyrim path uses it for poison duration.",
     "gem.Earthquake": "Detonation and terrain mechanics are outside the attack speed update.",
@@ -64,7 +63,7 @@ INFUSION_HELP = {
     "gem.Arc": " 번개 주입을 하나 소모하면 피해가 {arc_damage_+%_final_from_infusion_consumption}% 증폭되고 "
                "{arc_chains_gained_from_infusion_consumption}번 더 옮겨 갑니다.",
     "gem.Spark": " 냉기 주입을 하나 소모하면 냉기 피해를 더한 불꽃을 더 많이, 사방으로 뿌립니다.",
-    "gem.Fireball": " 폭발할 때 화염 주입을 하나 소모하면 그 자리에서 화염 화살을 사방으로 쏩니다.",
+    "gem.Fireball": " 한 번에 여러 발을 쏘면 같은 적에게는 하나만 부딪힙니다. 폭발할 때 화염 주입을 하나 소모하면 그 자리에서 화염 화살을 사방으로 쏩니다.",
     "gem.FrostDarts": " 냉기 주입을 하나 소모하면 화살침이 적에게 박혔다가 터지며 얼음 덩이를 흩뿌립니다.",
     "gem.BallLightning": " 화염 주입을 하나 소모하면 구체가 점점 느려지며 지나간 자리에 점화 지대를 남기고, 사라질 때 폭발합니다.",
     "gem.IceNova": " 냉기 주입을 하나 소모하면 범위가 넓어지고 적을 냉각하는 얼음 지대를 남깁니다.",
@@ -111,6 +110,44 @@ def apply_level_stats(target, source, effect_id, stat_names, *, resolved):
             row["values"][slot] = value
         levels_changed += changed
     return levels_changed
+
+
+def level_damage(row, set_id, level):
+    bases = dict(zip(review.ref_ids(row, "FloatStats"), review.ref_ids(row, "InterpolationBases"), strict=True))
+    values = named_values(row, "FloatStats", "BaseResolvedValues")
+    if row["StatSet"]["Id"] != set_id:
+        raise ValueError(f"Unexpected client stat set: {set_id}/{level}")
+    return {stat: require_numeric(value, stat) for stat, value in values.items() if bases[stat] == "DamageValue"}
+
+
+def apply_inherited_damage(packed, client, levels, sets):
+    """Give every later stat set the client's base damage.
+
+    A later set starts from the first set's value, or from nothing when its IgnoredStats name the stat, and adds its
+    own. The pack keeps the two parts as separate entries of the same stat, in that order.
+    """
+    effect = packed["effects"][0]
+    main_id, *later = client["effects"][effect["grantedEffectId"]]["statSetIds"]
+    if len(later) != len(effect["statSets"]) - 1:
+        raise ValueError(f"Review the later stat sets: {main_id}")
+    changes = {}
+    for set_id, target in zip(later, effect["statSets"][1:], strict=True):
+        ignored = set(review.ref_ids(sets[set_id], "IgnoredStats"))
+        changed = 0
+        for level, row in target["levels"].items():
+            main = level_damage(levels[main_id][int(level)], main_id, level)
+            own = level_damage(levels[set_id][int(level)], set_id, level)
+            before = list(row["values"])
+            for stat in main.keys() | own.keys():
+                parts = ([0 if stat in ignored else main[stat]] if stat in main else []) + ([own[stat]] if stat in own else [])
+                slots = [i for i, name in enumerate(target["stats"]) if name == stat]
+                if len(slots) != len(parts):
+                    raise ValueError(f"Review the inherited damage of {set_id}/{level}: {stat}")
+                for slot, value in zip(slots, parts, strict=True):
+                    row["values"][slot] = value
+            changed += before != row["values"]
+        changes[set_id] = changed
+    return changes
 
 
 def apply_constants(target, source, stat_names):
@@ -531,13 +568,17 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
     tables, hashes = review.read_indexed_tables(game, extra)
     catalog, _ = review.client_catalog(gems, tables)
     action = {}
-    stat_set_ids = {row[0] for row in BASE_DAMAGE.values()} | {row[0] for row in ADDITIONAL_STATS.values()}
+    damage_set_ids = {set_id for key, (effect_id, _) in BASE_DAMAGE.items()
+                      for set_id in catalog[key]["effects"][effect_id]["statSetIds"]}
+    damage_sets = review.by_key(tables["grantedeffectstatsets"], "Id", damage_set_ids)
+    stat_set_ids = damage_set_ids | {row[0] for row in ADDITIONAL_STATS.values()}
     client_levels = review.index_levels(tables["grantedeffectstatsetsperlevel"], "StatSet", "GemLevel", stat_set_ids)
     for key, (effect_id, element) in BASE_DAMAGE.items():
         target = main_stat_set(gems[key], catalog[key], effect_id)
         stats = tuple(f"spell_{bound}_base_{element}_damage" for bound in ("minimum", "maximum"))
         action[key] = {"changedBaseDamageLevels": apply_level_stats(
-            target, client_levels[effect_id], effect_id, stats, resolved=True)}
+            target, client_levels[effect_id], effect_id, stats, resolved=True),
+            "changedInheritedDamageLevels": apply_inherited_damage(gems[key], catalog[key], client_levels, damage_sets)}
     for key, (effect_id, stat) in ADDITIONAL_STATS.items():
         target = main_stat_set(gems[key], catalog[key], effect_id)
         action[key] = {"changedStatLevels": apply_level_stats(
@@ -631,7 +672,7 @@ def build_trial(game=review.DEFAULT_GAME, extra=review.DEFAULT_EXTRA):
         "trialDeferred": DEFERRED,
         "trialBaselineFields": [
             "Skill-type support expressions, borrowed skill mechanics, and effect ownership",
-            "Secondary damage/stat inheritance, damage effectiveness, and stats without a verified runtime mapping",
+            "Damage effectiveness and stats without a verified runtime mapping",
             "Existing gem level coverage, unsupported resource formulas, and ability requirements",
         ],
     })

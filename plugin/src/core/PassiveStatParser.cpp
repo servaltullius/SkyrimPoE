@@ -339,6 +339,7 @@ namespace SkyrimPoE::Core
         if (rest == "increased lightning damage") { out.incLightningDamagePct += val; return true; }
         if (rest == "increased chaos damage") { out.incChaosDamagePct += val; return true; }
         if (rest == "increased spell damage") { out.incSpellDamagePct += val; return true; }
+        if (rest == "more spell damage") { out.spellDamageMorePct += val; return true; }
         if (rest == "increased area damage") { out.incAreaDamagePct += val; return true; }
 
         // 속도
@@ -1977,6 +1978,7 @@ namespace SkyrimPoE::Core
         MAP_STAT(incLightningDamagePct);
         MAP_STAT(incChaosDamagePct);
         MAP_STAT(incSpellDamagePct);
+        MAP_STAT(spellDamageMorePct);
         MAP_STAT(incAreaDamagePct);
         MAP_STAT(incAttackSpeedPct);
         MAP_STAT(attackSpeedPer20DexUpTo12Pct);

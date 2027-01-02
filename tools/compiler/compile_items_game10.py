@@ -13,6 +13,8 @@ from struct import Struct
 import compile_items_poe2 as items
 from client_version import CLIENT_VERSION, TRIAL_BUILD
 from extract import json_bytes, write_atomic
+from stat_render import StatDescriptions, UnsupportedDescription
+from stat_text import csd_templates, korean_template
 from implicit_game10 import TRIAL_FIXED_EFFECTS, migrate_implicit, pending_implicit_evidence
 from preview_items_poe2 import (
     DEFAULT_GAME, IMPLICIT_FIELDS, OLD_GAME, fixed_roll_tags, game_manifest,
@@ -21,6 +23,8 @@ from preview_items_poe2 import (
 
 
 OUTPUT = TRIAL_BUILD / "trial-items.json"
+# Lines that first appear in 1.0. The 0.5 selection covers the rest.
+NEW_LINES = items.ROOT / "data/poe2/item-affixes-1.0.json"
 SHIELD_CLASSES = {"TowerShield", "Targe", "CrestShield"}
 STATS = tuple(f"Stat{n}" for n in range(1, 9))
 DAMAGE_TYPES = ("Cold", "Fire", "Lightning", "Physical")
@@ -231,6 +235,62 @@ def applied_affix(row, before, after, name_ko):
     return result, []
 
 
+def new_affixes(pack, mods, mods_ko, descriptions, korean, selection):
+    """Affixes that 1.0 added and the adopted roster can roll. The 0.5 roster has no row for them, and some replace rows that 1.0 switched off.
+
+    Returns the rows whose every line the runtime supports, and the other families with the lines that stand in the way."""
+    known = {row["id"] for row in pack["affixes"]}
+    populations = {frozenset(base["tags"]) for base in pack["bases"] if base["family"] != "Jewel"}
+    rows, missing = [], {}
+    for name, mod in mods.items():
+        kind = {"PREFIX": "prefix", "SUFFIX": "suffix"}.get(mod["GenerationType"].get("Id"))
+        if f"affix.{name}" in known or kind is None or mod["Domain"].get("Id") != "ITEM" or not mod["Name"]:
+            continue
+        ordered = {}
+        for tag, weight in weights(mod):
+            ordered.setdefault(tag, weight)
+        if not any(items.first_weight(list(ordered.items()), tags) > 0 for tags in populations):
+            continue
+        group, = mod["Families"]["Ids"]
+        lines, problems = [], []
+        for field in (field for field in STATS if mod[field]):
+            stat, (low, high) = mod[field]["Id"], mod[f"{field}Value"]
+            try:
+                shown, = descriptions.lines({stat: low})
+            except (UnsupportedDescription, ValueError):
+                problems.append(stat)
+                continue
+            if low < 0 or shown.count(str(low)) != 1:
+                problems.append(shown)
+                continue
+            line = items.stat_line(shown.replace(str(low), str(low) if low == high else f"({low}-{high})"))
+            line["scope"] = "local" if stat.startswith("local_") else "global"
+            review = selection.get((line["template"], line["scope"]), {})
+            if review.get("status") != "implemented":
+                problems.append(line["template"])
+                continue
+            line["statKey"] = review["statKey"]
+            if translated := korean_template(line["template"], korean):
+                line["templateKo"] = translated
+            lines.append(line)
+        if problems or mod["GenerationWeight_Values"] or any(weight not in (0, 1) for weight in ordered.values()):
+            missing.setdefault(name.rstrip("_0123456789"), sorted(set(problems)))
+            continue
+        name_en = mod["Name"].strip()
+        rows.append({"addTags": tags_of(mod), "domain": "equipment", "group": group, "id": f"affix.{name}", "level": mod["Level"],
+                     "lines": lines, "nameEn": name_en, "nameKo": (mods_ko[name]["Name"] or "").strip() or name_en, "rollable": True,
+                     "type": kind, "weightKey": list(ordered), "weightVal": list(ordered.values())})
+    tiers = Counter()
+    for row in sorted(rows, key=lambda row: (row["level"], row["id"])):
+        tiers[row["group"], row["type"]] += 1
+        row["tier"] = tiers[row["group"], row["type"]]
+    return sorted(rows, key=lambda row: row["id"]), dict(sorted(missing.items()))
+
+
+def tags_of(mod):
+    return list((mod["Tags"] or {}).get("Ids", [])) if isinstance(mod["Tags"], dict) else []
+
+
 def expected_defence(roster, previous, armours, mods):
     """Decision 252: retain the verified level gates and include visible Runeforged bases."""
     slots = ("Body", "Helmet", "Gloves", "Boots")
@@ -377,6 +437,11 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
             blocked[row["id"]] = reasons
         affix_counts.update(field for field in row if row[field] != affix[field])
 
+    source = (game / "stat_descriptions.csd").read_bytes()
+    selection = items.read_selection(json.loads(items.AFFIXES_PATH.read_bytes())) | items.read_selection(json.loads(NEW_LINES.read_bytes()))
+    added, unsupported = new_affixes(pack, mods, mods_ko, StatDescriptions(source.decode("utf-16"), ""), csd_templates(source), selection)
+    pack["affixes"] += added
+
     # Runtime curves carry exact requirements and base values alongside the stable ID.
     defence = expected_defence(old_bases, previous, armours, mods)
     pack["curves"], _ = items.compile_curves(pack["bases"], source_by_id, {"rows": defence})
@@ -384,6 +449,7 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
                         extractorVersion="compile_items_game10/1")
     pack["meta"]["sourceSha256"].update({
         "client10/stat_descriptions.csd": descriptions,
+        "data/poe2/item-affixes-1.0.json": hashlib.sha256(NEW_LINES.read_bytes()).hexdigest(),
         "baseline/items.json": hashlib.sha256(baseline).hexdigest(),
         "client10/dat/baseitemtypes.datc64": hashlib.sha256(equipment["baseitemtypes"]).hexdigest(),
         **{f"client05/extra/{name}.datc64.json": digest for name, digest in EXTRA_05.items()},
@@ -399,6 +465,8 @@ def compile_client_items(old_pob=items.DEFAULT_POB, old_game=OLD_GAME, game=DEFA
         "appliedFixedEffects": applied_fixed,
         "baselineMixedWeaponDamage": baseline_weapon_damage,
         "baselineAffixMechanics": blocked,
+        "addedAffixes": [row["id"] for row in added],
+        "unsupportedNewAffixes": unsupported,
         "baselineSystems": ["adopted roster and IDs", "required character level", "unverified class tag inheritance",
                             "rare names", "currencies", "charms"],
     }

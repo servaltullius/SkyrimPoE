@@ -197,6 +197,14 @@ namespace SkyrimPoE::Runtime::InfusionRuntime
         return used;
     }
 
+    bool Holds(Kind wanted)
+    {
+        const auto frame = Current();
+        if (!frame) return false;
+        std::scoped_lock lock(g_mutex);
+        return g_state.generation == frame->generation && g_state.infusions.Holds(wanted, g_state.clock, frame->stats->infusionRules);
+    }
+
     Core::PerInfusion<std::uint8_t> Counts()
     {
         Core::PerInfusion<std::uint8_t> counts{};

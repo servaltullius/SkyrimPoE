@@ -41,6 +41,7 @@
 #include "core/ColdBow.h"
 #include "core/SwordSkills.h"
 #include "runtime/SkillExecution.h"
+#include "runtime/SkillCombo.h"
 
 #include <array>
 #include <atomic>
@@ -241,7 +242,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             if (!g_pack) {
                 return std::nullopt;
             }
-            const auto resolved = Core::ResolveInput(state.inputAssignments, state.slots, input, weapon,
+            const auto resolved = Core::ResolveInput(SkillCombo::Chosen(state.inputAssignments), state.slots, input, weapon,
                 [](const Core::SkillSlot&) { return Core::InputReadiness::Ready; }, *g_pack);
             if (!resolved.slotIndex || resolved.disabledReason != Core::InputDisabledReason::None ||
                 !Core::IsNativeAttackId(resolved.gemId)) {
@@ -284,6 +285,7 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
             g_diag.lastMultiplier = multiplier;
             g_diag.lastInput = static_cast<int>(input);
             g_diag.lastSlot = slot;
+            if (SaveLoad::IsTestSessionOpen()) g_diag.hitSlots.push_back(slot);
         }
 
         // 세대 1 사이클론 칸이 강공격 누르기를 맡고 있는지(내려찍기 칸보다 앞섬, 결정 398).
@@ -414,8 +416,9 @@ namespace SkyrimPoE::Runtime::NativeAttackRuntime
         RE::FormID pairedLeft = 0;
         if (enginePair && !Core::IsMeleeWeapon(EquipmentSync::ClassifyHeldWeapon(player, true, &pairedLeft).kind))
             pairedLeft = 0;
-        SwordSkillRuntime::OnAttackStart(power, leftHand, enginePair, generation, weapon, weaponForm);
         const auto input = power ? Core::SkillInputSlot::PowerAttack : Core::SkillInputSlot::NormalAttack;
+        SkillCombo::OnAttack(input);
+        SwordSkillRuntime::OnAttackStart(power, leftHand, enginePair, generation, weapon, weaponForm);
         const auto state = SaveLoad::GetStateCopy();
         const auto resolved = ResolveAttack(state, input, weapon);
         const double now = NowSec();

@@ -415,6 +415,10 @@
       return { current, revision, options };
     }
 
+    // 포효 키 조합에 둔 칸(결정 595)
+    const comboSlots = { comboLeft: -1, comboRight: -1 };
+    const canCombo = (view) => view.powerSlot || view.gem.kind === "nativeAttack" || view.gem.kind === "attack_bow";
+
     function slotView(s, i, spirit) {
       if (!s) return { slotIndex: i, occupied: false };
       const g = s.gem;
@@ -447,6 +451,7 @@
         }) };
       }
       if (view.reservable && !s.auraRequested) view.ifOn = spiritIfOn(s, spirit);
+      if (GENERATION !== 0 && canCombo(view)) view.combo = Object.keys(comboSlots).find(input => comboSlots[input] === i) || "";
       const effects = g.socketedGems.map(c => gemById(c.gemId)).filter(Boolean);
       if (g.kind === "nativeAttack" || g.kind === "attack_bow") {
         view.nativeAttack = nativeAttackView(g, i);
@@ -654,10 +659,20 @@
           return done("스카이림 공격을 스킬 칸에 연결했습니다.");
         }
         case "assignInput":
+          if (cmd.input in comboSlots) {
+            if (!s) return fail("빈 칸입니다.");
+            for (const input in comboSlots) if (comboSlots[input] === cmd.slot) comboSlots[input] = -1;
+            comboSlots[cmd.input] = cmd.slot;
+            return done(`${cmd.input === "comboLeft" ? "포효 키 + 왼손 공격" : "포효 키 + 오른손 공격"}: ${s.gem.name}`);
+          }
           if (!s || !cmd.input || inputFor(s.gem) !== cmd.input) return fail("이 칸에는 해당 입력을 배정할 수 없습니다.");
           inputAssignments[cmd.input] = cmd.slot;
           return done(`${nativeAttacks.find(a => a.input === cmd.input).name} 입력을 칸 ${cmd.slot + 1}에 배정했습니다.`);
         case "clearInput":
+          if (cmd.input in comboSlots) {
+            comboSlots[cmd.input] = -1;
+            return done("조합을 비웠습니다.");
+          }
           inputAssignments[cmd.input] = -1;
           return done(`${nativeAttacks.find(a => a.input === cmd.input).name} 배정을 자동으로 돌렸습니다.`);
         case "bindNativeSpellInMeta": {

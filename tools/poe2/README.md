@@ -323,6 +323,12 @@ python -B tools/package/dev10.py --tests $tests --check
 .\tools\autotest.ps1 -Action arm -Only showcase -Scenes gems -OutSave showcase_1 -WhatIf
 ```
 
+포효 키 조합과 다음 공격 지정을 볼 때는 `-Scenes combo`를 더합니다. 파워 조합, 포효 키 단독, 활과 강공격의 다음 한 번을 차례로 쓰고, 버튼이 게임에 새어 나가거나 다른 칸의 스킬이 나가면 실패로 적습니다.
+
+```powershell
+.\tools\autotest.ps1 -Action arm -Only showcase -Scenes combo -OutSave showcase_1 -WhatIf
+```
+
 회오리바람과 치명타 시 시전을 갖춘 빌드가 게임에서 몇 번 발동하는지 잴 때는 `-Scenes coc`를 더합니다. 유배자 레벨 58, 75, 90의 빌드를 차례로 입고, 죽지 않는 일반 적 넷과 보스 하나, 생명 1,000인 적 넷을 상대로 돕니다. 치명타는 고정하지 않습니다. 매지카는 채워 주되, 보스 장면 하나는 채워 주지 않습니다. 10분쯤 걸립니다.
 
 ```powershell

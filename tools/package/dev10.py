@@ -136,6 +136,14 @@ COMPANIONS = (
     ({"formId": "0x0009A5", "editorId": "SPOE_PounceWolf"}, "급습 늑대",
      0x01320A, 0x04E886, 0x0131E6, 0x01F6A7, None, 1.1, (-16, -66, 0, 16, 66, 77)),
 )
+# The other two bodies of a Fireball: with an infusion, and the bolts its burst throws. Copies of SPOE_Proj_Fireball.
+# Each row: form, model, and the DATA fields that differ (offset, format, value). The small bolts bring no light or sound:
+# twelve fly at once out of a burst that has both.
+PROJECTILES = (
+    ({"formId": "0x0009A6", "editorId": "SPOE_Proj_FireballInfused"}, "fireball_infused.nif", ()),
+    ({"formId": "0x0009A7", "editorId": "SPOE_Proj_Firebolt"}, "firebolt_proj.nif", ((16, "<I", 0), (40, "<I", 0))),
+)
+PROJECTILE_TEMPLATE = (0x010008A8, b"SPOE_Proj_Fireball")
 BASE_RECORD_COUNT = 336
 
 SOUND_SOURCE = stamp.ROOT / "data/sound"
@@ -152,7 +160,7 @@ def sound_records(source=SOUND_SOURCE):
     rows = []
     for index, cue in enumerate(json.loads((source / "cues.json").read_bytes())["cues"]):
         name, loop = cue["id"], cue.get("loop", False)
-        files = sorted(source.glob(f"{name}_[0-9].wav"))
+        files = sorted(source.glob(f"{cue.get('files', name)}_[0-9].wav"))
         if not files or (loop and len(files) != 1):
             raise ValueError(f"Wrong number of sound files: {name}")
         for path in files:
@@ -206,6 +214,8 @@ def add_development_forms(raw):
     records.extend([(MOTION_GATE, None, None), (TOTEM_POWER, TOTEM_NAME, None), (TOTEM_ACTOR, None, None)])
     bodies = {row[0]["formId"]: row for row in COMPANIONS}
     records.extend((row[0], None, None) for row in COMPANIONS)
+    shots = {row[0]["formId"]: row for row in PROJECTILES}
+    records.extend((row[0], None, None) for row in PROJECTILES)
     count = BASE_RECORD_COUNT
     for form, name, template in sorted(records, key=lambda row: row[0]["formId"]):
         if form == TOTEM_ACTOR:
@@ -213,6 +223,9 @@ def add_development_forms(raw):
             count += 2  # NPC_ and its new group
         elif form["formId"] in bodies:
             raw = append_companion(raw, bodies[form["formId"]], count)
+            count += 1
+        elif form["formId"] in shots:
+            raw = append_projectile(raw, shots[form["formId"]], count)
             count += 1
         else:
             raw = append_form(raw, form, name, count, template)
@@ -263,6 +276,50 @@ def append_turret(raw, expected_count):
     output = bytearray(raw)
     struct.pack_into("<II", output, 34, count + 2, local + 1)
     return bytes(output) + group
+
+
+def append_projectile(raw, row, expected_count):
+    """A copy of the Fireball projectile with another model, in the same group."""
+    form, model, changes = row
+    count, next_id = struct.unpack_from("<II", raw, 34)
+    local = int(form["formId"], 16)
+    groups = []
+    offset = 24 + struct.unpack_from("<I", raw, 4)[0]
+    while offset < len(raw):
+        tag, size, label = struct.unpack_from("<4sI4s", raw, offset)
+        if tag != b"GRUP" or size < 24 or offset + size > len(raw):
+            raise ValueError("Malformed group")
+        if label == b"PROJ":
+            groups.append((offset, size))
+        offset += size
+    if next_id != local or count != expected_count or local > 0xFFF or len(groups) != 1:
+        raise ValueError("Review development projectile allocation")
+    start, size = groups[0]
+    offset, end, sources = start + 24, start + size, []
+    while offset < end:
+        tag, length, flags, fid = struct.unpack_from("<4sIII", raw, offset)
+        if tag == b"PROJ" and fid == PROJECTILE_TEMPLATE[0]:
+            sources.append((flags, list(ledger.subrecords(raw[offset + 24:offset + 24 + length]))))
+        offset += 24 + length
+    if len(sources) != 1 or sources[0][0] or dict(sources[0][1])[b"EDID"] != PROJECTILE_TEMPLATE[1] + b"\0":
+        raise ValueError("Unexpected projectile template")
+    body = bytearray()
+    for key, value in sources[0][1]:
+        if key == b"EDID":
+            value = form["editorId"].encode() + b"\0"
+        elif key == b"MODL":
+            value = f"SkyrimPoE\\vfx\\{model}".encode() + b"\0"
+        elif key == b"DATA":
+            value = bytearray(value)
+            for at, kind, number in changes:
+                struct.pack_into(kind, value, at, number)
+        body += struct.pack("<4sH", key, len(value)) + value
+    record = struct.pack("<4sIIIIHH", b"PROJ", len(body), 0, 0x01000000 | local, 0, 44, 0) + body
+    output = bytearray(raw)
+    struct.pack_into("<II", output, 34, count + 1, local + 1)
+    struct.pack_into("<I", output, start + 4, size + len(record))
+    output[end:end] = record
+    return bytes(output)
 
 
 def append_companion(raw, row, expected_count):
@@ -438,6 +495,9 @@ def compile_esp(work, package, report, sounds):
         dev_ledger["entries"].append(development_entry(template, form, type="NPC_", category="effect",
                                                       contentId=None, decidedIn="개발판 581"))
         records.append({"record_type": "Npc", "editorid": form["editorId"], "ops": [{"field_path": "Name", "value": name}]})
+    for form, model, _ in PROJECTILES:
+        dev_ledger["entries"].append(development_entry(template, form, type="PROJ", category="effect", contentId=None, decidedIn="개발판 589"))
+        records.append({"record_type": "Projectile", "editorid": form["editorId"], "ops": [{"field_path": "Model.File", "value": f"SkyrimPoE\\vfx\\{model}"}]})
     for row in sounds:
         dev_ledger["entries"].append(development_entry(template, row["form"], type="SNDR", category="effect", contentId=None, decidedIn="개발판 517"))
         records.append({"record_type": "SoundDescriptor", "editorid": row["form"]["editorId"], "ops": []})
@@ -458,6 +518,7 @@ def compile_esp(work, package, report, sounds):
     extra.add((0x01000951, "SPEL", TOTEM_POWER["editorId"], 0))
     extra.add((0x01000952, "NPC_", TOTEM_ACTOR["editorId"], 0))
     extra |= {(0x01000000 | int(row[0]["formId"], 16), "NPC_", row[0]["editorId"], 0) for row in COMPANIONS}
+    extra |= {(0x01000000 | int(row[0]["formId"], 16), "PROJ", row[0]["editorId"], 0) for row in PROJECTILES}
     extra |= {(0x01000000 | int(row["form"]["formId"], 16), "SNDR", row["form"]["editorId"], 0) for row in sounds}
     if any(rows.count(e) != 1 for e in extra) or (flags, masters, [r for r in rows if r not in extra]) != inventory(BASE / ESP):
         raise ValueError("ESP identity or masters changed")
@@ -527,7 +588,7 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "barrage_ready.nif", "gas_cloud.nif", "gas_burst.nif", "snipe_ready.nif", "snipe_burst.nif", "ice_mark.nif",
               "ice_mark_burst.nif", "frost_bomb.nif", "frost_pulse.nif", "frost_bomb_burst.nif", "weakness_circle.nif",
               "despair_circle.nif", "weakness_hit.nif", "despair_hit.nif", "wind_dance.nif", "ghost_dance.nif",
-              "comet_fall.nif", "comet_burst.nif", "storm_orb.nif", "storm_ground.nif", "vine.nif", "vine_bind.nif", "vine_bind_b.nif", "vine_bind_c.nif",
+              "comet_fall.nif", "comet_burst.nif", "comet_surge.nif", "comet_charge.nif", "comet_hand.nif", "storm_orb.nif", "storm_ground.nif", "vine.nif", "vine_bind.nif", "vine_bind_b.nif", "vine_bind_c.nif",
               "rend_blades.nif", "buried_blade.nif", "rend_crack.nif", "mana_tempest.nif", "tornado.nif", "contagion.nif",
               "earth_burst.nif", "shock_ring.nif", "fire_cry.nif", "ember_rock.nif", "fire_streak.nif", "snipe_draw.nif",
               "breaker_hit.nif", "armour_shatter.nif", "comet_fall_fire.nif", "frost_streak.nif", "tornado_fire.nif", "tornado_cold.nif", "rainfall.nif",
@@ -542,7 +603,7 @@ DEV_MODELS = ("arrow_rain.nif", "hailstorm.nif", "arrow_volley.nif", "hail_volle
               "whisper_link.nif", "stance_ring.nif", "stance_ring_blood.nif", "vortex_blade.nif", "aura_blood.nif", "frost_nock.nif", "spend_frenzy.nif", "spend_endurance.nif", "spend_power.nif", "spend_fire.nif",
               "spend_cold.nif", "spend_lightning.nif", "sign_parry.nif", "sign_cull.nif", "sign_sense.nif", "sign_grasp.nif", "sign_prey.nif",
               "arc_surge_a.nif", "arc_surge_b.nif", "arrow_streak_lightning.nif", "arrow_streak_cold.nif", "arrow_streak_poison.nif", "bolt_streak.nif", "bolt_launch.nif",
-              "ice_puff.nif", "ice_rubble.nif", "wall_break.nif", "oil_splash.nif")
+              "ice_puff.nif", "ice_rubble.nif", "wall_break.nif", "oil_splash.nif", "fireball_infused.nif", "firebolt_proj.nif")
 
 
 def install_rain_assets(package):

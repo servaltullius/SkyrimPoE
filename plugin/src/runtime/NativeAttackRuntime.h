@@ -1,5 +1,7 @@
 #pragma once
 
+#include <vector>
+
 #include "core/InputAssignment.h"
 #include "core/NativeHitOrder.h"
 #include "core/WeaponPassives.h"
@@ -171,6 +173,7 @@ namespace SkyrimPoE::Runtime
             Core::SupportDamage lastSupportDamage;
             int lastInput = -1;                 // Core::SkillInputSlot
             int lastSlot = -1;
+            std::vector<int> hitSlots;  // 타격마다 맡은 칸
             float lastEngineCost = 0.0f;        // 마지막으로 잰 엔진 강공격 기력
             float lastExtraStamina = 0.0f;      // 그때 더 깎은 기력
             std::uint64_t unaffordableAttacks = 0;

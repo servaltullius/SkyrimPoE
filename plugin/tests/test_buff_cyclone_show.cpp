@@ -207,3 +207,17 @@ POE_TEST("BladeSweep_WhooshesOncePerTurnAtAnyFrameRate")
         POE_CHECK(!sweep.TrailVisible() && !sweep.Turn(0.0));
     }
 }
+
+POE_TEST("BlastLight_IsBrightestAtTheBurstAndOnlyCools")
+{
+    POE_CHECK(BlastLightLeft(0.0f) == 1.0f);
+    float before = 1.0f;
+    for (float age = 0.0f; age < kBlastLightSec; age += 0.01f) {
+        const float left = BlastLightLeft(age);
+        POE_CHECK(left > 0.0f && left <= before);
+        before = left;
+    }
+    POE_CHECK(before < 0.05f);
+    POE_CHECK(BlastLightLeft(kBlastLightSec) == 0.0f && BlastLightLeft(9.0f) == 0.0f);
+    POE_CHECK(BlastLightLeft(std::numeric_limits<float>::quiet_NaN()) == 0.0f);
+}

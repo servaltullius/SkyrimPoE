@@ -1943,7 +1943,7 @@ namespace SkyrimPoE::Runtime
                             if (!metaFired) {
                                 magDmg *= aug.damageMult;
                             }
-                            if (snap && snap->poe2Passives) magDmg *= 1.0 + snap->passiveAilments.rageSpellDamageMorePct / 100.0;
+                            if (snap && snap->poe2Passives) magDmg *= (1.0 + snap->passiveAilments.rageSpellDamageMorePct / 100.0) * (1.0 + snap->passiveAilments.spellDamageMorePct / 100.0);
                             boundNativeDirect = directHit;
                             // 치명타·관통은 직격과 집중 주문 호출에만(화상 틱 제외). 직격은 한 시전에 한 번만 굴린다.
                             const bool critEligible = directHit || concentration;

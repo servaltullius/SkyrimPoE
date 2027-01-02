@@ -2179,6 +2179,8 @@ html, body {
 .sk2-toggle { flex: none; padding: 8px 14px; border: 1px solid var(--sk-brass); border-radius: 2px; background: #211d19; color: var(--sk-mark); font-size: 14px; cursor: pointer; }
 .sk2-toggle:hover { background: #312a20; }
 .sk2-toggle.is-blocked { border-color: rgba(255, 161, 138, 0.6); color: var(--sk-danger); }
+.sk2-combo { flex: none; display: flex; gap: 6px; }
+.sk2-combo .is-on { border-color: var(--sk-brass); background: #312a20; color: var(--sk-mark); cursor: default; }
 .sk2-key { flex: none; font-size: 14px; color: var(--sk-muted); }
 .sk2-assign { flex: none; }
 .sk2-status { min-width: 0; text-align: center; font-size: 14px; line-height: 19px; color: var(--sk-muted); }
@@ -2442,6 +2444,15 @@ html, body {
 .sk-short .sk2-board-help { -webkit-line-clamp: 3; font-size: 14px; line-height: 20px; }
 .sk-short .sk2 .sk2-board-help { margin-top: 4px; }
 .sk-short .sk2-act { min-height: 34px; padding-top: 6px; }
+.sk-short .sk2-act:has(.sk2-combo) { gap: 8px; padding-left: 12px; padding-right: 12px; }
+.sk2-combo { align-items: center; }
+.sk2-combo small { font-size: 12px; color: var(--sk-muted); }
+.sk-short .sk2-combo { gap: 3px; }
+.sk-short .sk2-combo .sk2-key { display: none; }
+.sk-short .sk2-combo .sk2-line-btn { padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+/* 좁은 창에서는 버튼이 자리를 다 쓴다. 안내는 버튼의 설명에 있고, 고칠 것만 보인다. */
+.sk-short .sk2-act:has(.sk2-combo) .sk2-status:not(.is-warn) { display: none; }
+.sk-short .sk2-act:has(.sk2-combo) { flex-wrap: wrap; row-gap: 2px; }
 .sk-short .sk2-toggle { padding: 6px 12px; }
 .sk-short .sk2-readout { margin: 8px 28px 0; }
 .sk-short .sk2-figure { padding: 8px 6px 6px; }

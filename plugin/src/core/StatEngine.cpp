@@ -1073,7 +1073,7 @@ namespace SkyrimPoE::Core
             double moreProjDmgMult = 1.0;
             double moreHitDmgMult = 1.0;
             double moreSpellDmgMult = (1.0 + extraMoreSpellDmgPct / 100.0) *
-                (1.0 + p.rageSpellDamageMorePct / 100.0);
+                (1.0 + p.rageSpellDamageMorePct / 100.0) * (1.0 + p.spellDamageMorePct / 100.0);
             // Pain Attunement: 저체력(CI 제외) 시 주문 피해 30% 증폭
             if (!snap.chaosInoculation && p.painAttunement && l2.lowLife) {
                 moreSpellDmgMult *= 1.30;

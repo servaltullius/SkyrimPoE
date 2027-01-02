@@ -1,5 +1,5 @@
 {
- "note": "SkyrimPoE 스킬 소리 표. 순서는 plugin/src/core/SoundCues.h와 같고 번호는 0x000A00부터 이어진다. 소리 파일은 같은 폴더의 <id>_<번호>.wav다. range는 소리가 들리는 거리(게임 단위), attenuationDb는 더 줄일 양, pitchPct는 재생마다 흔드는 높낮이다. slider가 effects면 게임의 효과음 음량을 따르고, 없으면 마법 음량을 따른다.",
+ "note": "SkyrimPoE 스킬 소리 표. 순서는 plugin/src/core/SoundCues.h와 같고 번호는 0x000A00부터 이어진다. 소리 파일은 같은 폴더의 <id>_<번호>.wav다. range는 소리가 들리는 거리(게임 단위), attenuationDb는 더 줄일 양, pitchPct는 재생마다 흔드는 높낮이다. files는 다른 소리의 파일을 함께 쓸 때 그 소리의 id다. slider가 effects면 게임의 효과음 음량을 따르고, 없으면 마법 음량을 따른다.",
  "cues": [
   {"id": "cast_lightning", "range": 3000, "pitchPct": 3},
   {"id": "cast_fire", "range": 3000, "pitchPct": 3},
@@ -118,6 +118,17 @@
   {"id": "wall_rise", "range": 3000, "pitchPct": 3},
   {"id": "wall_break", "range": 3000, "pitchPct": 4},
   {"id": "evis_dash", "range": 2000, "slider": "effects", "pitchPct": 5},
-  {"id": "evis_burst", "range": 6000, "slider": "effects", "pitchPct": 3}
+  {"id": "evis_burst", "range": 6000, "slider": "effects", "pitchPct": 3},
+  {"id": "fireball_burst", "range": 6000, "pitchPct": 4},
+  {"id": "firebolt_hit", "range": 3000, "pitchPct": 7},
+  {"id": "fireball_fizzle", "range": 3000, "pitchPct": 4},
+  {"id": "fireball_cast", "files": "cast_fire", "range": 3000, "attenuationDb": 5, "pitchPct": 3},
+  {"id": "fireball_boom", "range": 6000, "pitchPct": 4},
+  {"id": "firebolt_flight", "range": 3000, "pitchPct": 5},
+  {"id": "comet_surge", "range": 3000, "pitchPct": 3},
+  {"id": "comet_swell", "range": 3000, "pitchPct": 3},
+  {"id": "comet_crest", "range": 3000, "pitchPct": 3},
+  {"id": "comet_gather", "range": 3000, "loop": true},
+  {"id": "fireball_surge", "range": 3000, "pitchPct": 5}
  ]
 }

@@ -1,4 +1,6 @@
 #include "PCH.h"
+#include "core/InputAssignment.h"
+#include "runtime/SkillCombo.h"
 #include "runtime/AutoTest.h"
 #include "runtime/ChoiceTrialChecks.h"
 #include "runtime/Dev10Trial.h"
@@ -9,6 +11,7 @@
 #include "core/RunicWard.h"
 #include "runtime/RunicWardRuntime.h"
 #include "runtime/BreachRuntime.h"
+#include "core/CastClock.h"
 #include "core/ChayulaFlames.h"
 #include "core/SandDisk.h"
 #include "runtime/BloodLossRuntime.h"
@@ -1338,9 +1341,7 @@ namespace SkyrimPoE::Runtime
             double expectedMana = 0;
             double expectedMinHit = 0;
             double expectedMaxHit = 0;
-            float destructionDelta = 0;
             float regenDelta = 0;
-            float magickaDelta = 0;
             std::optional<bool> godMode;
             RE::ActorHandle target{};
             bool notReadyAdded = false;
@@ -3989,7 +3990,8 @@ namespace SkyrimPoE::Runtime
             if (g_cfg.UsesTestSession() && !g_cfg.dev10) {
                 (void)RestoreSessionSaveGuard();
             }
-            // 누락 모드 경고 모달로 멈추지 않도록 a_checkForMods=false로 로드한다.
+            // a_checkForMods가 false여도 세이브가 찾는 플러그인이 없으면 게임은 확인 창을 띄우고 불러오기 실패를 알린다(1.6.1170).
+            // 그런 세이브는 창에 답하고 불러와 다시 저장한 것을 쓴다.
             mgr->Load(saveStem.c_str(), false);
             return true;
         }
@@ -5261,15 +5263,11 @@ namespace SkyrimPoE::Runtime
                 if (auto* av = player->AsActorValueOwner();
                     av && g_queue && g_queue->CurrentGeneration() == g_gems.castQueueGeneration) {
                     using enum RE::ACTOR_VALUE_MODIFIER;
-                    if (const auto delta = std::exchange(g_gems.destructionDelta, 0.0f); delta != 0.0f)
-                        av->ModActorValue(kTemporary, RE::ActorValue::kDestruction, -delta);
                     if (const auto delta = std::exchange(g_gems.regenDelta, 0.0f); delta != 0.0f)
                         av->ModActorValue(kTemporary, RE::ActorValue::kMagickaRateMult, -delta);
-                    if (const auto delta = std::exchange(g_gems.magickaDelta, 0.0f); delta != 0.0f)
-                        av->ModActorValue(kPermanent, RE::ActorValue::kMagicka, -delta);
                 }
             }
-            g_gems.destructionDelta = g_gems.regenDelta = g_gems.magickaDelta = 0;
+            g_gems.regenDelta = 0;
             if (const auto target = std::exchange(g_gems.target, {}).get()) {
                 target->Disable();
             }
@@ -5410,7 +5408,7 @@ namespace SkyrimPoE::Runtime
                 LogInfo(std::format("세대 1 Spark 시전 준비: poe2Passives={}, costOverride={}, nativeCost={:.4f}, expectedDllMana({:.1f})={:.4f}.",
                     snap->poe2Passives, spell->data.costOverride, spell->CalculateMagickaCost(player), poeManaCost, g_gems.expectedMana));
             } else {
-                // 세대 0: 엔진 costOverride(정수)가 환산액과 정확히 일치하도록 시험 액터의 파괴 마법 숙련·기본 매지카만 정규화한다.
+                // 세대 0도 엔진 비용은 0이고 DLL이 환산 매지카를 청구한다(결정 590).
                 if (snap->poe2Passives) {
                     LogInfo("PrepareGemsHandCast 실패: 세대 0인데 snap->poe2Passives가 참입니다.");
                     return false;
@@ -5419,19 +5417,10 @@ namespace SkyrimPoE::Runtime
                 const auto* level = def ? def->GetLevel(1) : nullptr;
                 const double poeManaCost = level && level->manaCost > 0.0 ? level->manaCost : 6.0;
                 const double base = CombatHooks::GetBaseSkyrimMaxMagicka(player);
-                const double converted = Core::ComputeMagickaScaling(base, snap->poeMaxMana, poeManaCost, snap->expectedPoeMana).skyrimSkillCost;
-                const double integral = std::max(1.0, std::round(converted));
-                const double testBase = integral * snap->expectedPoeMana / poeManaCost;
-                g_gems.magickaDelta = static_cast<float>(testBase - base);
-                av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kPermanent, RE::ActorValue::kMagicka, g_gems.magickaDelta);
-                g_gems.destructionDelta = -av->GetActorValue(RE::ActorValue::kDestruction);
-                av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kDestruction, g_gems.destructionDelta);
-                g_gems.expectedMana = Core::ComputeMagickaScaling(
-                    CombatHooks::GetBaseSkyrimMaxMagicka(player), snap->poeMaxMana, poeManaCost, snap->expectedPoeMana).skyrimSkillCost;
+                g_gems.expectedMana = Core::ComputeMagickaScaling(base, snap->poeMaxMana, poeManaCost, snap->expectedPoeMana).skyrimSkillCost;
                 ProxySpellRuntime::SyncProxySpellsFromState();
-                LogInfo(std::format("세대 0 Spark 시전 준비: baseMagicka {:+.3f}, Destruction {:+.3f}, costOverride={}, nativeCost={:.4f}, expected({:.1f})={:.4f}.",
-                    g_gems.magickaDelta, g_gems.destructionDelta, spell->data.costOverride, spell->CalculateMagickaCost(player),
-                    poeManaCost, g_gems.expectedMana));
+                LogInfo(std::format("세대 0 Spark 시전 준비: costOverride={}, nativeCost={:.4f}, expectedDllMana({:.1f})={:.4f}.",
+                    spell->data.costOverride, spell->CalculateMagickaCost(player), poeManaCost, g_gems.expectedMana));
             }
             NextGems(GemsStep::EquipWait);
             return true;
@@ -5855,31 +5844,29 @@ namespace SkyrimPoE::Runtime
                 auto* billedSpell = FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[g_gems.slot]);
                 const double billed = billedSpell ? billedSpell->CalculateMagickaCost(player) : -1.0;
 
+                // 엔진 청구액 0, DLL 청구 1회 + 금액 일치 + 실측 매지카 감소 == DLL 청구액.
+                const auto chargeDiag = ProxySpellRuntime::GetMagickaChargeDiagnostics();
+                const auto dllCharges = chargeDiag.chargeCount - g_gems.dllChargeCountBefore;
+                const double dllAmount = chargeDiag.lastChargedAmount;
+                const bool engineZero = billedSpell && billedSpell->data.costOverride == 0 && std::abs(billed) < 1e-4;
+                const bool dllOk = casts == 1 && dllCharges == 1 &&
+                    g_gems.expectedMana > 0.0 &&
+                    std::abs(dllAmount - g_gems.expectedMana) < 0.02 &&
+                    std::abs(paid - dllAmount) < 0.02;
                 if (g_gems.packageGeneration == 0) {
-                    // 세대 0: 엔진 청구액이 환산액과 정확히 일치하는지 판정한다(기존 > 0 판정 강화).
-                    const bool passed = casts == 1 && launched == 4 && g_gems.expectedMana > 0.0 &&
-                        std::abs(billed - g_gems.expectedMana) < 0.02;
-                    CheckGems(CheckId::SparkEquipped, passed, std::format(
-                        "hand casts={}, launches={}/4, engine-billed cost={:.4f}, expected converted={:.4f}, observed magicka change={:.4f}.",
-                        casts, launched, billed, g_gems.expectedMana, paid));
+                    CheckGems(CheckId::SparkEquipped, engineZero && dllOk && launched == 4, std::format(
+                        "handCasts={}, launches={}/4, engineCost={:.4f}, dllCharges={}, dllCharged={:.4f}, expectedConverted={:.4f}, observedMagickaDrop={:.4f}.",
+                        casts, launched, billed, dllCharges, dllAmount, g_gems.expectedMana, paid));
                     ReleaseGemsCastState();
                     g_session.completedNormally = true;
                     FinishAndScheduleQuit("세대 0 젬 시험을 마쳤습니다.");
                     break;
                 }
 
-                // 세대 1: 엔진 청구액 0, DLL 청구 1회 + 금액 일치 + 실측 매지카 감소 == DLL 청구액, 투사체 4개, 번개 피해.
-                const auto chargeDiag = ProxySpellRuntime::GetMagickaChargeDiagnostics();
-                const auto dllCharges = chargeDiag.chargeCount - g_gems.dllChargeCountBefore;
-                const double dllAmount = chargeDiag.lastChargedAmount;
-                const bool engineZero = billedSpell && billedSpell->data.costOverride == 0 && std::abs(billed) < 1e-4;
+                // 세대 1은 투사체 4개와 번개 피해도 본다.
                 CheckGems(CheckId::EngineCostZero, engineZero, std::format(
                     "costOverride={}, CalculateMagickaCost={:.4f} (기대 0).",
                     billedSpell ? billedSpell->data.costOverride : -1, billed));
-                const bool dllOk = casts == 1 && dllCharges == 1 &&
-                    g_gems.expectedMana > 0.0 &&
-                    std::abs(dllAmount - g_gems.expectedMana) < 0.02 &&
-                    std::abs(paid - dllAmount) < 0.02;
                 CheckGems(CheckId::DllManaBilled, dllOk, std::format(
                     "handCasts={}, dllCharges={}, dllCharged={:.4f}, expectedConverted={:.4f}, observedMagickaDrop={:.4f}.",
                     casts, dllCharges, dllAmount, g_gems.expectedMana, paid));
@@ -6462,11 +6449,11 @@ namespace SkyrimPoE::Runtime
         }
 
         // 연쇄 장면(SPR2) 경로 검사 값. 화염구는 표적 중심보다 약 20 앞(플레이어 쪽)에서 맞고(Gen1Trace: 표적 400 앞, 적중점 380),
-        // 연쇄 투사체는 그 적중점에서 Gen1PassClearance(산적 약 53)만큼 나간 자리에서 출발한다. 투사체 충돌 반경은 18
-        // (SPOE_Proj_Fireball CollisionRadius, houseCARL 확인)이라 양옆 광선은 반경 + 여유 12로 30만큼 떨어뜨린다.
+        // 연쇄 투사체는 그 적중점에서 Gen1PassClearance(산적 약 53)만큼 나간 자리에서 출발한다. 투사체 충돌 반경은 20
+        // (SPOE_Proj_Fireball CollisionRadius)이라 양옆 광선은 반경 + 여유 12로 32만큼 떨어뜨린다.
         constexpr float kSpellsChainImpactOffset = 20.0f;
         constexpr float kSpellsChainLaunchClearance = 50.0f;
-        constexpr float kSpellsChainPathHalfWidth = 30.0f;
+        constexpr float kSpellsChainPathHalfWidth = 32.0f;
 
         struct SpellsDirectionScore
         {
@@ -7233,13 +7220,13 @@ namespace SkyrimPoE::Runtime
                 }
                 case SpellsCheck::SupRapidCasting: {
                     // 시전 속도 증가는 더함이라 정확 배율이 0.15만큼 늘고(시전 속도 MORE가 없는 칸 기준),
-                    // 집중형 대리 주문의 연사 간격(EffectiveCastIntervalSec)이 새 배율로 줄고 chargeTime은 0(즉발)을 유지한다.
+                    // 대리 주문의 시전 간격(EffectiveCastIntervalSec)이 새 배율로 줄고, 준비는 우리가 재므로 엔진의 chargeTime은 0이다.
                     expect(nearRel(after.exactCastSpeedMult - before.exactCastSpeedMult, E::kRapidCastingIncPct / 100.0),
                         std::format("시전 속도 {} -> {}(기대 +{})", before.exactCastSpeedMult, after.exactCastSpeedMult,
                             E::kRapidCastingIncPct / 100.0));
                     const auto* def = g_dataPack ? g_dataPack->FindGem(std::string(plan.spellId), 1) : nullptr;
                     const double baseCast = def && def->castTime > 0.0 ? def->castTime : 0.65;
-                    const double wantInterval = std::clamp(baseCast / std::max(0.25, after.castSpeedMult), 0.12, 1.5);
+                    const double wantInterval = std::max(0.12, baseCast / std::max(0.25, after.castSpeedMult));
                     expect(proxy && std::abs(chargeAfter) < 1e-4f &&
                             std::abs(castIntervalAfter - wantInterval) < 1e-4 && castIntervalAfter < castIntervalBefore,
                         std::format("대리 주문 연사 간격 {:.4f} -> {:.4f}(기대 {:.4f}, chargeTime {:.2f})",
@@ -7568,6 +7555,8 @@ namespace SkyrimPoE::Runtime
                 const unsigned want = stats.FindDamageSource(1) ? stats.FindDamageSource(1)->projectileCount : 0u;
                 expect(want == 1u + static_cast<unsigned>(SpellsSupportExpect::kAdditionalProjectiles) && hit.launched == want,
                     std::format("첫 세대 발사 {}(계산 {}, 기대 {})", hit.launched, want, 1 + SpellsSupportExpect::kAdditionalProjectiles));
+                expect(primary && primary->targetHits == 1,
+                    std::format("한 번에 쏜 투사체 가운데 표적에 부딪힌 것 {}(기대 1)", primary ? primary->targetHits : 0u));
                 break;
             }
             case SpellJobKind::Echo: {
@@ -22567,7 +22556,7 @@ namespace SkyrimPoE::Runtime
 
                 // 검수 Major #1: 고체력(+2500) 표적 스키버를 소환해 화염구 5발에 즉사하지 않도록 보호
                 g_fTargetHandle = SpawnNpcInFrontOfPlayer(player, kEncSkeeverId, 260.0f, 0.0f, 2500.0f, true);
-                (void)ProxySpellRuntime::ExecuteHandCastSlot(6, true);
+                (void)ProxySpellRuntime::ExecuteHandCastSlot(6);
 
                 const bool msActivated = ProxySpellRuntime::ExecuteGuardPowerSlot(7);
                 const auto gsBefore = g_skillSystem ? g_skillSystem->GuardSnapshot() : Core::GuardShieldSnapshot{};

@@ -20,10 +20,12 @@
 #include "runtime/Addresses.h"
 #include "runtime/AilmentRuntime.h"
 #include "runtime/AutoTest.h"
+#include "runtime/BlastLight.h"
 #include "runtime/BowShotRuntime.h"
 #include "runtime/BowCombatRuntime.h"
 #include "runtime/CameraShake.h"
 #include "runtime/CameraHold.h"
+#include "runtime/CastShow.h"
 #include "runtime/CombatHooks.h"
 #include "runtime/CompanionActors.h"
 #include "runtime/CraftingRuntime.h"
@@ -44,6 +46,7 @@
 #include "runtime/MonsterRuntime.h"
 #include "runtime/ProjectileRuntime.h"
 #include "runtime/ProxySpellRuntime.h"
+#include "runtime/SkillCombo.h"
 #include "runtime/MetaRuntime.h"
 #include "runtime/BuffRuntime.h"
 #include "runtime/SandDiskRuntime.h"
@@ -506,6 +509,7 @@ namespace
             Runtime::BowShotRuntime::Install();
             Runtime::CameraHold::Enable();
         }
+        Runtime::SkillCombo::Install(&g_commandQueue, &g_dataPack);
         (void)Runtime::ProxySpellRuntime::Install(
             &g_commandQueue, &g_statEngine, &g_skillSystem, &g_dataPack, &g_config);
         Runtime::NativeSpellRuntime::Initialize(
@@ -526,6 +530,7 @@ namespace
         Runtime::MeleeReachRuntime::Install(&g_statEngine);
         Runtime::SummonLimitRuntime::Install(&g_statEngine);
         Runtime::BodyBend::Install();
+        Runtime::CastShow::Install();
         Runtime::BloodLossRuntime::Initialize(&g_statEngine, &g_dataPack);
         Runtime::RunicWardRuntime::Initialize(&g_statEngine);
         Runtime::InfusionRuntime::Initialize(&g_statEngine);
@@ -548,6 +553,7 @@ namespace
             Runtime::ProjectileRuntime::ResetOnRevert();
             Runtime::BowShotRuntime::Reset();
             Runtime::ProxySpellRuntime::ResetOnRevert();
+            Runtime::SkillCombo::Reset();
             Runtime::NativeSpellRuntime::ResetOnRevert();
             Runtime::MetaRuntime::ResetOnRevert();
             Runtime::BuffRuntime::ResetOnRevert();
@@ -572,6 +578,7 @@ namespace
             Runtime::SlowMoment::Reset();
             Runtime::HitImpact::Reset();
             Runtime::BodyLook::Reset();
+            Runtime::BlastLight::ResetSoon();
             Runtime::CompanionActors::Reset();
             Runtime::SkillCues::Reset();
             Runtime::SoundEffects::Reset();
@@ -597,6 +604,7 @@ namespace
                 Runtime::MonsterRuntime::Tick(dt, paused);
                 Runtime::AilmentRuntime::Tick(dt, paused);
                 Runtime::ProjectileRuntime::Tick(dt, paused);
+                Runtime::SkillCombo::Update(paused ? 0.0 : dt);
                 Runtime::ProxySpellRuntime::Tick(dt, paused);
                 Runtime::NativeSpellRuntime::Tick(dt, paused);
                 Runtime::MetaRuntime::Tick(dt, paused);
@@ -639,6 +647,7 @@ namespace
                 Runtime::SkillMotion::Reset();
                 Runtime::HitImpact::Reset();
                 Runtime::BodyLook::Reset();
+                Runtime::BlastLight::Reset();
                 Runtime::SkillCues::Reset();
             }
             if (!paused) Runtime::SkillMotion::Update(dt);
@@ -653,6 +662,7 @@ namespace
             Runtime::SkillCues::Update(dt, paused);
             Runtime::SoundEffects::Update(dt, paused);
             Runtime::ModelEffects::Update();
+            if (!paused) Runtime::BlastLight::Update(dt);
             Runtime::BodyLook::Update();
             Runtime::GridProvider::Tick();
             Runtime::UiBridge::Tick(main);

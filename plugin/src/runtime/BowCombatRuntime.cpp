@@ -26,6 +26,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillExecution.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCombo.h"
 
 #include <cmath>
 #include <random>
@@ -279,7 +280,9 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                 generation, run);
         };
         Core::BowShotSnapshot shot;
-        shot.input = Core::ResolveBowRelease(state.inputAssignments, state.slots, bolt, player->IsSneaking(),
+        // 다음 발사를 지정했으면 은신해도 저격이 앞서지 않는다.
+        const auto order = SkillCombo::TakeShot(state.inputAssignments);
+        shot.input = Core::ResolveBowRelease(order.assignments, state.slots, bolt, player->IsSneaking() && !order.chosen,
             [&](const auto& slot) { return Readiness(slot, stats.get()); }, *g_pack);
         if (!shot.input.slotIndex || shot.input.disabledReason != Core::InputDisabledReason::None)
             return nativeShot(!shot.input.slotIndex);
@@ -380,6 +383,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
                 release.drawnSec);
         auto rain = shot.rain;
         if (rain) rain->releasedAt = g_flightTimeSec;
+        const auto usedSlot = *shot.input.slotIndex;
         const auto id = g_shots.Begin(std::move(shot), g_flightTimeSec);
         if (!id) {
             lock.unlock();
@@ -389,6 +393,7 @@ namespace SkyrimPoE::Runtime::BowCombatRuntime
             rain->hailShot = id;
             rain->loadedBolts = g_hail.Reserve(id);
         }
+        SkillCombo::NoteShotForTest(usedSlot);
         return id;
     }
 

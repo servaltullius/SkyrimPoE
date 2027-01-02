@@ -53,6 +53,7 @@ namespace SkyrimPoE::Core
 
         // 5단계: 투사체·연쇄·분기·관통·반복·상태이상·손 시전 메타
         bool isHandCast = false;
+        std::uint8_t castHands = 0;  // 시전한 손. 비트 1은 왼손, 2는 오른손. 모르면 0
         std::uint8_t projectileCount = 1;
         std::uint8_t chainCount = 0;
         bool forkEnabled = false;

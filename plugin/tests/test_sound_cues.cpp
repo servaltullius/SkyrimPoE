@@ -73,11 +73,14 @@ POE_TEST("SoundScheduler_CrowdedCueKeepsTheNearestAndOthersStillPlay")
 POE_TEST("SoundScheduler_LoopFollowsTheNearestAndStopsWhenNotHeld")
 {
     SoundScheduler sounds;
-    sounds.Hold(SoundCue::GroundCold, { 500, 0, 0 });
-    sounds.Hold(SoundCue::GroundCold, { 50, 0, 0 });
-    sounds.Hold(SoundCue::IdleFire, { 700, 0, 0 });
+    sounds.Hold(SoundCue::GroundCold, { { 500, 0, 0 }, 1.0f });
+    sounds.Hold(SoundCue::GroundCold, { { 50, 0, 0 }, 0.5f });
+    sounds.Hold(SoundCue::IdleFire, { { 700, 0, 0 } });
     const auto frame = sounds.Advance(0.016, {});
-    POE_CHECK(frame.held[At(SoundCue::GroundCold)] && frame.held[At(SoundCue::GroundCold)]->x == 50.0f);
+    POE_CHECK(frame.held[At(SoundCue::GroundCold)] && frame.held[At(SoundCue::GroundCold)]->at.x == 50.0f);
+    // 크기도 가까운 쪽의 것을 따른다.
+    POE_CHECK(frame.held[At(SoundCue::GroundCold)]->volume == 0.5f);
+    POE_CHECK(frame.held[At(SoundCue::IdleFire)]->volume == 1.0f);
     POE_CHECK(frame.held[At(SoundCue::IdleFire)] && !frame.held[At(SoundCue::GroundFire)]);
     POE_CHECK(!sounds.Advance(0.016, {}).held[At(SoundCue::GroundCold)].has_value());
 }

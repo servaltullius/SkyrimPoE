@@ -5,13 +5,17 @@
 #include "runtime/TotemWorld.h"
 #include "runtime/Addresses.h"
 #include "runtime/PassiveRuntime.h"
+#include "core/CastClock.h"
 #include "core/PowerSkills.h"
 #include "core/WeaponPassives.h"
 #include "runtime/BuffRuntime.h"
+#include "runtime/CastShow.h"
 #include "runtime/CombatHooks.h"
+#include "runtime/CycloneRuntime.h"
 #include "runtime/ElementalFieldRuntime.h"
 #include "runtime/FieldSpellRuntime.h"
 #include "runtime/FormIds.h"
+#include "runtime/HandThrow.h"
 #include "runtime/MapDeviceRuntime.h"
 #include "runtime/NativeSpellRuntime.h"
 #include "runtime/ProjectileRuntime.h"
@@ -33,7 +37,6 @@
 #include <chrono>
 #include <cmath>
 #include <format>
-#include <limits>
 #include <mutex>
 #include <unordered_map>
 
@@ -102,6 +105,7 @@ namespace SkyrimPoE::Runtime
             std::atomic<std::uint64_t> lastToastMs{ 0 };
             std::atomic<bool> isSpellActive{ false };
             std::atomic<bool> isPowerActive{ false };
+            std::atomic<double> castWindupSec{ 0.325 };
             std::atomic<double> castIntervalSec{ 0.65 };
         };
 
@@ -117,6 +121,22 @@ namespace SkyrimPoE::Runtime
             std::optional<Core::ApprovedGemCast> gem;
         };
 
+        // 손마다 하나씩 준비하고 쏘는 주문. 자리는 HandBits의 값이다(왼손 1, 오른손 2, 그 밖의 자리 0).
+        constexpr std::size_t kOtherHand = 0, kLeftHand = 1, kRightHand = 2;
+        struct HandShot
+        {
+            Core::CastClock clock;
+            bool held = false;     // 앞의 갱신에 이 손의 주문을 누르고 있었다
+            bool engine = false;   // 그때 엔진도 시전하고 있었다
+            bool pressed = false;  // 엔진이 시전을 알렸고 아직 준비를 시작하지 않았다
+            bool refused = false;  // 쏘지 못했고 그 버튼을 아직 떼지 않았다. 뗄 때까지 다시 해 보지 않는다
+            // 누르거나 준비하는 동안만 뜻이 있다.
+            std::uint8_t slot = 0;
+            bool dualCast = false;
+            std::uint64_t generation = 0;
+            std::optional<Core::ApprovedGemCast> gem;  // 그때의 젬. 쏠 때까지 바뀌면 쏘지 않는다.
+        };
+
         Core::CommandQueue* g_queue = nullptr;
         Core::StatEngine* g_statEngine = nullptr;
         Core::SkillSystem* g_skillSystem = nullptr;
@@ -126,9 +146,10 @@ namespace SkyrimPoE::Runtime
         std::array<ProxySlotBinding, Core::kSkillSlotCount> g_bindings{};
         std::mutex g_authMutex;
         std::unordered_map<const RE::MagicCaster*, PendingCastAuth> g_pendingAuthByCaster;
-        std::unordered_map<const RE::MagicCaster*, double> g_casterNextCastSec;
+        std::array<HandShot, 3> g_shots;
         double g_unpausedClockSec = 0.0;
         std::atomic<std::uint64_t> g_handCastCount{ 0 };
+        std::atomic<std::uint64_t> g_dualCastCount{ 0 };
         std::atomic<std::uint64_t> g_guardActivationCount{ 0 };
         std::array<std::atomic<std::uint64_t>, Core::kSkillSlotCount> g_powerUses{}, g_slotCasts{}, g_castInstances{};
         std::atomic<std::uint64_t> g_dllMagickaChargeCount{ 0 };
@@ -184,6 +205,44 @@ namespace SkyrimPoE::Runtime
             return player && caster->GetCasterAsActor() == player;
         }
 
+        // TriggeredSpellCast::castHands. 파워나 다른 자리의 시전은 0이다.
+        std::uint8_t HandBits(const RE::MagicCaster* caster, bool dualCast)
+        {
+            if (dualCast) return 3;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player) return 0;
+            if (caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand)) return 1;
+            return caster == player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand) ? 2 : 0;
+        }
+
+        // 누른 순간의 젬이 아직 그 칸에 있고 계산도 그 젬의 것인가(세대 1).
+        bool StillEquipped(std::uint8_t slotIdx, const Core::ApprovedGemCast& approved)
+        {
+            const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+            if (!snap || snap->gemGeneration != 1 || SaveLoad::WorldGemGeneration() != 1 ||
+                slotIdx >= snap->slotStats.size() || MapDeviceRuntime::IsDeathEscapeInFlight()) return false;
+            const auto state = SaveLoad::GetStateCopy();
+            if (slotIdx >= state.slots.size()) return false;
+            const auto& saved = state.slots[slotIdx];
+            const auto& computed = snap->slotStats[slotIdx];
+            return saved.occupied && approved.Matches(saved.gem.instanceId, saved.gem.gemId, computed.gemInstanceId, computed.gemId);
+        }
+
+        // 이 칸의 주문이 겨눠야 하는 것을 겨누고 있는가. 알릴 까닭이 있으면 refusal에 적는다.
+        bool HasTarget(const Core::StatSnapshot& snap, const Core::SkillSlot& saved, std::uint8_t slotIdx,
+            const RE::NiPoint3& origin, const RE::NiPoint3& dir, std::string& refusal)
+        {
+            if (snap.gemGeneration == 1 && Core::IsElementalField(saved.gem.gemId) &&
+                (!std::isfinite(origin.x + origin.y + origin.z) || !std::isfinite(dir.x + dir.y + dir.z) ||
+                    !ElementalFieldRuntime::CanHandCast(snap, slotIdx, saved, origin, dir))) return false;
+            // 돌발은 터뜨릴 대상이 있어야 쓸 수 있다.
+            if (slotIdx < snap.slotStats.size() && snap.slotStats[slotIdx].ailmentBlast && !ProjectileRuntime::HasBlastTarget(origin, dir)) {
+                refusal = "동결·감전·점화된 적이나 서리 구체를 겨눠야 합니다.";
+                return false;
+            }
+            return true;
+        }
+
         void MaybeQueueCooldownNotice(std::uint64_t generation, std::uint8_t slotIdx, std::string msg)
         {
             // 메뉴 질의(MagicMenu/FavoritesMenu 등) 중에는 토스트 완전 억제 + 슬롯별 1초 스로틀
@@ -214,12 +273,6 @@ namespace SkyrimPoE::Runtime
                     l2.moltenShellBonusArmour = bonusArmour;
                 });
             }
-        }
-
-        // 지면 주문은 패시브 트리와 관계없이 설치 가능 여부를 확인한 다음 DLL에서 정산한다.
-        bool DefersSpellMagicka(const Core::StatSnapshot& stats, std::string_view id) noexcept
-        {
-            return stats.poe2Passives || (stats.gemGeneration == 1 && Core::IsElementalField(id));
         }
 
         double ReadDualCastMagickaMultiplier(bool dualCast)
@@ -368,7 +421,7 @@ namespace SkyrimPoE::Runtime
                     }
                 }
 
-                if (av && (isPower ? PayOnce(power, slotStat) : DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
+                if (av && (!isPower || PayOnce(power, slotStat))) {
                     const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
                     const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
                     const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
@@ -477,20 +530,23 @@ namespace SkyrimPoE::Runtime
                     return;
                 }
 
-                // 집중형(Concentration) 대리 주문: 누르는 즉시 1발 발사하되 시전 간격(castIntervalSec)보다
-                // 빠른 연타는 차단한다(누르고 있으면 Tick에서 간격 도달 시 자동 연사).
+                // 손 주문은 Tick이 누른 순간부터 준비하고 쏜다(결정 590). 엔진은 누르고 0.5초쯤 지나 여기에 온다.
+                // 그래서 누른 것을 Tick이 볼 수 없는 시전(다른 모드의 바로 시전, 시험)만 여기서 시작한다.
                 if (!isPower) {
-                    const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
                     std::scoped_lock lk(g_authMutex);
-                    const bool bypassThrottle = g_castTrace.load(std::memory_order_relaxed);
-                    auto& nextAllowed = g_casterNextCastSec[caster];
-                    if (!bypassThrottle && g_unpausedClockSec < nextAllowed) {
-                        return;
+                    auto& shot = g_shots[HandBits(caster, false)];
+                    if (g_castTrace.load(std::memory_order_relaxed)) shot.clock = {};  // 바로 시전하는 시험은 간격을 건너뛴다
+                    if (!shot.refused && shot.clock.Ready(g_unpausedClockSec)) {
+                        shot.pressed = true;
+                        shot.slot = slotIdx;
+                        shot.dualCast = dualCast;
+                        shot.generation = generation;
+                        shot.gem = approved;
                     }
-                    nextAllowed = g_unpausedClockSec + intervalSec;
+                    return;
                 }
 
-                // C-24: 시전 직후 시점의 조준 원점·방향·이중 시전 여부를 캡처해 주 갱신 이연 실행으로 전달
+                // C-24: 누른 순간의 조준 원점과 방향을 캡처해 주 갱신 이연 실행으로 전달
                 RE::NiPoint3 capturedOrigin{};
                 RE::NiPoint3 capturedDir{};
                 bool hasAim = false;
@@ -499,18 +555,8 @@ namespace SkyrimPoE::Runtime
                     hasAim = true;
                 }
 
-                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, dualCast, placement, approved]() {
-                    if (approved) {
-                        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
-                        if (!snap || snap->gemGeneration != 1 || SaveLoad::WorldGemGeneration() != 1 ||
-                            slotIdx >= snap->slotStats.size() || MapDeviceRuntime::IsDeathEscapeInFlight()) return;
-                        const auto state = SaveLoad::GetStateCopy();
-                        if (slotIdx >= state.slots.size()) return;
-                        const auto& saved = state.slots[slotIdx];
-                        const auto& computed = snap->slotStats[slotIdx];
-                        if (!saved.occupied || !approved->Matches(saved.gem.instanceId, saved.gem.gemId,
-                                computed.gemInstanceId, computed.gemId)) return;
-                    }
+                g_queue->EnqueueForGeneration(generation, [slotIdx, power, capturedOrigin, capturedDir, hasAim, placement, approved]() {
+                    if (approved && !StillEquipped(slotIdx, *approved)) return;
                     if (placement) {
                         if (hasAim) TotemRuntime::BeginPlacement(capturedOrigin, capturedDir);
                     } else if (power == Core::PowerKind::IronWard) {
@@ -519,14 +565,6 @@ namespace SkyrimPoE::Runtime
                         (void)ProxySpellRuntime::ExecuteGuardPowerSlot(slotIdx);
                     } else if (power != Core::PowerKind::None) {
                         (void)ProxySpellRuntime::ExecuteSkillPowerSlot(slotIdx, capturedOrigin, capturedDir);
-                    } else {
-                        // The queued cast checks the snapshot to select the passive tree's cost path.
-                        (void)ProxySpellRuntime::ExecuteHandCastSlot(
-                            slotIdx,
-                            false,
-                            hasAim ? &capturedOrigin : nullptr,
-                            hasAim ? &capturedDir : nullptr,
-                            dualCast);
                     }
                 });
             }
@@ -566,7 +604,7 @@ namespace SkyrimPoE::Runtime
         g_castTrace.store(enabled, std::memory_order_relaxed);
         if (enabled) {
             std::scoped_lock lk(g_authMutex);
-            g_casterNextCastSec.clear();
+            g_shots = {};
         }
         SKSE::log::info("ProxySpellRuntime trace: {}.", enabled ? "on" : "off");
     }
@@ -644,7 +682,6 @@ namespace SkyrimPoE::Runtime
         if (!snap || snap->gemGeneration != SaveLoad::WorldGemGeneration()) {
             return;
         }
-        const double baseSkyrimMaxMagicka = CombatHooks::GetBaseSkyrimMaxMagicka(player);
         const bool gen1 = snap->gemGeneration == 1;
         const bool testIronWard = gen1 && BuffRuntime::AllowsTestUnready();
         const auto findExecutableGem = [&](const Core::SkillSlot& slot) -> const Core::SkillEffectDefinition* {
@@ -688,18 +725,13 @@ namespace SkyrimPoE::Runtime
                     }
                     sp->fullName = dispName.c_str();
 
-                    std::int32_t skyrimCost = 0;
-                    if (!DefersSpellMagicka(*snap, def->id) && !snap->bloodMagic && sstat.poeManaCost > 0.0) {
-                        const auto ms = Core::ComputeMagickaScaling(
-                            baseSkyrimMaxMagicka, snap->poeMaxMana, sstat.poeManaCost, snap->expectedPoeMana);
-                        skyrimCost = static_cast<std::int32_t>(std::max<long long>(0LL, std::llround(ms.skyrimSkillCost)));
-                    }
-                    sp->data.costOverride = skyrimCost;
+                    // 비용은 쏘는 순간에 ExecuteHandCastSlot이 낸다. 준비를 시작하면 엔진은 제 시전을 접으므로 비용을 맡길 수 없다.
+                    sp->data.costOverride = 0;
                     sp->data.flags.set(RE::SpellItem::SpellFlag::kCostOverride);
-                    const double baseCast = (def->castTime > 0.0) ? def->castTime : 0.65;
-                    const double intervalSec = std::clamp(baseCast / std::max(0.25, sstat.castSpeedMult), 0.12, 1.5);
-                    g_bindings[i].castIntervalSec.store(intervalSec, std::memory_order_release);
-                    // 집중형(Concentration) 대리 주문: 차징 대기 0초 즉발, 연사 간격은 castIntervalSec로 제어.
+                    const auto timing = Core::CastTimingFor(def->id, def->castTime, sstat.castSpeedMult);
+                    g_bindings[i].castWindupSec.store(timing.windup, std::memory_order_release);
+                    g_bindings[i].castIntervalSec.store(timing.interval, std::memory_order_release);
+                    // 집중형(Concentration) 대리 주문은 엔진의 준비 시간을 쓰지 않는다. 준비와 간격은 Core::CastClock이 잰다.
                     sp->data.chargeTime = 0.0f;
 
                     if (!player->HasSpell(sp)) {
@@ -746,10 +778,10 @@ namespace SkyrimPoE::Runtime
 
     bool ProxySpellRuntime::ExecuteHandCastSlot(
         std::uint8_t slotIndex,
-        bool chargeMagicka,
         const RE::NiPoint3* capturedOrigin,
         const RE::NiPoint3* capturedDir,
-        bool dualCast)
+        bool dualCast,
+        std::uint8_t castHands)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (MapDeviceRuntime::IsUninstallCleanupActive() ||
@@ -780,15 +812,9 @@ namespace SkyrimPoE::Runtime
         } else {
             ProjectileRuntime::ComputePlayerAim(player, origin, dir);
         }
-        // TryBuildHandCastSpell은 성공 즉시 재사용 대기를 시작한다. 첫 시전과 연사 모두 여기서 먼저 거절한다.
-        if (gemGeneration == 1 && Core::IsElementalField(saved.gem.gemId) &&
-            (!std::isfinite(origin.x + origin.y + origin.z) || !std::isfinite(dir.x + dir.y + dir.z) ||
-                !ElementalFieldRuntime::CanHandCast(*snap, slotIndex, saved, origin, dir))) return false;
-
-        // 돌발은 터뜨릴 대상이 있어야 쓸 수 있다. 마나를 내기 전에 막는다.
-        if (slotIndex < snap->slotStats.size() && snap->slotStats[slotIndex].ailmentBlast &&
-            !ProjectileRuntime::HasBlastTarget(origin, dir)) {
-            RE::SendHUDMessage::ShowHUDMessage("동결·감전·점화된 적이나 서리 구체를 겨눠야 합니다.");
+        // TryBuildHandCastSpell은 성공 즉시 재사용 대기를 시작하고 마나를 낸다. 준비하는 동안 겨눌 것이 없어졌으면 그 전에 막는다.
+        if (std::string refusal; !HasTarget(*snap, saved, slotIndex, origin, dir, refusal)) {
+            if (!refusal.empty()) RE::SendHUDMessage::ShowHUDMessage(refusal.c_str());
             return false;
         }
 
@@ -799,16 +825,14 @@ namespace SkyrimPoE::Runtime
         const double curHp = av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player);
         const double maxHp = std::max(1.0, static_cast<double>(av->GetPermanentActorValue(RE::ActorValue::kHealth)));
 
-        const bool deferred = DefersSpellMagicka(*snap, saved.gem.gemId);
-        const bool payMagicka = chargeMagicka || deferred;
-        const double checkMag = payMagicka ? curMag : std::numeric_limits<double>::max();
-        const double manaMultiplier = ReadDualCastMagickaMultiplier(deferred && dualCast);
+        const double manaMultiplier = ReadDualCastMagickaMultiplier(dualCast);
         auto castOpt = g_skillSystem->TryBuildHandCastSpell(
-            slotIndex, *snap, st.slots, checkMag, baseMaxMag, *g_dataPack, *g_config, curHp, maxHp, manaMultiplier);
+            slotIndex, *snap, st.slots, curMag, baseMaxMag, *g_dataPack, *g_config, curHp, maxHp, manaMultiplier);
         if (!castOpt.has_value()) {
             return false;
         }
 
+        castOpt->castHands = castHands;
         const auto* usedSpell = g_dataPack->FindGem(castOpt->gemId, snap->gemGeneration);
         const auto castGeneration = CombatHooks::CombatGeneration();
         const bool deferRecord = Core::DeferProxySpellRecord(snap->passiveAilments.choiceRules,
@@ -816,7 +840,7 @@ namespace SkyrimPoE::Runtime
         if (!deferRecord) PassiveRuntime::RecordSpell(castOpt->gemId, castGeneration);
         if (const double power = PassiveRuntime::ConsumePowerForSpell(*snap, PassiveRuntime::SpellSource::Proxy); power != 1.0)
             Core::ScaleGen1Cast(castOpt->gen1, power, 1.0);
-        // C-24: 이중 시전(양손 합동 시전) 시 엔진 매지카 이중 소모에 대응해 피해 1.5배·범위 1.15배 반영
+        // C-24: 이중 시전은 매지카를 더 내는 만큼 피해 1.5배·범위 1.15배다
         if (dualCast) {
             constexpr double kDualCastDamageMult = 1.5;
             Core::DamageTypeValues multipliers;
@@ -833,7 +857,7 @@ namespace SkyrimPoE::Runtime
             if (cost > 0.0) av->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage,
                 RE::ActorValue::kHealth, -static_cast<float>(cost));
         }
-        if (payMagicka && castOpt->skyrimMagickaCost > 0.0) {
+        if (castOpt->skyrimMagickaCost > 0.0) {
             const float charged = static_cast<float>(castOpt->skyrimMagickaCost);
             CombatHooks::SpendMagicka(*av, castOpt->skyrimMagickaCost);
             g_lastDllMagickaCharge.store(static_cast<double>(charged), std::memory_order_relaxed);
@@ -851,6 +875,7 @@ namespace SkyrimPoE::Runtime
                 g_slotCasts[slotIndex].fetch_add(1, std::memory_order_release);
             }
             g_handCastCount.fetch_add(1, std::memory_order_relaxed);
+            if (dualCast) g_dualCastCount.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
         return false;
@@ -901,6 +926,40 @@ namespace SkyrimPoE::Runtime
         SkillExecution::SpawnHarmlessVfx(player->GetPosition(), FormIds::kVfxFireBurst);
         g_guardActivationCount.fetch_add(1, std::memory_order_relaxed);
         return true;
+    }
+
+    std::optional<std::uint8_t> ProxySpellRuntime::PowerSlotOf(const RE::TESForm* power) noexcept
+    {
+        for (std::size_t i = 0; power && i < g_bindings.size(); ++i)
+            if (g_bindings[i].proxyPower == power) return static_cast<std::uint8_t>(i);
+        return std::nullopt;
+    }
+
+    std::string ProxySpellRuntime::GemName(std::string_view gemId)
+    {
+        const auto* def = g_dataPack ? g_dataPack->FindGem(std::string(gemId), SaveLoad::WorldGemGeneration()) : nullptr;
+        return ResolveGemDisplayName(gemId, def ? std::string_view(def->name) : gemId);
+    }
+
+    bool ProxySpellRuntime::UsePowerSlot(std::uint8_t slotIndex)
+    {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto snap = g_statEngine ? g_statEngine->GetSnapshot() : nullptr;
+        if (!player || !snap || slotIndex >= snap->slotStats.size()) return false;
+        const auto kind = Core::PowerKindOf(snap->slotStats[slotIndex].gemId);
+        if (kind == Core::PowerKind::None) return false;
+        if (kind == Core::PowerKind::IronWard) return BuffRuntime::ReleaseIronWard(slotIndex);
+        const auto& stats = snap->slotStats[slotIndex];
+        // 재사용 대기가 남았으면 남은 시간을 알리는 쪽이 먼저다.
+        if (g_skillSystem && g_skillSystem->RemainingCooldown(stats.gemInstanceId) <= 0.0) {
+            if (const auto why = CheckPower(kind, slotIndex, *snap); !why.empty()) {
+                RE::SendHUDMessage::ShowHUDMessage(why.c_str());
+                return false;
+            }
+        }
+        RE::NiPoint3 origin{}, dir{};
+        ProjectileRuntime::ComputePlayerAim(player, origin, dir);
+        return ExecuteSkillPowerSlot(slotIndex, origin, dir);
     }
 
     bool ProxySpellRuntime::ExecuteSkillPowerSlot(std::uint8_t slotIndex, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir)
@@ -957,10 +1016,291 @@ namespace SkyrimPoE::Runtime
         return true;
     }
 
+    namespace
+    {
+        // 이 칸의 주문을 left초 뒤에 쏠 수 있는가. 쏠 수 없고 알릴 까닭이 있으면 refusal에 적는다.
+        bool CanShoot(RE::PlayerCharacter& player, const Core::StatSnapshot& snap, std::uint8_t slotIdx, bool dualCast, double left,
+            std::string& refusal)
+        {
+            const auto gemGeneration = SaveLoad::WorldGemGeneration();
+            if (snap.gemGeneration != gemGeneration || !g_bindings[slotIdx].isSpellActive.load(std::memory_order_acquire)) return false;
+            const auto& stats = snap.slotStats[slotIdx];
+            if (stats.gemId.empty()) return false;
+            if (gemGeneration != 0 && (!Core::GemForms::ClassifyUse(gemGeneration, stats.gemId).execute ||
+                !ProjectileRuntime::HasSpellDelivery(gemGeneration, stats.gemId))) return false;
+            if (g_config->enforceGemRequirements && !stats.requirementMet) {
+                refusal = POE_MOD_TITLE ": 스킬 젬 요구치를 충족하지 못했습니다.";
+                return false;
+            }
+            if (const double cooldown = g_skillSystem->RemainingCooldown(stats.gemInstanceId); cooldown > std::max(0.0, left)) {
+                refusal = std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", cooldown);
+                return false;
+            }
+            auto* av = player.AsActorValueOwner();
+            if (!av) return false;
+            const auto cost = Core::ComputeSkillResourceCost(stats, snap, CombatHooks::GetBaseSkyrimMaxMagicka(&player),
+                av->GetPermanentActorValue(RE::ActorValue::kHealth), ReadDualCastMagickaMultiplier(dualCast));
+            if (!cost.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(snap, &player))) {
+                refusal = POE_MOD_TITLE ": 생명력이 부족합니다.";
+                return false;
+            }
+            if (!cost.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
+                refusal = POE_MOD_TITLE ": 매지카가 부족합니다.";
+                return false;
+            }
+            return true;
+        }
+
+        // 누른 손이 비틀거리거나, 무기를 넣거나, 다른 주문을 들었다.
+        bool Broken(const RE::PlayerCharacter& player, std::size_t hand, const HandShot& shot)
+        {
+            if (shot.generation != g_queue->CurrentGeneration() || player.IsStaggering()) return true;
+            if (hand == kOtherHand) return false;
+            const auto* state = player.AsActorState();
+            if (!state || !state->IsWeaponDrawn()) return true;
+            // 모아 쓰는 시전은 두 손이 모두 그 주문을 들고 있어야 한다.
+            const auto holds = [&](bool left) { return player.GetEquippedObject(left) == g_bindings[shot.slot].proxySpell; };
+            return shot.dualCast ? !holds(true) || !holds(false) : !holds(hand == kLeftHand);
+        }
+
+        struct Press
+        {
+            std::optional<std::uint8_t> slot;  // 이 손으로 누르고 있는 우리 주문의 칸
+            bool engine = false;               // 엔진이 시전하고 있다
+        };
+
+        // 이 손으로 우리 주문을 누르고 있는가. 엔진은 누른 순간에 단계를 kNone에서 올리고 손 드는 동작이 끝나야 kCasting으로 간다.
+        // 우리가 준비를 시작하며 팔을 들면 엔진은 두 손의 시전을 모두 접고 다른 손을 새로 눌러도 시전하지 않는다.
+        // 그래서 누르기 시작한 뒤나 다른 손이 우리 주문을 쓰는 동안(busy)에는 버튼을 본다.
+        Press PressOf(const RE::PlayerCharacter& player, const RE::MagicCaster& caster, bool left, bool test, const HandShot& before, bool busy)
+        {
+            if (before.refused && CycloneRuntime::AttackButtonHeld(left)) return {};
+            using State = RE::MagicCaster::State;
+            const auto slotOf = [](const RE::TESForm* spell) -> std::optional<std::uint8_t> {
+                std::uint8_t slot = 0;
+                bool isPower = false;
+                if (!spell || !MatchProxyForm(spell->As<RE::MagicItem>(), slot, isPower) || isPower) return std::nullopt;
+                return slot;
+            };
+            const auto state = caster.state.get();
+            const auto* equipped = player.GetEquippedObject(left);
+            Press out;
+            if (test ? state == State::kCasting : state != State::kNone && state <= State::kCasting)
+                out.slot = slotOf(caster.currentSpell ? caster.currentSpell : equipped);
+            out.engine = out.slot.has_value();
+            if (out.slot || test || !(before.held || busy) || !CycloneRuntime::AttackButtonHeld(left)) return out;
+            // 게임을 멈추지 않는 메뉴를 누르는 버튼은 시전이 아니다.
+            const auto* controls = RE::ControlMap::GetSingleton();
+            const auto* contexts = controls ? &controls->GetRuntimeData().contextPriorityStack : nullptr;
+            if (!contexts || contexts->empty() || contexts->back() != RE::UserEvents::INPUT_CONTEXT_ID::kGameplay) return out;
+            const auto* body = player.AsActorState();
+            if (const auto slot = slotOf(equipped); (!before.held || slot == before.slot) && body && body->IsWeaponDrawn()) out.slot = slot;
+            return out;
+        }
+
+        // 두 손에 같은 주문을 들었을 때 이중 시전 퍽이 모아 쓰게 해 주는가
+        bool CanDualCast(RE::PlayerCharacter& player, std::uint8_t slot)
+        {
+            float can = 0.0f;
+            RE::BGSEntryPoint::HandleEntryPoint(RE::BGSEntryPoint::ENTRY_POINT::kCanDualCastSpell, &player, g_bindings[slot].proxySpell, &can);
+            return can > 0.0f;
+        }
+
+        // 손마다 준비를 시작하고, 팔을 움직이고, 때가 되면 쏜다. 누르고 있으면 시전 시간마다 되풀이한다.
+        void TickHandCasts()
+        {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            auto* ui = RE::UI::GetSingleton();
+            const auto snap = g_statEngine->GetSnapshot();
+            if (!player || !snap || (ui && ui->GameIsPaused())) return;
+            const auto change = [](std::size_t hand, auto&& what) {
+                std::scoped_lock lk(g_authMutex);
+                what(g_shots[hand], g_unpausedClockSec);
+            };
+            const auto armOf = [](std::size_t hand) { return hand == kLeftHand ? HandThrow::Hand::Left : HandThrow::Hand::Right; };
+            const auto stop = [&](std::size_t hand) {
+                change(hand, [](HandShot& live, double now) {
+                    live.pressed = false;
+                    live.clock.Cancel(now);
+                });
+                if (hand != kOtherHand) HandThrow::Drop(armOf(hand));
+                CastShow::End(hand);
+            };
+            const auto* controls = RE::ControlMap::GetSingleton();
+            if (!player->Is3DLoaded() || player->IsDead() || player->IsInKillMove() || player->IsInRagdollState() ||
+                (controls && !controls->IsFightingControlsEnabled())) {
+                for (const auto hand : { kRightHand, kLeftHand, kOtherHand }) {
+                    change(hand, [](HandShot& live, double) { live.held = false; });
+                    stop(hand);
+                }
+                HandThrow::Drop(HandThrow::Hand::Both);
+                HandThrow::Unpose(*player);
+                return;
+            }
+
+            const bool test = g_castTrace.load(std::memory_order_relaxed);
+            std::array<RE::MagicCaster*, 3> casters{};
+            std::array<Press, 3> presses;
+            std::array<HandShot, 3> befores;
+            for (const auto hand : { kRightHand, kLeftHand }) {
+                casters[hand] = player->GetMagicCaster(hand == kLeftHand ?
+                    RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand);
+                change(hand, [&](const HandShot& live, double) { befores[hand] = live; });
+                if (casters[hand]) presses[hand] = PressOf(*player, *casters[hand], hand == kLeftHand, test, befores[hand], befores[hand].clock.Winding());
+            }
+            for (const auto hand : { kRightHand, kLeftHand }) {
+                const auto& before = befores[hand];
+                const auto other = hand == kLeftHand ? kRightHand : kLeftHand;
+                if (casters[hand] && !presses[hand].slot && (presses[other].slot || befores[other].clock.Winding()))
+                    presses[hand] = PressOf(*player, *casters[hand], hand == kLeftHand, test, before, true);
+                const auto& press = presses[hand];
+                // 엔진은 제 시전을 끝내면서 팔을 내린다. 우리 시전은 이어지므로 다시 든다.
+                if (before.engine && !press.engine) {
+                    HandThrow::LetGo(armOf(hand));
+                    HandThrow::LetGo(HandThrow::Hand::Both);
+                }
+                change(hand, [&](HandShot& live, double) {
+                    live.held = press.slot.has_value();
+                    live.refused = live.refused && CycloneRuntime::AttackButtonHeld(hand == kLeftHand);
+                    live.engine = press.engine;
+                    if (press.slot && !live.pressed && !live.clock.Winding()) live.slot = *press.slot;
+                });
+            }
+            // 비틀거리면 준비가 끊기고, 계속 누르고 있으면 몸을 가눈 뒤에 다시 준비한다.
+            const bool staggering = player->IsStaggering();
+            const auto& right = presses[kRightHand].slot;
+            const auto& left = presses[kLeftHand].slot;
+            const bool dualNow = !staggering && right && right == left &&
+                (casters[kRightHand]->GetIsDualCasting() || CanDualCast(*player, *right));
+            if (dualNow) {
+                // 두 손을 꼭 같은 때에 누르지 않아도 쏘기 전에 모으면 이중 시전이다. 먼저 시작한 손의 준비를 잇고 오른손이 맡는다.
+                bool moved = false;
+                {
+                    std::scoped_lock lk(g_authMutex);
+                    auto& lead = g_shots[kRightHand];
+                    auto& other = g_shots[kLeftHand];
+                    moved = other.clock.Winding() && !lead.clock.Winding() && !lead.pressed;
+                    if (moved) std::swap(lead, other);
+                    if (lead.clock.Winding()) lead.dualCast = true;
+                }
+                // 이미 나온 냉기와 소리를 처음부터 되풀이하지 않게 어디까지 보였는지도 함께 옮긴다.
+                if (moved) CastShow::Move(kLeftHand, kRightHand);
+            }
+
+            bool rightIsDual = false;
+            for (const auto hand : { kRightHand, kLeftHand, kOtherHand }) {
+                const bool holding = presses[hand].slot && !staggering;
+                HandShot shot;
+                double now = 0.0;
+                const auto read = [&] { change(hand, [&](const HandShot& live, double clock) { shot = live; now = clock; }); };
+                read();
+                if ((shot.pressed || shot.clock.Winding()) && Broken(*player, hand, shot)) {
+                    stop(hand);
+                    read();
+                }
+                // 눌렀다 바로 놓아도 시작한 시전은 끝까지 간다.
+                const bool begun = shot.pressed || shot.clock.Winding();
+                const bool dualCast = begun ? shot.dualCast : dualNow;
+                if ((!begun && !holding) || (hand == kLeftHand && rightIsDual)) {
+                    stop(hand);
+                    continue;
+                }
+                if (hand == kRightHand) rightIsDual = dualCast;
+                const std::uint8_t slotIdx = begun ? shot.slot : *presses[hand].slot;
+                const auto hands = hand != kOtherHand && dualCast ? std::uint8_t{ 3 } : static_cast<std::uint8_t>(hand);
+                const auto arm = hand == kRightHand && dualCast ? HandThrow::Hand::Both : armOf(hand);
+                if (arm == HandThrow::Hand::Both) HandThrow::Drop(HandThrow::Hand::Right);
+
+                const Core::CastTiming timing{ test ? 0.0 : g_bindings[slotIdx].castWindupSec.load(std::memory_order_acquire),
+                    g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire) };
+                const double next = shot.clock.NextShot(now, timing.windup);
+                std::string refusal;
+                bool able = CanShoot(*player, *snap, slotIdx, dualCast, next - now, refusal);
+                const bool starting = shot.clock.Ready(now);
+                RE::NiPoint3 origin{}, dir{};
+                if (starting || shot.clock.Due(now)) ProjectileRuntime::ComputePlayerAim(player, origin, dir);
+                if (able && starting) {
+                    // 겨눌 것이 없으면 준비도 시작하지 않는다.
+                    const auto state = SaveLoad::GetStateCopy();
+                    able = slotIdx < state.slots.size() && HasTarget(*snap, state.slots[slotIdx], slotIdx, origin, dir, refusal);
+                }
+                if (starting && able) {
+                    change(hand, [&](HandShot& live, double at) {
+                        (void)live.clock.Begin(at, timing);
+                        live.pressed = false;
+                        if (begun) return;
+                        live.slot = slotIdx;
+                        live.dualCast = dualCast;
+                        live.generation = g_queue->CurrentGeneration();
+                        live.gem.reset();
+                        if (snap->gemGeneration == 1)
+                            live.gem = Core::ApprovedGemCast{ snap->slotStats[slotIdx].gemInstanceId, Core::PowerKind::None };
+                    });
+                    read();
+                }
+
+                // 이 시전에 쓰는 손마다 엔진의 시전을 끝낸다.
+                const auto endEngineCast = [&] {
+                    bool ended = false;
+                    for (const auto used : { kRightHand, kLeftHand }) {
+                        if (!presses[used].engine || (used != hand && !(dualCast && hand != kOtherHand))) continue;
+                        casters[used]->InterruptCast(false);
+                        ended = true;
+                    }
+                    return ended;
+                };
+                // 엔진의 시전 동작이 우리 팔을 덮지 않게 준비를 시작할 때 끝내고, 팔은 다음 갱신부터 든다.
+                const bool settling = starting && able && !test && endEngineCast();
+                // 나가지 않을 시전에는 팔을 내지르지 않는다.
+                if (hand != kOtherHand && !settling) {
+                    if (!able) HandThrow::Drop(arm);
+                    else HandThrow::Follow(*player, arm, now, shot.clock.NextShot(now, timing.windup), shot.clock.Serial(), shot.clock.Winding());
+                }
+                if (able && shot.clock.Winding())
+                    CastShow::Follow(*player, hand, hands, snap->slotStats[slotIdx].gemId, shot.clock.Serial(), shot.clock.Progress(now));
+                else
+                    CastShow::End(hand);
+                const bool due = shot.clock.Due(now);
+                if (!due && (able || !starting)) continue;
+
+                CastShow::End(hand);
+                if (due && able && (!shot.gem || StillEquipped(slotIdx, *shot.gem)) &&
+                    ProxySpellRuntime::ExecuteHandCastSlot(slotIdx, &origin, &dir, dualCast, hands)) {
+                    std::scoped_lock lk(g_authMutex);
+                    g_shots[hand].clock.Released();
+                    // 모아 쓴 시전은 두 손의 시간을 함께 쓴다.
+                    if (arm == HandThrow::Hand::Both) g_shots[kLeftHand].clock = g_shots[kRightHand].clock;
+                    continue;
+                }
+                if (!refusal.empty()) MaybeQueueCooldownNotice(g_queue->CurrentGeneration(), slotIdx, std::move(refusal));
+                // 쏠 수 없으면 누르던 것을 놓은 것으로 친다. 다시 누르면 다시 해 본다.
+                (void)endEngineCast();
+                for (const auto used : { kRightHand, kLeftHand })
+                    if (used == hand || (dualCast && hand != kOtherHand)) change(used, [](HandShot& live, double) { live.held = false, live.refused = true; });
+                change(hand, [](HandShot& live, double at) {
+                    live.pressed = false;
+                    live.clock.Refused(at);
+                });
+            }
+            if (!rightIsDual) HandThrow::Drop(HandThrow::Hand::Both);
+            // 누르고 있는 원본 주문의 손은 엔진이 맡는다.
+            const auto engineCasts = [&](std::size_t hand) {
+                return casters[hand] && !presses[hand].slot && casters[hand]->state != RE::MagicCaster::State::kNone;
+            };
+            double now = 0.0;
+            change(kRightHand, [&](const HandShot&, double clock) { now = clock; });
+            HandThrow::Pose(*player, now, engineCasts(kRightHand), engineCasts(kLeftHand));
+        }
+    }
+
     void ProxySpellRuntime::Tick(double deltaSec, bool gamePaused)
     {
         if (!gamePaused && std::isfinite(deltaSec) && deltaSec > 0.0) {
             std::scoped_lock lk(g_authMutex);
+            auto& right = g_shots[kRightHand];
+            auto& left = g_shots[kLeftHand];
+            // 모아 쓰는 시전은 두 손이 하나를 쏘므로 늦추지 않는다.
+            if (!(right.dualCast && right.clock.Busy(g_unpausedClockSec))) Core::ShareCasting(right.clock, left.clock, g_unpausedClockSec, deltaSec);
             g_unpausedClockSec += deltaSec;
         }
 
@@ -975,118 +1315,7 @@ namespace SkyrimPoE::Runtime
             }
         }
 
-        // 집중형(Concentration) 대리 주문 꾹 누름 자동 연사: PoE 시전 속도(castIntervalSec)마다 발사
-        if (!gamePaused && !MapDeviceRuntime::IsUninstallCleanupActive() && g_statEngine && g_skillSystem && g_config) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            auto* ui = RE::UI::GetSingleton();
-            auto* controls = RE::ControlMap::GetSingleton();
-            const bool canCastNow = player && player->Is3DLoaded() && !player->IsDead() &&
-                !player->IsInKillMove() && !player->IsInRagdollState() &&
-                (!ui || !ui->GameIsPaused()) &&
-                (!controls || controls->IsFightingControlsEnabled());
-            if (canCastNow) {
-                auto* rightCaster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
-                auto* leftCaster = player->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand);
-                const auto isHoldingProxySpell = [](RE::MagicCaster* c, std::uint8_t& outSlot) -> bool {
-                    if (!c || c->state != RE::MagicCaster::State::kCasting || !c->currentSpell) {
-                        return false;
-                    }
-                    bool isPower = false;
-                    return MatchProxyForm(c->currentSpell, outSlot, isPower) && !isPower;
-                };
-                std::uint8_t rightSlot = 0;
-                const bool rightHoldingDual = isHoldingProxySpell(rightCaster, rightSlot) && rightCaster->GetIsDualCasting();
-
-                const std::array<RE::MagicCaster*, 2> hands = { rightCaster, leftCaster };
-                for (RE::MagicCaster* caster : hands) {
-                    std::uint8_t slotIdx = 0;
-                    if (!isHoldingProxySpell(caster, slotIdx)) {
-                        continue;
-                    }
-                    const bool dualCast = caster->GetIsDualCasting();
-                    if (caster == leftCaster && dualCast && rightHoldingDual) {
-                        continue;
-                    }
-
-                    double nowSec = 0.0;
-                    double nextAllowedSec = 0.0;
-                    {
-                        std::scoped_lock lk(g_authMutex);
-                        nowSec = g_unpausedClockSec;
-                        auto it = g_casterNextCastSec.find(caster);
-                        if (it != g_casterNextCastSec.end()) {
-                            nextAllowedSec = it->second;
-                        }
-                    }
-                    if (nowSec < nextAllowedSec) {
-                        continue;
-                    }
-
-                    const auto snap = g_statEngine->GetSnapshot();
-                    const auto gemGeneration = SaveLoad::WorldGemGeneration();
-                    const auto queueGen = g_queue ? g_queue->CurrentGeneration() : 0;
-                    bool keepCasting = snap && snap->gemGeneration == gemGeneration &&
-                        g_bindings[slotIdx].isSpellActive.load(std::memory_order_acquire);
-                    if (keepCasting) {
-                        const auto& slotStat = snap->slotStats[slotIdx];
-                        if (slotStat.gemId.empty()) {
-                            keepCasting = false;
-                        } else if (gemGeneration != 0) {
-                            const auto use = Core::GemForms::ClassifyUse(gemGeneration, slotStat.gemId);
-                            if (!use.execute || !ProjectileRuntime::HasSpellDelivery(gemGeneration, slotStat.gemId)) {
-                                keepCasting = false;
-                            }
-                        }
-                        if (keepCasting && g_config->enforceGemRequirements && !slotStat.requirementMet) {
-                            MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 스킬 젬 요구치를 충족하지 못했습니다.");
-                            keepCasting = false;
-                        }
-                        if (keepCasting) {
-                            const double remCd = g_skillSystem->RemainingCooldown(slotStat.gemInstanceId);
-                            if (remCd > 0.0) {
-                                MaybeQueueCooldownNotice(queueGen, slotIdx,
-                                    std::format(POE_MOD_TITLE ": 스킬 재사용 대기 ({:.1f}초)", remCd));
-                                keepCasting = false;
-                            }
-                        }
-                        if (keepCasting && (DefersSpellMagicka(*snap, slotStat.gemId) || snap->bloodMagic)) {
-                            if (auto* av = player->AsActorValueOwner()) {
-                                const double maxHp = av->GetPermanentActorValue(RE::ActorValue::kHealth);
-                                const double baseMaxMag = CombatHooks::GetBaseSkyrimMaxMagicka(player);
-                                const auto costs = Core::ComputeSkillResourceCost(slotStat, *snap, baseMaxMag, maxHp,
-                                    ReadDualCastMagickaMultiplier(dualCast));
-                                if (!costs.CanPayHealth(av->GetActorValue(RE::ActorValue::kHealth) + PassiveRuntime::OverflowLife(*snap, player))) {
-                                    MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 생명력이 부족합니다.");
-                                    keepCasting = false;
-                                } else if (!costs.CanPayMagicka(CombatHooks::SpendableMagicka(*av))) {
-                                    MaybeQueueCooldownNotice(queueGen, slotIdx, POE_MOD_TITLE ": 매지카가 부족합니다.");
-                                    keepCasting = false;
-                                }
-                            }
-                        }
-                    }
-
-                    if (!keepCasting) {
-                        caster->InterruptCast(false);
-                        std::scoped_lock lk(g_authMutex);
-                        g_casterNextCastSec[caster] = g_unpausedClockSec + 0.20;
-                        continue;
-                    }
-
-                    RE::NiPoint3 origin{}, dir{};
-                    ProjectileRuntime::ComputePlayerAim(player, origin, dir);
-                    if (ExecuteHandCastSlot(slotIdx, false, &origin, &dir, dualCast)) {
-                        const double intervalSec = g_bindings[slotIdx].castIntervalSec.load(std::memory_order_acquire);
-                        std::scoped_lock lk(g_authMutex);
-                        g_casterNextCastSec[caster] = g_unpausedClockSec + intervalSec;
-                    } else {
-                        caster->InterruptCast(false);
-                        std::scoped_lock lk(g_authMutex);
-                        g_casterNextCastSec[caster] = g_unpausedClockSec + 0.20;
-                    }
-                }
-            }
-        }
+        if (!gamePaused && !MapDeviceRuntime::IsUninstallCleanupActive() && g_queue && g_statEngine && g_skillSystem && g_config) TickHandCasts();
 
         if (!g_skillSystem) return;
         const auto tickRes = g_skillSystem->TickGuardShield(deltaSec, gamePaused);
@@ -1106,6 +1335,8 @@ namespace SkyrimPoE::Runtime
     {
         return g_handCastCount.load(std::memory_order_relaxed);
     }
+
+    std::uint64_t ProxySpellRuntime::DualCastCountForTest() noexcept { return g_dualCastCount.load(std::memory_order_relaxed); }
 
     std::uint64_t ProxySpellRuntime::HandCastsForTest(std::uint8_t slot, std::uint64_t instance) noexcept
     {
@@ -1147,8 +1378,9 @@ namespace SkyrimPoE::Runtime
         {
             std::scoped_lock lk(g_authMutex);
             g_pendingAuthByCaster.clear();
-            g_casterNextCastSec.clear();
+            g_shots = {};
             g_unpausedClockSec = 0.0;
+            HandThrow::Clear();
         }
         for (auto& b : g_bindings) {
             b.lastToastMs.store(0, std::memory_order_relaxed);

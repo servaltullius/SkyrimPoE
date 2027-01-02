@@ -117,6 +117,7 @@ namespace SkyrimPoE::Core
         double incLightningDamagePct = 0.0;
         double incChaosDamagePct = 0.0;
         double incSpellDamagePct = 0.0;
+        double spellDamageMorePct = 0.0;  // 1.0 지팡이의 옵션. 같은 지팡이의 두 옵션은 더한다
         double incAreaDamagePct = 0.0;
 
         double incAttackSpeedPct = 0.0;

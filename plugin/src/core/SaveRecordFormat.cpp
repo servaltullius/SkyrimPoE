@@ -7,6 +7,8 @@
 #include "core/SaveCapPolicy.h"
 #include "core/StarterChoice.h"
 #include "core/TreeVersion.h"
+#include "core/ComboKey.h"
+#include "core/PowerSkills.h"
 
 #include <algorithm>
 #include <cmath>
@@ -389,8 +391,8 @@ namespace SkyrimPoE::Core::SaveRecord
         case SkillInputSlot::PowerAttack: return "PowerAttack";
         case SkillInputSlot::PowerAttackHold: return "PowerAttackHold";
         case SkillInputSlot::BowRelease: return "BowRelease";
-        case SkillInputSlot::SkillKey1: return "SkillKey1";
-        case SkillInputSlot::SkillKey2: return "SkillKey2";
+        case SkillInputSlot::ComboLeft: return "ComboLeft";
+        case SkillInputSlot::ComboRight: return "ComboRight";
         case SkillInputSlot::ShoutKey: return "ShoutKey";
         case SkillInputSlot::Count: break;
         }
@@ -409,9 +411,11 @@ namespace SkyrimPoE::Core::SaveRecord
             return execution == GemForms::GemExecution::S12;
         case SkillInputSlot::BowRelease:
             return execution == GemForms::GemExecution::S7;
-        case SkillInputSlot::SkillKey1:
-        case SkillInputSlot::SkillKey2:
-            return execution == GemForms::GemExecution::S6;
+        case SkillInputSlot::ComboLeft:
+        case SkillInputSlot::ComboRight:
+            // 손에 드는 주문은 왼손과 오른손이 이미 버튼이다.
+            return PowerKindOf(gemId) != PowerKind::None || execution == GemForms::GemExecution::S4 || execution == GemForms::GemExecution::S5 ||
+                execution == GemForms::GemExecution::S7;
         case SkillInputSlot::ShoutKey:
             if (execution == GemForms::GemExecution::S13) {
                 return true;
@@ -462,6 +466,12 @@ namespace SkyrimPoE::Core::SaveRecord
             if (!CanAssignGemToInput(input, slot.gem.gemId, pack)) {
                 assignments[i] = kUnassignedSkillSlot;
                 cleared.push_back({ input, slotIdx, slot.gem.gemId, "입력과 맞지 않는 실행 종류" });
+                continue;
+            }
+            // 조합이 생기기 전의 저장은 두 자리에 같은 칸을 둘 수 있었다.
+            if (IsComboInput(input) && std::ranges::count(assignments, slotIdx) > 1) {
+                assignments[i] = kUnassignedSkillSlot;
+                cleared.push_back({ input, slotIdx, slot.gem.gemId, "다른 입력에도 배정한 칸" });
             }
         }
         return cleared;

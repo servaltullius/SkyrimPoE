@@ -181,6 +181,35 @@ POE_TEST("Gems2 Poison adds one hit roll and respects guaranteed poison and Brut
     POE_CHECK(brutal.dealNoChaos && !ailments.ApplyHitAilmentsAt(5, hit, 1.0, false).appliedPoison);
 }
 
+POE_TEST("Client 1.0 weapon critical chance raises the base of the weapon")
+{
+    std::ifstream stream(std::filesystem::path(POE_TEST_DATA_DIR) / "packs/gen1/items.json", std::ios::binary);
+    auto packJson = nlohmann::json::parse(stream);
+    packJson.at("affixes").push_back({
+        { "id", "affix.LocalIncreasedCriticalStrikeChance6" }, { "domain", "equipment" }, { "type", "suffix" }, { "level", 73 }, { "tier", 6 },
+        { "group", "CriticalStrikeChanceIncrease" }, { "nameEn", "of Unmaking" }, { "nameKo", "of Unmaking" }, { "rollable", true },
+        { "addTags", nlohmann::json::array() }, { "weightKey", { "weapon", "default" } }, { "weightVal", { 1, 0 } },
+        { "lines", { { { "template", "#% increased Critical Hit Chance" }, { "ranges", { { 57, 66 } } }, { "scope", "local" },
+            { "statKey", "local.incCritChancePct" }, { "text", "(57-66)% increased Critical Hit Chance" } } } },
+    });
+    Gen1ItemPack pack;
+    std::string error;
+    POE_CHECK(pack.LoadFromJsonString(packJson.dump(), &error));
+    Gen1ItemRecord record;
+    record.baseId = "base.Tribal_Bow";
+    record.itemLevel = 80;
+    const Gen1EquipmentCategory category{ Gen1ItemFamily::Bow, std::nullopt };
+    const auto plain = ComputeGen1ItemStats(pack, category, 80, &record);
+    record.rarity = Gen1Rarity::Rare;
+    record.affixes.push_back({ .affixId = "affix.LocalIncreasedCriticalStrikeChance6", .type = Gen1AffixType::Suffix, .values = { 60.0 } });
+    const auto sharp = ComputeGen1ItemStats(pack, category, 80, &record);
+    POE_CHECK(plain && sharp);
+    const double base = plain->local.weapon.critChance;
+    POE_CHECK(base > 0.0);
+    POE_CHECK_NEAR(sharp->local.weapon.critChance, base * 1.6, 0.006);
+    POE_CHECK_NEAR(sharp->local.weaponLocal.hit.critChancePct, base * 0.6, 0.006);
+}
+
 POE_TEST("1.0 Tribal Bow raises the shared poison cap at the observed equipment boundary")
 {
     constexpr std::string_view text = "Targets can be affected by +1 of your Poisons at the same time";
@@ -520,15 +549,18 @@ POE_TEST("Showcase marker runs one group of scenes and rejects an unknown one")
     const auto parsed = ParseMarker(gems);
     POE_CHECK(parsed && parsed->showcaseScenes == ShowcaseScenes::Gems);
     POE_CHECK(parsed->UsesGemScenes());
-    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions }, std::pair{ "impacts", ShowcaseScenes::Impacts }, std::pair{ "eviscerate", ShowcaseScenes::Eviscerate } }) {
+    for (const auto& [name, scenes] : { std::pair{ "popular", ShowcaseScenes::Popular }, std::pair{ "conditions", ShowcaseScenes::Conditions }, std::pair{ "impacts", ShowcaseScenes::Impacts }, std::pair{ "eviscerate", ShowcaseScenes::Eviscerate }, std::pair{ "combo", ShowcaseScenes::Combo } }) {
         std::istringstream part(std::format("only=showcase\nscenes={}\nout_save=showcase_probe\nquit=true\n", name));
         const auto only = ParseMarker(part);
         POE_CHECK(only && only->showcaseScenes == scenes && only->UsesGemScenes());
     }
+    std::istringstream skill("only=showcase\nscenes=skill\ngem=gem.Fireball\nout_save=showcase_probe\nquit=true\n");
+    const auto one = ParseMarker(skill);
+    POE_CHECK(one && one->showcaseScenes == ShowcaseScenes::Skill && one->showcaseGem == "gem.Fireball" && one->UsesGemScenes());
     std::istringstream coc("only=showcase\nscenes=coc\nout_save=showcase_probe\nquit=true\n");
     const auto measured = ParseMarker(coc);
     POE_CHECK(measured && measured->showcaseScenes == ShowcaseScenes::Coc);
-    for (const auto* marker : { "only=showcase\nscenes=gem\nout_save=showcase_probe\nquit=true\n", "only=gems2\nscenes=gems\nquit=true\n" }) {
+    for (const auto* marker : { "only=showcase\nscenes=gem\nout_save=showcase_probe\nquit=true\n", "only=showcase\nscenes=skill\nout_save=showcase_probe\nquit=true\n", "only=gems2\nscenes=gems\nquit=true\n" }) {
         std::istringstream invalid(marker);
         POE_CHECK(!ParseMarker(invalid));
     }
@@ -672,7 +704,7 @@ POE_TEST("Gems2 what an explosion leaves behind does not pile up in one place")
 {
     using enum LingerKind;
     POE_CHECK(LingerOf("gem.IceNova") == Ice && LingerOf("IceNova") == Ice);
-    POE_CHECK(LingerOf("gem.Fireball") == Fire && LingerOf("Fireball") == Fire);
+    POE_CHECK(LingerOf("gem.Fireball") == Fireball && LingerOf("Fireball") == Fire);
     POE_CHECK(LingerOf("gem.FrostBolt") == Frost);
     POE_CHECK(!LingerOf("gem.Snap") && !LingerOf("ShockNova") && !LingerOf(""));
 
@@ -685,6 +717,11 @@ POE_TEST("Gems2 what an explosion leaves behind does not pile up in one place")
     POE_CHECK(field.Admit(Fire, 0, 0, 0, 340));     // 훨씬 넓은 폭발
     field.Advance(TimingOf(Fire).clearSec + 0.01);
     POE_CHECK(field.Admit(Fire, 0, 0, 0, 170));     // 옅어진 뒤
+
+    // 화염구의 연기는 폭발의 일부다. 함께 날아간 여러 발은 하나로 치고, 이어 쏜 것은 폭발마다 난다.
+    POE_CHECK(field.Admit(Fireball, 0, 0, 0, 170) && !field.Admit(Fireball, 20, 0, 0, 170));
+    field.Advance(0.6);
+    POE_CHECK(field.Admit(Fireball, 0, 0, 0, 170));
 
     // 다 사라지면 자리를 비우고, 한꺼번에 많이 터져도 상한을 넘지 않는다.
     field.Advance(10.0);

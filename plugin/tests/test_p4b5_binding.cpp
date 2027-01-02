@@ -3,6 +3,7 @@
 #include "core/BowSupports.h"
 #include "core/BowShotState.h"
 #include "core/GemTransaction.h"
+#include "core/ComboKey.h"
 #include "core/InputAssignment.h"
 #include "core/NativeBinding.h"
 #include "core/SaveRecordFormat.h"
@@ -610,7 +611,7 @@ POE_TEST("P4b5 bow release routes native and S7 roots with equipment and require
         slots[1] = { .slotIndex = 1, .occupied = true, .gem = Gem(root, 2, 2) };
         for (std::size_t i = 0; i < kSkillInputCount; ++i) {
             const auto input = static_cast<SkillInputSlot>(i);
-            POE_CHECK(CanAssignGemToInput(input, root, &BowPack()) == (input == release));
+            POE_CHECK(CanAssignGemToInput(input, root, &BowPack()) == (input == release || IsComboInput(input)));
         }
         POE_CHECK(AssignInput(state.inputAssignments, slots, release, 1, {}, &BowPack()).ok);
         resolved = ResolveInput(state.inputAssignments, slots, release, { SkyrimWeaponKind::Bow }, {}, BowPack());

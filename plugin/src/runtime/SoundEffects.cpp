@@ -19,6 +19,7 @@ namespace SkyrimPoE::Runtime::SoundEffects
             RE::BSSoundHandle handle;
             bool active{};
             double nextCheck{};
+            float volume{ 1.0f };
         };
 
         std::mutex g_mutex;
@@ -27,33 +28,50 @@ namespace SkyrimPoE::Runtime::SoundEffects
 
         Core::SoundPoint ToPoint(const RE::NiPoint3& at) { return { at.x, at.y, at.z }; }
 
+        auto* FormOf(std::size_t cue)
+        {
+            return FormIds::Lookup<RE::BGSSoundDescriptorForm>(FormIds::kSoundCueBase + static_cast<RE::FormID>(cue));
+        }
+
         bool Prepare(RE::BSSoundHandle& handle, std::size_t cue, const Core::SoundPoint& at)
         {
             auto* audio = RE::BSAudioManager::GetSingleton();
-            auto* sound = FormIds::Lookup<RE::BGSSoundDescriptorForm>(FormIds::kSoundCueBase + static_cast<RE::FormID>(cue));
+            auto* sound = FormOf(cue);
             if (!sound && cue == static_cast<std::size_t>(SoundCue::PoisonBurst)) {
                 sound = RE::TESForm::LookupByID<RE::BGSSoundDescriptorForm>(FormIds::kSfxVanillaVenomImpact);
             }
             return audio && sound && audio->GetSoundHandle(handle, sound) && handle.SetPosition(at.x, at.y, at.z);
         }
 
-        void UpdateLoop(std::size_t cue, const std::optional<Core::SoundPoint>& at, double seconds)
+        void SetVolume(Loop& loop, float volume)
+        {
+            if (loop.volume != volume) loop.handle.SetVolume(loop.volume = volume);
+        }
+
+        void UpdateLoop(std::size_t cue, const std::optional<Core::HeldSound>& sound, double seconds)
         {
             auto& loop = g_loops[cue];
-            if (!at) {
+            if (!sound) {
                 if (loop.active) loop.handle.FadeOutAndRelease(kLoopFadeOutMs);
                 loop = {};
                 return;
             }
-            if (loop.active) loop.handle.SetPosition(at->x, at->y, at->z);
+            if (loop.active) {
+                loop.handle.SetPosition(sound->at.x, sound->at.y, sound->at.z);
+                SetVolume(loop, sound->volume);
+            }
             loop.nextCheck -= seconds;
             if (loop.nextCheck > 0.0) return;
             loop.nextCheck = kLoopCheckSec;
             if (loop.active && loop.handle.IsPlaying()) return;
-            loop.handle = {};
-            loop.active = Prepare(loop.handle, cue, *at) && loop.handle.FadeInPlay(kLoopFadeInMs);
+            loop = { .nextCheck = kLoopCheckSec };
+            if (!Prepare(loop.handle, cue, sound->at)) return;
+            SetVolume(loop, sound->volume);
+            loop.active = loop.handle.FadeInPlay(kLoopFadeInMs);
         }
     }
+
+    bool Has(SoundCue cue) { return FormOf(static_cast<std::size_t>(cue)) != nullptr; }
 
     void Play(SoundCue cue, const RE::NiPoint3& at, double delaySec)
     {
@@ -61,10 +79,10 @@ namespace SkyrimPoE::Runtime::SoundEffects
         g_scheduler.Play(cue, ToPoint(at), delaySec);
     }
 
-    void Hold(SoundCue cue, const RE::NiPoint3& at)
+    void Hold(SoundCue cue, const RE::NiPoint3& at, float volume)
     {
         std::scoped_lock lock(g_mutex);
-        g_scheduler.Hold(cue, ToPoint(at));
+        g_scheduler.Hold(cue, { ToPoint(at), volume });
     }
 
     void Update(double seconds, bool paused)

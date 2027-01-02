@@ -41,7 +41,7 @@ namespace SkyrimPoE::Runtime::HitImpact
             Point away;  // 때린 쪽에서 멀어지는 방향. 순간이동하며 때린 쪽은 다음 갱신에서 이미 다른 곳에 있다
             double lost{};
             Core::DamageType type{};
-            bool physical{}, blood{}, weapon{}, landed{}, byEngine{};
+            bool physical{}, blood{}, weapon{}, landed{}, byEngine{}, blast{};
             std::optional<Point> at;  // 닿은 자리. 모르면 비어 있다
         };
 
@@ -50,6 +50,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         std::unordered_map<RE::FormID, Clock::time_point> g_engine;   // 엔진이 마지막으로 직접 때린 때
         std::atomic_bool g_reset{ false };
         thread_local const Contact* t_contact = nullptr;
+        thread_local const Blast* t_blast = nullptr;
 
         // 아래는 주 갱신에서만 쓴다.
         struct Body
@@ -295,6 +296,12 @@ namespace SkyrimPoE::Runtime::HitImpact
 
     Contact::~Contact() { t_contact = outer_; }
 
+    Blast::Blast(const RE::NiPoint3& center, const RE::NiPoint3& travel) :
+        center_(center), travel_(travel.x, travel.y, 0.0f), outer_(std::exchange(t_blast, this))
+    {}
+
+    Blast::~Blast() { t_blast = outer_; }
+
     Point OnSkin(const RE::Actor& target, const Point& at)
     {
         const auto build = BuildOf(target);
@@ -316,15 +323,24 @@ namespace SkyrimPoE::Runtime::HitImpact
         if (!(blow.lost > 0.0) || !std::isfinite(blow.lost) || target.IsPlayerRef()) return;
         const auto handle = target.GetHandle();
         const RE::Actor* from = blow.from ? blow.from : RE::PlayerCharacter::GetSingleton();
-        const auto away = from ? Away(target, *from) : Point{ 0.0f, 1.0f, 0.0f };
+        auto away = from ? Away(target, *from) : Point{ 0.0f, 1.0f, 0.0f };
+        if (t_blast) {
+            constexpr float kTouching = 40.0f;
+            auto out = target.GetPosition() - t_blast->center_;
+            out.z = 0.0f;
+            if (const float length = out.Length(); length > kTouching) away = out / length;
+            else if (const float speed = t_blast->travel_.Length(); speed > 0.01f) away = t_blast->travel_ / speed;
+        }
         std::scoped_lock lk(g_lock);
         auto& pending = g_pending[target.GetFormID()];
         if (pending.target != handle) pending = { .target = handle };
         if (blow.lost >= pending.lost) {
             pending.lost = blow.lost;
             pending.type = blow.type;
-            pending.away = away;
+            if (!pending.blast) pending.away = away;
         }
+        // 직접 부딪힌 것과 폭발을 함께 맞으면 폭발이 민다.
+        if (t_blast) pending.away = away;
         for (const auto* contact = t_contact; contact; contact = contact->outer_) {
             if (contact->target_ != target.GetFormID()) continue;
             pending.at = contact->at_;
@@ -334,6 +350,7 @@ namespace SkyrimPoE::Runtime::HitImpact
         pending.blood |= blow.blood;
         pending.weapon |= blow.weapon;
         pending.landed |= blow.landed;
+        pending.blast |= t_blast != nullptr;
     }
 
     void OnEngineHit(RE::Actor& target)
@@ -377,7 +394,7 @@ namespace SkyrimPoE::Runtime::HitImpact
                     body.twist = std::copysign(1.0f, Spread());
                     body.bends = BodyBend::Fits(*who);
                 }
-                body.jolt.Kick(away.x, away.y, BuildOf(*who).give * Core::JoltStrength(lifeRatio));
+                body.jolt.Kick(away.x, away.y, BuildOf(*who).give * Core::JoltStrength(lifeRatio), blow.blast);
                 ++g_stats.jolts;
             }
             g_stats.held += !sways;

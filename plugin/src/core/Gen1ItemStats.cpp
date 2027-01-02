@@ -172,6 +172,7 @@ namespace SkyrimPoE::Core
             double lightningMax = 0;
             double incAttackSpeed = 0;
             double critChance = 0;
+            double incCrit = 0;
             WeaponLocalStats weapon;
             double reducedRequirements = 0;
         };
@@ -201,6 +202,7 @@ namespace SkyrimPoE::Core
             { "local.addedLightningMax", Local<&LocalModifiers::lightningMax> },
             { "local.incAttackSpeedPct", Local<&LocalModifiers::incAttackSpeed> },
             { "local.baseCritChancePct", Local<&LocalModifiers::critChance> },
+            { "local.incCritChancePct", Local<&LocalModifiers::incCrit> },
             { "local.critDamageBonusPct", WeaponLocal<&WeaponLocalStats::critDamageBonusPct> },
             { "local.lifeLeechPct", WeaponLocal<&WeaponLocalStats::lifeLeechPct> },
             { "local.manaLeechPct", WeaponLocal<&WeaponLocalStats::manaLeechPct> },
@@ -460,7 +462,7 @@ namespace SkyrimPoE::Core
                 const auto fire = [&](double v) { return mods.weapon.blackfire ? std::floor(v * 0.35) : 0.0; };
                 local.weapon.physMin = PobRound(increase(phys(base.weapon.physMin) + mods.addedPhysicalMin, mods.incPhysical));
                 local.weapon.physMax = PobRound(increase(phys(base.weapon.physMax) + mods.addedPhysicalMax, mods.incPhysical));
-                local.weapon.critChance = PobRoundDec(base.weapon.critChance + mods.critChance, 2);
+                local.weapon.critChance = PobRoundDec(increase(base.weapon.critChance + mods.critChance, mods.incCrit), 2);
                 local.weapon.attackRate = PobRoundDec(increase(base.weapon.attackRate, mods.incAttackSpeed), 2);
                 local.fire = { PobRound(fire(base.weapon.physMin) + mods.fireMin), PobRound(fire(base.weapon.physMax) + mods.fireMax) };
                 local.cold = { PobRound(mods.coldMin), PobRound(mods.coldMax) };
@@ -481,7 +483,7 @@ namespace SkyrimPoE::Core
                     0.5 * (mods.coldMin + mods.coldMax), 0.5 * (mods.lightningMin + mods.lightningMax) });
                 hit.Increase(0.0, mods.incPhysical);
                 hit.speed = increase(1.0, mods.incAttackSpeed);
-                hit.critChancePct = mods.critChance;
+                hit.critChancePct = increase(base.weapon.critChance + mods.critChance, mods.incCrit) - base.weapon.critChance;
             }
             return local;
         }

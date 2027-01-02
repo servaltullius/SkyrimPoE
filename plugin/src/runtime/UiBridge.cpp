@@ -56,6 +56,8 @@
 #include "runtime/UncutGemRuntime.h"
 #include "runtime/SettingsMenu.h"
 #include "runtime/UserSettingsStore.h"
+#include "core/ComboKey.h"
+#include "runtime/SkillCombo.h"
 
 #include "core/GemHelp.h"
 #include "core/InputAssignment.h"
@@ -2213,6 +2215,12 @@ namespace SkyrimPoE::Runtime
                         sj["triggerCount"] = triggerCounts.plague;
                     }
                 }
+                // 포효 키 조합에 둘 수 있는 젬과 지금 둔 자리(결정 595)
+                if (SaveLoad::WorldGemGeneration() == 1 && s.occupied &&
+                    Core::SaveRecord::CanAssignGemToInput(Core::SkillInputSlot::ComboLeft, s.gem.gemId, g_dataPack)) {
+                    const auto on = [&](Core::SkillInputSlot input) { return state.inputAssignments[static_cast<std::size_t>(input)] == i; };
+                    sj["combo"] = on(Core::SkillInputSlot::ComboLeft) ? "comboLeft" : on(Core::SkillInputSlot::ComboRight) ? "comboRight" : "";
+                }
                 sj["auraWeaponUnmet"] = snap && ((snap->weaponBlockedAuraMask & bit) != 0);
                 if (s.occupied) {
                     const auto worldGeneration = SaveLoad::WorldGemGeneration();
@@ -3164,7 +3172,7 @@ namespace SkyrimPoE::Runtime
 
                 HandleKeyboardEvents(*a_events);
 
-                if (!g_panelOpen.load(std::memory_order_acquire) && g_hiddenKeys.none()) {
+                if (!g_panelOpen.load(std::memory_order_acquire) && g_hiddenKeys.none() && !SkillCombo::InUse()) {
                     callOrig(a_events);
                     return;
                 }
@@ -3173,7 +3181,7 @@ namespace SkyrimPoE::Runtime
                 RE::InputEvent* tail = nullptr;
                 for (auto* ev = *a_events; ev;) {
                     auto* next = ev->next;
-                    if (!HideKeyFromOthers(*ev)) {
+                    if (!HideKeyFromOthers(*ev) && !SkillCombo::Hide(*ev)) {
                         if (tail) {
                             tail->next = ev;
                         } else {
@@ -4226,7 +4234,9 @@ namespace SkyrimPoE::Runtime
                             ? cmd["input"].get<std::string>() : "";
                         const auto input = inputName == "normalAttack" ? std::optional(Core::SkillInputSlot::NormalAttack)
                             : inputName == "bowRelease" ? std::optional(Core::SkillInputSlot::BowRelease)
-                            : inputName == "powerAttack" ? std::optional(Core::SkillInputSlot::PowerAttack) : std::nullopt;
+                            : inputName == "powerAttack" ? std::optional(Core::SkillInputSlot::PowerAttack)
+                            : inputName == "comboLeft" ? std::optional(Core::SkillInputSlot::ComboLeft)
+                            : inputName == "comboRight" ? std::optional(Core::SkillInputSlot::ComboRight) : std::nullopt;
                         std::int64_t inputSlot = -1;
                         if (SaveLoad::WorldGemGeneration() != 1 || !input ||
                             (op == "assignInput" &&
@@ -4243,10 +4253,14 @@ namespace SkyrimPoE::Runtime
                                 (void)Core::UnassignInput(cur.inputAssignments, *input);
                             }
                         });
-                        const std::string label = inputName == "bowRelease" ? "활·석궁 발사" : inputName == "powerAttack" ? "강공격" : "일반 공격";
+                        const std::string label = inputName == "bowRelease" ? "활·석궁 발사" : inputName == "powerAttack" ? "강공격"
+                            : inputName == "comboLeft" ? "포효 키 + 왼손 공격" : inputName == "comboRight" ? "포효 키 + 오른손 공격" : "일반 공격";
                         txRes = { assigned.ok, !assigned.ok
                             ? std::format("{} 배정 실패: {}", label, assigned.reason)
+                            : op == "assignInput" && Core::IsComboInput(*input)
+                                ? std::format("{}: {}", label, ProxySpellRuntime::GemName(st.slots[static_cast<std::size_t>(inputSlot)].gem.gemId))
                             : op == "assignInput" ? std::format("{}을(를) 칸 {}에 배정했습니다.", label, inputSlot + 1)
+                                                  : Core::IsComboInput(*input) ? std::format("{}을(를) 비웠습니다.", label)
                                                   : std::format("{} 배정을 자동으로 돌렸습니다.", label), std::nullopt };
                         inputOnly = true;
                         return;
@@ -5055,6 +5069,12 @@ namespace SkyrimPoE::Runtime
     Core::EnemyEsView UiBridge::GetLastEnemyEsViewForTest()
     {
         return g_lastEnemyEs.valid ? g_lastEnemyEs.view : Core::EnemyEsView{};
+    }
+
+    void UiBridge::EnsureInputHook()
+    {
+        static bool tried = false;
+        if (!std::exchange(tried, true)) (void)InstallDeferredInputHook();
     }
 
     bool UiBridge::IsPanelOpen() noexcept

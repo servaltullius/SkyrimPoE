@@ -79,6 +79,25 @@ namespace SkyrimPoE::Core
     inline constexpr float kEvisStepSec = 0.9f;
     inline constexpr float kKnifeHitSec = 0.45f;
     inline constexpr float kHitMarkSec = 0.6f;
+    inline constexpr float kFireballBurstSec = 1.0f;
+    inline constexpr float kBlastLightSec = 0.8f;
+    // 폭발이 비추는 빛이 age초 뒤에 얼마나 남았는가(1에서 0). 불덩이가 흰 동안은 그대로 밝고, 연기가 불을 덮는 만큼 식는다.
+    [[nodiscard]] inline float BlastLightLeft(float age)
+    {
+        constexpr float kHoldSec = 0.18f;
+        if (!(age < kBlastLightSec)) return 0.0f;
+        const float left = std::min(1.0f, (kBlastLightSec - age) / (kBlastLightSec - kHoldSec));
+        // 끝까지 완만하게 0으로 간다. 세기가 0.2만 남은 채 꺼져도 밤에는 스위치를 내린 것처럼 보인다.
+        return std::pow(left, 1.15f);
+    }
+    inline constexpr float kFireballHandSec = 1.1f;
+    inline constexpr float kFireballFeetSec = 1.0f;
+    inline constexpr float kFireboltHitSec = 0.8f;
+    inline constexpr float kFireballFizzleSec = 0.9f;
+    inline constexpr float kCometSurgeSec = 1.1f;
+    inline constexpr float kCometHandSec = 0.8f;
+    inline constexpr float kFireballTrail = 168.0f;  // 화염구 꼬리의 길이. 모델은 꼬리를 접어 두고 날아간 만큼 편다.
+    inline constexpr float kFireballBody = 80.0f;    // 머리 뒤의 불길은 이만큼 날면 다 펴진다.
     inline constexpr float kKnifeThrowSec = 0.3f;
     inline constexpr float kShadowBurstSec = 0.9f;
     inline constexpr float kShadeRiseSec = 0.9f;

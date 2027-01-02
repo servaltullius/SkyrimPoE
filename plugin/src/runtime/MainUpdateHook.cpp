@@ -1,5 +1,6 @@
 #include "PCH.h"
 #include "runtime/MainUpdateHook.h"
+#include "runtime/BlastLight.h"
 #include "runtime/Addresses.h"
 #include "runtime/AutoTest.h"
 #include "runtime/CameraHold.h"
@@ -68,6 +69,7 @@ namespace SkyrimPoE::Runtime
                     (void)SlowMoment::Update(0.0, true);
                     CameraHold::Reset();
                     CameraHold::Update(0.0, true);
+                    BlastLight::Reset();  // 식혀 끌 갱신도 더는 돌지 않는다
                     // 회전 도중에 보존 모드로 들어오면 회전 정리를 맡을 갱신이 더는 돌지 않는다.
                     CycloneRuntime::StopNowOnMainThread(RE::PlayerCharacter::GetSingleton());
                     SkillMotion::Cancel(RE::PlayerCharacter::GetSingleton());

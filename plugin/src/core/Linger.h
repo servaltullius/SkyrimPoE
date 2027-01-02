@@ -13,7 +13,7 @@
 // 폭발이 끝난 자리에 잠깐 남는 눈, 불씨, 연기, 바닥 자국과 시체에서 번지는 독 줄기. 피해와 무관한 연출이다.
 namespace SkyrimPoE::Core
 {
-    enum class LingerKind : std::uint8_t { Ice, Fire, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague, FrostCrust, IceRubble };
+    enum class LingerKind : std::uint8_t { Ice, Fire, Fireball, Frost, Slam, Storm, HeraldIce, HeraldAsh, Plague, FrostCrust, IceRubble };
 
     // 모델이 다 사라질 때까지의 시간. 모델과 같아야 한다(tools/vfx/build_vfx_nifs.py --check).
     inline constexpr float kIceAfterSec = 4.0f;
@@ -38,6 +38,8 @@ namespace SkyrimPoE::Core
         switch (kind) {
         case LingerKind::Ice: return { kIceAfterSec, 1.9 };
         case LingerKind::Fire: return { kFireEmbersSec, 1.3 };
+        // 화염구의 연기는 폭발의 뒷부분이라 쏠 때마다(1.2초) 나와야 한다. 한 번에 쏜 여러 발만 하나로 친다.
+        case LingerKind::Fireball: return { kFireEmbersSec, 0.4 };
         case LingerKind::Frost: return { kFrostAfterSec, 1.2 };
         case LingerKind::Slam: return { kSlamAfterSec, 1.4 };
         case LingerKind::Storm: return { kStormScarSec, 1.6 };  // 달아오른 빛이 식을 때까지. 그 뒤의 번개는 자국을 새로 달군다
@@ -54,7 +56,8 @@ namespace SkyrimPoE::Core
     [[nodiscard]] constexpr std::optional<LingerKind> LingerOf(std::string_view gemId) noexcept
     {
         if (gemId == "gem.IceNova" || gemId == "IceNova") return LingerKind::Ice;
-        if (gemId == "gem.Fireball" || gemId == "Fireball") return LingerKind::Fire;
+        if (gemId == "gem.Fireball") return LingerKind::Fireball;
+        if (gemId == "Fireball") return LingerKind::Fire;
         if (gemId == "gem.FrostBolt") return LingerKind::Frost;
         return std::nullopt;
     }

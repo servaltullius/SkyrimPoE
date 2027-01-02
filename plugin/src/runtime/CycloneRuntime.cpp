@@ -28,6 +28,7 @@
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
 #include "runtime/SwordSkillRuntime.h"
+#include "runtime/SkillCombo.h"
 
 #include <random>
 
@@ -816,6 +817,7 @@ namespace SkyrimPoE::Runtime
         [[nodiscard]] bool OfferCyclone(bool begin)
         {
             auto* player = RE::PlayerCharacter::GetSingleton();
+            if (SkillCombo::Reserves(Core::SkillInputSlot::PowerAttack)) return false;
             const auto state = SaveLoad::GetStateCopy();
             const auto cycSlot = FindEquippedCycloneSlot(state);
             const auto snap = g_statEngine->GetSnapshot();
@@ -1461,6 +1463,12 @@ namespace SkyrimPoE::Runtime
     bool CycloneRuntime::HoldsBody() noexcept
     {
         return g_spinActive || g_spinRestorePending || g_needVisualCleanup.load(std::memory_order_acquire) || IsActive();
+    }
+
+    bool CycloneRuntime::AttackButtonHeld(bool left)
+    {
+        std::scoped_lock lock(g_mutex);
+        return (left ? g_leftHeld : g_rightHeld) && Clock::now() - (left ? g_lastLeftPressedAt : g_lastRightPressedAt) <= kInputTimeout;
     }
 
     bool CycloneRuntime::IsYieldingToFrenzy() noexcept

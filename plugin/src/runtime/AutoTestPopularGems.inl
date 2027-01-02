@@ -553,6 +553,17 @@ const auto runDemos = [&](std::span<const PopularShowcase::Step> steps) {
 if (g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Eviscerate)
     for (int i = 0; i < 6; ++i) runDemos(PopularShowcase::kEviscerateSteps);  // 어쩌다 한 번 나가지 않는 것을 잡으려고 되풀이한다
 else if (onlyImpacts) runDemos(PopularShowcase::kWeaponSteps);
+else if (onlySkill) {
+    // 표에서 이 젬이 나오는 줄과, 그 앞에서 무기를 갖추는 줄만 남긴다.
+    std::vector<PopularShowcase::Step> steps;
+    for (const auto table : { std::span<const PopularShowcase::Step>{ PopularShowcase::kSteps }, std::span<const PopularShowcase::Step>{ PopularShowcase::kConditionSteps } })
+        for (const auto& step : table) {
+            if (step.Start() && !steps.empty() && steps.back().Start()) steps.back() = step;
+            else if (step.Start() || step.gem == g_cfg.showcaseGem) steps.push_back(step);
+        }
+    if (!steps.empty() && steps.back().Start()) steps.pop_back();
+    runDemos(steps);
+}
 else {
     if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Conditions) runDemos(PopularShowcase::kSteps);
     if (g_cfg.showcaseScenes != AutoTestMarker::ShowcaseScenes::Popular) runDemos(PopularShowcase::kConditionSteps);

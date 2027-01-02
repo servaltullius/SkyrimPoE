@@ -1,5 +1,6 @@
 #include "core/InputAssignment.h"
 
+#include "core/ComboKey.h"
 #include "core/DataPack.h"
 #include "core/NativeBinding.h"
 #include "core/SwordSkills.h"
@@ -34,6 +35,11 @@ namespace SkyrimPoE::Core
         if (!MatchesInput(input, slot.gem.gemId, predicate, pack)) {
             return { false, "입력과 맞지 않는 실행 종류" };
         }
+        // 조합에 둔 칸은 그 조합으로만 쓰고, 다른 입력에 배정하면 조합에서 나온다.
+        for (std::size_t other = 0; other < assignments.size(); ++other) {
+            if (assignments[other] == slotIndex && (IsComboInput(input) || IsComboInput(static_cast<SkillInputSlot>(other))))
+                assignments[other] = kUnassignedSkillSlot;
+        }
         assignments[inputIndex] = static_cast<std::uint8_t>(slotIndex);
         return { true, {} };
     }
@@ -46,6 +52,13 @@ namespace SkyrimPoE::Core
         }
         assignments[inputIndex] = kUnassignedSkillSlot;
         return true;
+    }
+
+    std::optional<SkillInputSlot> AttackInputOf(std::string_view gemId, const DataPack* pack) noexcept
+    {
+        for (const auto input : { SkillInputSlot::NormalAttack, SkillInputSlot::PowerAttack, SkillInputSlot::BowRelease })
+            if (SaveRecord::CanAssignGemToInput(input, gemId, pack)) return input;
+        return std::nullopt;
     }
 
     ResolvedInput ResolveInput(const InputAssignments& assignments,
@@ -67,6 +80,8 @@ namespace SkyrimPoE::Core
         if (slotIndex == kUnassignedSkillSlot) {
             source = InputSource::Default;
             for (std::size_t i = 0; i < slots.size(); ++i) {
+                // 조합에 둔 스킬은 그 버튼을 눌렀을 때만 나간다.
+                if (std::ranges::any_of(kComboInputs, [&](SkillInputSlot combo) { return assignments[static_cast<std::size_t>(combo)] == i; })) continue;
                 if (canUseSlot(i)) {
                     // A sword-only gem in an earlier automatic slot must not disable a later
                     // native melee binding when the player switches to a mace, axe or dagger.

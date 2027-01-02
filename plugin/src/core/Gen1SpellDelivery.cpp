@@ -383,7 +383,6 @@ namespace SkyrimPoE::Core
         plan.passesThroughEnemies = plan.pulsesInArea || primary.alwaysPierce;
         plan.lifetimeSec = static_cast<double>(primary.durationMs) / 1000.0;
         plan.maxRangeSkyrim = std::max(0.0, primary.maxRangeSkyrim);
-        plan.explodesAtEnd = plan.impactExplosion >= 0;
         return plan;
     }
 }

@@ -35,6 +35,7 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kIceAfter = "SkyrimPoE\\vfx\\ice_after.nif";        // 바닥의 서리와 얼음 가시, 눈
     inline constexpr const char* kFireSmoke = "SkyrimPoE\\vfx\\fire_smoke.nif";      // 터진 자리의 연기와 튀는 불씨
     inline constexpr const char* kFireEmbers = "SkyrimPoE\\vfx\\fire_embers.nif";    // 그 아래 바닥에서 타는 불씨
+    inline constexpr const char* kFireballEmbers = "SkyrimPoE\\vfx\\fireball_embers.nif";
     inline constexpr const char* kFrostAfter = "SkyrimPoE\\vfx\\frost_after.nif";    // 터진 자리의 찬 구름과 눈
     inline constexpr const char* kSlamAfter = "SkyrimPoE\\vfx\\slam_after.nif";      // 갈라진 바닥과 흙덩이, 먼지
     inline constexpr const char* kStormScar = "SkyrimPoE\\vfx\\storm_scar.nif";      // 번개가 바닥에 태운 자국
@@ -155,6 +156,9 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kCometFall = "SkyrimPoE\\vfx\\comet_fall.nif";  // 떨어지는 혜성. 반복. 아래 끝. 꼬리는 위로 선다
     inline constexpr const char* kCometFallFire = "SkyrimPoE\\vfx\\comet_fall_fire.nif";  // 화염 주입을 소모한 혜성
     inline constexpr const char* kCometBurst = "SkyrimPoE\\vfx\\comet_burst.nif";
+    inline constexpr const char* kCometSurge = "SkyrimPoE\\vfx\\comet_surge.nif";  // 혜성을 준비하는 동안 시전자에게 밀려드는 냉기. 발밑
+    inline constexpr const char* kCometCharge = "SkyrimPoE\\vfx\\comet_charge.nif";  // 준비하는 동안 손에 모이는 냉기. 런타임이 키운다
+    inline constexpr const char* kCometHand = "SkyrimPoE\\vfx\\comet_hand.nif";  // 혜성을 부르는 순간. 손, +Y가 앞
     inline constexpr const char* kStormOrb = "SkyrimPoE\\vfx\\storm_orb.nif";  // 떠 있는 폭풍 보주. 반복. 한가운데. 배율은 액터 크기
     inline constexpr const char* kStormGround = "SkyrimPoE\\vfx\\storm_ground.nif";  // 번개가 흐르는 바닥. 반복
     inline constexpr const char* kIceWall[] = {  // 얼음벽 한 토막. 반복. 너비 72, +Y가 벽의 앞
@@ -266,6 +270,21 @@ namespace SkyrimPoE::Runtime::ModelEffects
     inline constexpr const char* kIcePuff = "SkyrimPoE\\vfx\\ice_puff.nif";  // 얼음 화살이 맞은 자리
     inline constexpr const char* kOilSplash = "SkyrimPoE\\vfx\\oil_splash.nif";  // 기름 유탄이 깨진 자리. 바닥. 반경에 맞춘다
 
+    // 화염구가 터지는 모습 네 가지와 그 연기(연기의 길이는 core/Linger.h의 kFireSmokeSec). 부딪힌 자리. 반경에 맞춘다.
+    // 차례로 쓰면 잇달아 터져도 앞의 것과 다르다. b와 d는 좌우를 뒤집은 것이라 a와 b, c와 d를 이웃에 두지 않는다.
+    struct FireballBlast { const char* burst; const char* smoke; };
+    inline constexpr FireballBlast kFireballBlasts[] = {
+        { "SkyrimPoE\\vfx\\fireball_burst.nif", "SkyrimPoE\\vfx\\fireball_smoke.nif" },
+        { "SkyrimPoE\\vfx\\fireball_burst_c.nif", "SkyrimPoE\\vfx\\fireball_smoke_c.nif" },
+        { "SkyrimPoE\\vfx\\fireball_burst_b.nif", "SkyrimPoE\\vfx\\fireball_smoke_b.nif" },
+        { "SkyrimPoE\\vfx\\fireball_burst_d.nif", "SkyrimPoE\\vfx\\fireball_smoke_d.nif" },
+    };
+    inline constexpr const char* kFireballHand = "SkyrimPoE\\vfx\\fireball_hand.nif";  // 화염구가 손을 떠나는 순간. 손, +Y가 앞
+    inline constexpr const char* kFireballFeet = "SkyrimPoE\\vfx\\fireball_feet.nif";  // 준비를 시작할 때 시전자 발밑에서 솟는 불길
+    inline constexpr const char* kFireballCharge = "SkyrimPoE\\vfx\\fireball_charge.nif";  // 준비하는 동안 손에 모이는 불. 런타임이 키운다
+    inline constexpr const char* kFireboltHit = "SkyrimPoE\\vfx\\firebolt_hit.nif";  // 화염 화살이 맞은 자리
+    inline constexpr const char* kFireballFizzle = "SkyrimPoE\\vfx\\fireball_fizzle.nif";  // 사거리 끝에서 꺼지는 화염구. +Y가 앞
+
     inline constexpr float kModelRadius = 100.0f;
     // 가슴에서 나는 모델과 소리의 높이. 발밑에서 잰다.
     [[nodiscard]] inline float ChestHeight(const RE::Actor& actor) { return 78.0f * actor.GetScale(); }
@@ -285,12 +304,15 @@ namespace SkyrimPoE::Runtime::ModelEffects
     bool PlayOnPlayer(const char* model, float height, float scale, float seconds, const RE::NiPoint3& forward = {});
     void Update();
 
-    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Rally, Snipe, Retinue, ManaRemnant, Sign, Status };
+    enum class Owner : std::uint8_t { Remnant, Ground, Projectile, Lodged, StormSpark, StormCharge, IronWard, ArcticArmour, Cyclone, Banner, Mark, Offering, ElementalField, Crush, FieldSpell, Rally, Snipe, Retinue, ManaRemnant, Sign, Status, CastHand };
     // 이어지는 연출. 갱신마다 부르는 동안만 살아 있고 at을 따라 움직인다. 부르기를 멈추면 저절로 사라진다
     // (세이브를 불러와도 오래 남지 않는다). id는 같은 owner 안에서 겹치지 않아야 한다.
     // yaw는 모델을 세로축으로 돌리는 각도다(라디안, 위에서 볼 때 반시계 방향). up은 Play와 같다.
     void Hold(Owner owner, std::uint64_t id, const char* model, const RE::NiPoint3& at, float scale, float yaw = 0.0f,
         const Core::FloorNormal& up = {});
+    // Hold로 이어지는 연출을 이번 화면의 자리로 옮긴다. 주 갱신은 동작보다 먼저라 그때 본 뼈는 앞 장의 자리다.
+    // 빠른 손에 붙는 것은 그리기 직전에 다시 맞춘다(BodyBend::OnDraw). 이어지는 중이 아니면 아무 일도 하지 않는다.
+    void MoveForDraw(Owner owner, std::uint64_t id, const RE::NiPoint3& at);
     // 이어지던 연출을 바로 끝낸다. 없으면 아무 일도 하지 않는다.
     void Drop(Owner owner, std::uint64_t id);
 }

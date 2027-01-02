@@ -202,6 +202,18 @@ namespace SkyrimPoE::Runtime::ModelEffects
         });
     }
 
+    void MoveForDraw(Owner owner, std::uint64_t id, const RE::NiPoint3& at)
+    {
+        const auto& effects = Effects();
+        const auto it = effects.find(Key{ owner, id });
+        auto* node = it == effects.end() || Ended(it->second.effect) ? nullptr : it->second.effect->particleObject.get();
+        if (!node) return;
+        node->local.translate = at;
+        // 이번 장의 세계 자리는 이미 계산됐으므로 바로 갱신해야 그려진다.
+        RE::NiUpdateData data{};
+        node->Update(data);
+    }
+
     void Drop(Owner owner, std::uint64_t id)
     {
         auto& effects = Effects();

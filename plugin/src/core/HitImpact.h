@@ -52,6 +52,8 @@ namespace SkyrimPoE::Core
 
         // (x, y)는 밀리는 쪽의 단위 벡터, strength는 가장 멀리 밀렸을 때의 크기다.
         void Kick(float x, float y, float strength) noexcept;
+        // 지금부터 이 빠르기로 밀리고 돌아온다.
+        void Pace(float peakSec) noexcept { peak_ = peakSec; }
         void Step(float seconds) noexcept;
 
         [[nodiscard]] float X() const noexcept { return x_; }
@@ -67,9 +69,13 @@ namespace SkyrimPoE::Core
     {
     public:
         static constexpr float kFollowSec = 0.18f;  // 머리와 팔이 가장 멀리 갈 때까지
+        // 폭발에 맞은 몸. 불과 짙은 연기가 0.6초 동안 몸을 덮으므로 여느 타격처럼 0.5초 안에 일어서면 반응이 보이지 않는다.
+        static constexpr float kBlastPeakSec = 0.34f, kBlastFollowSec = 0.5f;
 
-        void Kick(float x, float y, float strength) noexcept
+        void Kick(float x, float y, float strength, bool blast = false) noexcept
         {
+            chest_.Pace(blast ? kBlastPeakSec : HitJolt::kPeakSec);
+            follow_.Pace(blast ? kBlastFollowSec : kFollowSec);
             chest_.Kick(x, y, strength);
             follow_.Kick(x, y, strength);
         }

@@ -110,6 +110,10 @@ namespace SkyrimPoE::Runtime::FormIds
     inline constexpr RE::FormID kVfxArcBolt = 0x000911;    // 방향성 연쇄 번개(Arc) 줄기 연출 EXPL (AlwaysUsesWorldOrientation OFF)
     inline constexpr RE::FormID kVfxSlamBurst = 0x000938;  // 여진의 땅 충격 연출 EXPL(반경 140 기준)
 
+    // 화염구의 다른 두 투사체. 1.0 개발판 ESP에만 있고(tools/package/dev10.py), 없으면 kProjFireball로 쏜다.
+    inline constexpr RE::FormID kProjFireballInfused = 0x0009A6;  // 화염 주입이 있을 때의 본체
+    inline constexpr RE::FormID kProjFirebolt = 0x0009A7;         // 폭발이 사방으로 쏘는 화염 화살
+
     // 스킬 소리(SNDR)의 첫 번호. Core::SoundCue 순서로 이어지고 1.0 개발판 ESP에만 있다(tools/package/dev10.py).
     inline constexpr RE::FormID kSoundCueBase = 0x000A00;
 
@@ -132,12 +136,18 @@ namespace SkyrimPoE::Runtime::FormIds
         std::string_view contentId;
         RE::FormID projectile = 0;
         float spreadStepRad = 0.12f;  // 여러 발을 부채꼴로 벌리는 간격(세대 0과 같은 값: Spark 0.24, 그 밖 0.12)
+        // 한 번에 쏜 것들 가운데 하나만 같은 적에게 부딪힌다. 나머지는 지나간다.
+        bool oneHitPerVolley = false;
+        // 가슴 앞이 아니라 시전한 손에서 떠난다.
+        bool fromHand = false;
+        RE::FormID infusedProjectile = 0;  // 주입을 지닌 채 쏠 때
+        RE::FormID burstProjectile = 0;    // 폭발이 쏘는 작은 것
     };
 
     // 세대 1 투사체 주문(실행 방식 S1)의 콘텐츠 ID → 투사체 폼과 부채꼴 간격. 세대 1 주문 콘텐츠 ID를 런타임에 적는 유일한 표다.
     inline constexpr std::array<Gen1SpellProjectile, 5> kGen1SpellProjectiles = { {
         { "gem.Spark", kProjSpark, 0.24f },
-        { "gem.Fireball", kProjFireball, 0.12f },
+        { "gem.Fireball", kProjFireball, 0.12f, true, true, kProjFireballInfused, kProjFirebolt },
         { "gem.FrostBolt", kProjFrostBolt, 0.12f },
         { "gem.FrostDarts", kProjFrostDarts, 0.12f },
         { "gem.BallLightning", kProjBallLightning, 0.12f },

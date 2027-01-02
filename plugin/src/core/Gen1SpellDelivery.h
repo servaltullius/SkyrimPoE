@@ -292,18 +292,20 @@ namespace SkyrimPoE::Core
     [[nodiscard]] double Gen1KnockbackMagnitude(const Gen1CastSource& source, double distanceSkyrim,
         double baseMagnitude = kGen1KnockbackBaseMagnitude) noexcept;
 
+    // 남은 사거리 안에서 부딪혔는지. 갱신 사이에 사거리를 넘어 부딪힌 것이면 넘긴 거리를, 아니면 0을 돌려준다.
+    [[nodiscard]] constexpr double Gen1RangeOvershoot(double remaining, double step) noexcept { return step > remaining ? step - remaining : 0.0; }
+
     // 투사체(S1) 실행 계획: 피해원 역할과 값에서 정한다(젬 이름을 보지 않음).
     struct Gen1ProjectilePlan
     {
         int primary = -1;
-        int impactExplosion = -1;   // OnProjectileImpact: 적·지형 충돌과 사거리 끝에서 폭발
+        int impactExplosion = -1;   // OnProjectileImpact: 적·지형 충돌에서 폭발. 사거리 끝에서는 터지지 않고 꺼진다
         int terrainExplosion = -1;  // OnTerrainCollision: 지형 충돌에서만 폭발
         int chilledHitChunks = -1;  // OnChilledOrFrozenHit: 냉각·동결된 적을 맞히면 얼음 덩이
         bool pulsesInArea = false;  // 주 피해원이 적중 주기와 반경을 가짐(구형 번개): 직접 적중 대신 주기 범위 피해
         bool passesThroughEnemies = false;
         double lifetimeSec = 0.0;   // 0이면 데이터에 수명 없음
         double maxRangeSkyrim = 0.0;  // 0이면 데이터에 사거리 없음
-        bool explodesAtEnd = false;   // 사거리·수명 끝에서 충돌 폭발 피해원을 터뜨림
         // 주입을 소모한 시전에만 있는 피해원
         int lodgedExplosion = -1;       // 적에게 박힌 뒤 터짐(관통·분기·연쇄보다 먼저)
         int dissipationExplosion = -1;  // 투사체가 사라지는 자리에서 터짐

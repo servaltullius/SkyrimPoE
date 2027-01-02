@@ -315,17 +315,18 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             for (std::size_t i = 0; i < g_melee.targets.size(); ++i) {
                 const auto actor = g_melee.targets[i].get();
                 if (!actor || actor->IsDead()) continue;
-                auto* values = actor->AsActorValueOwner();
-                values->RestoreActorValue(RE::ActorValue::kHealth, std::max(0.0f,
-                    values->GetPermanentActorValue(RE::ActorValue::kHealth) - values->GetActorValue(RE::ActorValue::kHealth)));
+                // 다른 모드가 최대 생명을 임시로 올리기도 해서 영구값까지만 채우면 다친 채로 시작한다. 넘치는 만큼은 엔진이 버린다.
+                constexpr float kFull = 1.0e6f;
+                actor->AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, kFull);
                 if (i < g_showcase.crowdAt.size() && actor->GetPosition().GetDistance(g_showcase.crowdAt[i]) > 40.0f) actor->SetPosition(g_showcase.crowdAt[i], true);
             }
         });
     };
+    const bool onlySkill = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Skill;
     // 맨 앞의 적을 겨눈다. 적은 밀려나거나 넘어질 수 있어 처음 세운 자리가 아니라 지금 있는 곳을 본다.
-    const auto aim = [](RE::PlayerCharacter* p) {
+    const auto aim = [onlySkill](RE::PlayerCharacter* p) {
         const auto first = g_melee.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_melee.targets.front().get();
-        AimPlayerAtPoint(p, first ? first->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, 80.0f } : ShowcaseSpot(p, kCrowd[0].first, 0.0f, 80.0f));
+        AimPlayerAtPoint(p, first ? first->GetPosition() + RE::NiPoint3{ 0.0f, 0.0f, 80.0f } : ShowcaseSpot(p, kCrowd[0].first, 0.0f, onlySkill ? 170.0f : 80.0f));
         g_showcase.facing = p->GetAngle();
     };
     const auto fill = [&](std::uint8_t slot, GemBuild build) {
@@ -380,6 +381,7 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
             const auto asked = reaction.flinches + reaction.heavyStuns - before.flinches - before.heavyStuns;
             LogInfo(std::format("showcase {}: 맞은 적 {}/{}, 줄어든 생명 {:.0f}. 움찔 {}(강한 기절 {}, 안 먹힘 {}).",
                 name, hit, g_melee.targets.size(), lost, asked, reaction.heavyStuns - before.heavyStuns, reaction.staggersRejected - before.staggersRejected));
+            if (g_melee.targets.empty()) return;  // 빈 곳에 쓰는 장면
             // 보호막이 모두 막은 타격은 생명을 깎지 않는다. 맞은 반응이 있었으면 맞은 것이다.
             const auto impact = HitImpact::GetStatsForTest();
             const bool answered = impact.jolts + impact.held > g_showcase.impacts.jolts + g_showcase.impacts.held;
@@ -387,11 +389,11 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         });
     };
 
-    // 마우스를 눌러 주문을 모았다가 놓는다. 나가지 않으면 바로 시전한다.
-    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1, std::uint8_t slot = kSpellSlot) {
+    // 마우스를 눌러 주문을 모았다가 놓는다. hold가 0이면 짧게 누른다. 나가지 않으면 바로 시전한다.
+    const auto cast = [&](std::string name, GemBuild build, float after, int times = 1, std::uint8_t slot = kSpellSlot, float hold = 1.6f) {
         heal();
         fill(slot, build);
-        struct CastTrial { std::uint64_t instance{}, before{}; bool failed{}; };
+        struct CastTrial { std::uint64_t instance{}, before{}; bool failed{}, seen{}; Clock::time_point pressedAt; std::string stages; std::uint32_t stage{}; };
         const auto trial = std::make_shared<CastTrial>();
         custom([slot, trial](RE::PlayerCharacter*) {
             trial->instance = SaveLoad::GetStateCopy().slots[slot].gem.instanceId;
@@ -422,15 +424,37 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
                 aim(p);
                 g_showcase.casts = ProxySpellRuntime::HandCastCount();
                 trial->before = ProxySpellRuntime::HandCastsForTest(slot, trial->instance);
+                trial->seen = false;
                 g_showcase.hardestHit = 0.0f;
             });
-            list.push_back({ .kind = K::Hold, .value = 1.6f, .right = true });
-            wait(0.4f);
-            custom([aim, trial, name, slot, gem = build.gem](RE::PlayerCharacter* p) {
+            // 누른 때부터 나갈 때까지를 적는다. 짧게 눌러도 준비가 끝나면 나간다.
+            custom([trial](RE::PlayerCharacter*) {
+                trial->pressedAt = Clock::now();
+                trial->stages.clear();
+                trial->stage = 0;
+            });
+            const auto shot = [trial, slot, name](RE::PlayerCharacter* p) {
+                const double since = std::chrono::duration<double>(Clock::now() - trial->pressedAt).count();
+                const auto* caster = p->GetMagicCaster(RE::MagicSystem::CastingSource::kRightHand);
+                if (const auto stage = caster ? caster->state.underlying() : 0u; stage != trial->stage) {
+                    trial->stage = stage;
+                    trial->stages += std::format(" {}({:.2f}초)", stage, since);
+                }
+                if (trial->seen || ProxySpellRuntime::HandCastsForTest(slot, trial->instance) <= trial->before) return;
+                trial->seen = true;
+                LogInfo(std::format("showcase {}: 누르고 {:.2f}초 뒤에 나감.", name, since));
+            };
+            constexpr float kTapSec = 0.12f;
+            list.push_back({ .kind = K::Hold, .value = hold > 0.0f ? hold : kTapSec, .right = true, .run = shot });
+            list.push_back({ .kind = K::Wait, .value = 4.0f, .run = shot, .until = [trial] { return trial->seen || trial->failed; } });
+            list.push_back({ .kind = K::Wait, .value = 0.4f, .run = shot });
+            custom([trial, name](RE::PlayerCharacter*) { LogInfo(std::format("showcase {}: 엔진의 시전 단계{}", name, trial->stages)); });
+            custom([aim, trial, name, slot, onlySkill, gem = build.gem](RE::PlayerCharacter* p) {
                 g_showcase.offeringAtCast = SkillBuffRuntime::GetView().offeringSeconds;
                 if (const auto stats = g_statEngine ? g_statEngine->GetSnapshot() : nullptr)
                     g_showcase.damageAtCast = stats->slotStats[slot].baseHitDamage.TotalAverage();
                 if (trial->failed || ProxySpellRuntime::HandCastsForTest(slot, trial->instance) > trial->before) return;
+                if (onlySkill) ShowcaseFailed(std::format("{}: 눌러도 나가지 않음", name));
                 LogInfo(std::format("showcase {}: 눌러서는 나가지 않아 바로 시전함.", name));
                 g_showcase.cast = false;
                 aim(p);
@@ -643,7 +667,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         return stats ? stats->charges[Core::Index(kind)] : std::uint8_t{};
     };
 
-    script.noon = true;
+    constexpr float kNoon = 13.0f;
+    script.hour = kNoon;
     script.View(false);
     script.Arm(kIronSwordId, 0);
     custom([](RE::PlayerCharacter* p) {
@@ -1149,7 +1174,8 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         for (const auto& minion : ShowcaseMinions(p)) minion->KillImmediate();
     });
     // ---- 토템. 젬이 아니라 택티션의 패시브가 주는 능력이다(결정 559). ----
-    if (onlyPopular || onlyImpacts) {
+    const bool onlyCombo = g_cfg.showcaseScenes == AutoTestMarker::ShowcaseScenes::Combo;
+    if (onlyPopular || onlyImpacts || onlySkill || onlyCombo) {
         list.erase(list.begin() + readySize, list.end());
         g_showcase.scenes = readyScenes;
     }
@@ -1172,10 +1198,456 @@ std::vector<MeleeProbeAction> BuildGemSceneActions()
         spin("회오리바람", 2.4f);
         clear();
     }
+    if (onlyCombo) {
+        // 포효 키 조합(결정 595)과 다음 공격 지정(결정 596). 입력 훅이 받는 것과 같은 길로 버튼을 넣는다.
+        constexpr std::uint8_t kBase = kBowRootSlot, kExtra = kSpinSlot;
+        const auto key = [](bool left) { const auto* events = RE::UserEvents::GetSingleton(); return left ? events->leftAttack : events->rightAttack; };
+        const auto place = [&](Core::SkillInputSlot input, std::uint8_t slot) {
+            custom([=](RE::PlayerCharacter*) {
+                SaveLoad::UpdateState([=](PersistentState& st) {
+                    if (!Core::AssignInput(st.inputAssignments, st.slots, input, slot, {}, g_dataPack).ok) ShowcaseFailed(std::format("칸 {}을 조합에 둘 수 없음", slot + 1));
+                });
+                (void)RefreshShowcaseStats();
+            });
+            wait(0.3f);
+        };
+        // 포효 키를 누른 채 공격 버튼을 눌렀다 떼고, 포효 키를 뗀다. 모두 게임에서 감춰야 한다.
+        const auto press = [&](std::string name, std::optional<bool> left) {
+            const auto feed = [&, name](bool shoutKey, bool down, float held, bool isLeft) {
+                custom([=](RE::PlayerCharacter*) {
+                    const auto button = shoutKey ? RE::UserEvents::GetSingleton()->shout : key(isLeft);
+                    if (!SkillCombo::FeedForTest(button, down, held)) ShowcaseFailed(std::format("{}: {} 버튼의 {}이 게임에 새어 나감", name, button.c_str(), down ? "누름" : "뗌"));
+                });
+            };
+            feed(true, true, 0.0f, false);
+            wait(0.15f);
+            if (left) {
+                feed(false, true, 0.0f, *left);
+                wait(0.1f);
+                feed(false, false, 0.1f, *left);
+            }
+            feed(true, false, 0.3f, false);
+            wait(0.4f);
+        };
+        struct Before { std::uint64_t equipped{}, combo{}; SkillCombo::Counts counts; };
+        const auto before = std::make_shared<Before>();
+        const auto mark = [&] {
+            custom([before](RE::PlayerCharacter*) {
+                *before = { ProxySpellRuntime::PowerUseCountForTest(kPowerSlot), ProxySpellRuntime::PowerUseCountForTest(kSecondPowerSlot), SkillCombo::CountsForTest() };
+            });
+        };
+        const auto used = [&](std::string name, std::uint64_t equipped, std::uint64_t combo) {
+            custom([=](RE::PlayerCharacter*) {
+                const auto a = ProxySpellRuntime::PowerUseCountForTest(kPowerSlot) - before->equipped, b = ProxySpellRuntime::PowerUseCountForTest(kSecondPowerSlot) - before->combo;
+                LogInfo(std::format("showcase {}: 장착한 파워 {}번(기대 {}), 조합의 파워 {}번(기대 {}).", name, a, equipped, b, combo));
+                if (a != equipped || b != combo) ShowcaseFailed(std::format("{}: 장착한 파워 {}번, 조합의 파워 {}번", name, a, b));
+            });
+        };
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        arm(kBowWeapon, kBowAmmo);
+        light(kPowerSlot, { "gem.SnipersMark", {} }, 0);
+        light(kSecondPowerSlot, { "gem.FreezingMark", {} }, 0);
+        custom([](RE::PlayerCharacter* p) {
+            if (auto* equip = RE::ActorEquipManager::GetSingleton()) equip->EquipSpell(p, FormIds::Lookup<RE::SpellItem>(FormIds::kProxyPowers[kPowerSlot]));
+        });
+        wait(0.5f);
+        place(Core::SkillInputSlot::ComboLeft, kSecondPowerSlot);
+        script.Title("포효 키 + 왼손 공격: 동결의 징표");
+        custom(aim);
+        mark();
+        press("조합", true);
+        used("조합", 0, 1);
+        expect("동결의 징표", 2.0f, [] {
+            const auto first = g_melee.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_melee.targets.front().get();
+            return first && SkillBuffRuntime::BeforeFreeze(first->GetFormID()).serial;
+        });
+        wait(1.0f);
+        script.Title("포효 키만: 저격수의 징표");
+        custom(aim);
+        mark();
+        press("단독", std::nullopt);
+        used("단독", 1, 0);
+        wait(2.0f);
+
+        // 게임의 입력 대기열로도 누른다. 신호를 훅에 바로 넣으면 키를 먼저 가져가는 다른 모드가 있어도 알 수 없다.
+        // 누르는 것은 devbench다(merge81의 keys.py가 아래 줄을 보고 보낸다). 숫자는 DirectInput 키 번호이고 마우스는 256을 더한다.
+        const auto real = [&](std::string name, std::optional<bool> left) {
+            const auto code = [](const RE::BSFixedString& action) -> std::uint32_t {
+                const auto* controls = RE::ControlMap::GetSingleton();
+                if (const auto mouse = controls->GetMappedKey(action, RE::INPUT_DEVICE::kMouse); mouse <= 2) return 256 + mouse;
+                return controls->GetMappedKey(action, RE::INPUT_DEVICE::kKeyboard);
+            };
+            const auto swinging = std::make_shared<bool>();
+            custom([=](RE::PlayerCharacter*) {
+                *swinging = false;
+                LogInfo(std::format("showcase 실제 키 누르기: {} {}", code(RE::UserEvents::GetSingleton()->shout), left ? code(key(*left)) : 0u));
+            });
+            wait(3.5f, [swinging](RE::PlayerCharacter* p) { *swinging |= p->AsActorState()->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone; });
+            custom([=](RE::PlayerCharacter*) {
+                LogInfo(std::format("showcase {}: 실제 키를 누르는 동안 공격 동작 {}.", name, *swinging ? "나감" : "없음"));
+                if (*swinging) ShowcaseFailed(std::format("{}: 감춘 버튼이 공격으로도 나감", name));
+            });
+        };
+        wait(6.0f);  // 징표의 재사용 대기
+        script.Title("실제 키: 포효 키 + 왼손 공격");
+        custom(aim);
+        mark();
+        real("실제 키 조합", true);
+        used("실제 키 조합", 0, 1);
+        wait(1.0f);
+        script.Title("실제 키: 포효 키만");
+        custom(aim);
+        mark();
+        real("실제 키 단독", std::nullopt);
+        used("실제 키 단독", 1, 0);
+        wait(2.0f);
+
+        const auto shotBy = [&](std::string name, std::uint8_t slot) {
+            custom([=](RE::PlayerCharacter*) {
+                const auto by = SkillCombo::CountsForTest().shotSlot;
+                LogInfo(std::format("showcase {}: 칸 {}의 스킬로 쏨(기대 {}).", name, by + 1, slot + 1));
+                if (by != slot) ShowcaseFailed(std::format("{}: 칸 {}의 스킬로 쏨(기대 {})", name, by + 1, slot + 1));
+            });
+        };
+        fill(kExtra, { "gem.LightningArrow", {} });
+        place(Core::SkillInputSlot::ComboRight, kExtra);
+        shoot("얼음 화살: 평소", { "gem.IceShot", {} }, 1.8f, 2.4f);
+        shotBy("평소", kBase);
+        press("다음 발사 지정", false);
+        shoot("번개 화살: 지정한 한 발", { "gem.IceShot", {} }, 1.8f, 2.4f);
+        shotBy("지정한 한 발", kExtra);
+        shoot("얼음 화살: 다시 평소", { "gem.IceShot", {} }, 1.8f, 2.4f);
+        shotBy("다시 평소", kBase);
+        press("지정", false);
+        press("지정을 그만둠", false);
+        shoot("얼음 화살: 그만둔 뒤", { "gem.IceShot", {} }, 1.8f, 2.4f);
+        shotBy("그만둔 뒤", kBase);
+
+        // 강공격도 한 번만 바뀐다. 같은 공격을 두 칸에 두고 어느 칸이 맡는지 본다.
+        fill(kBase, { "attack:MeleeSlam", {} });
+        fill(kExtra, { "attack:MeleeSlam", {} });
+        place(Core::SkillInputSlot::PowerAttack, kBase);
+        place(Core::SkillInputSlot::ComboRight, kExtra);
+        crowd(kRing, kCrowdLife, 0.0f);
+        script.Arm(kShowcaseWarhammer, 0);
+        // during은 휘두르는 도중에 할 일이다.
+        const auto swing = [&](std::string name, std::uint8_t slot, std::function<void()> during = {}) {
+            heal();
+            custom([](RE::PlayerCharacter*) { NativeAttackRuntime::ResetDiagnosticsForTest(); });
+            script.Title(name);
+            custom(aim);
+            list.push_back({ .kind = K::Hold, .value = 0.6f, .right = true });
+            if (during) during();
+            wait(5.0f);
+            custom([=](RE::PlayerCharacter*) {
+                g_showcase.facing.reset();
+                const auto seen = NativeAttackRuntime::GetDiagnosticsForTest();
+                std::string slots;
+                for (const int one : seen.hitSlots) slots += std::format(" {}", one + 1);
+                const auto by = seen.lastSlot;
+                LogInfo(std::format("showcase {}: 칸 {}의 강공격(기대 {}). 타격마다{}.", name, by + 1, slot + 1, slots));
+                if (seen.hitSlots.empty() || std::ranges::any_of(seen.hitSlots, [slot](int one) { return one != slot; }))
+                    ShowcaseFailed(std::format("{}: 타격마다{}(기대 {})", name, slots, slot + 1));
+            });
+        };
+        swing("강공격: 평소", kBase);
+        for (int round = 1; round <= 3; ++round) {
+            press("다음 강공격 지정", false);
+            swing(std::format("강공격: 지정한 한 번 {}", round), kExtra);
+            swing(std::format("강공격: 다시 평소 {}", round), kBase);
+        }
+        // 휘두르는 도중에 다음 것을 지정해도 지금의 공격은 바뀌지 않는다.
+        swing("강공격: 휘두르는 도중에 지정", kBase, [&] { press("도중 지정", false); });
+        swing("강공격: 도중에 지정한 것", kExtra);
+
+        // 석궁의 우박은 미리 장전해야 나간다. 다른 탄환을 평소에 쏘아도 조합에 둔 우박을 쏠 수 있어야 한다.
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const auto* crossbow = data ? data->LookupForm<RE::TESObjectWEAP>(0x801, "Dawnguard.esm") : nullptr;
+        const auto* bolt = data ? data->LookupForm<RE::TESAmmo>(0xBB3, "Dawnguard.esm") : nullptr;
+        if (crossbow && bolt) {
+            crowd(kCrowd, kCrowdLife, kShowcaseRight);
+            arm(crossbow->GetFormID(), bolt->GetFormID());
+            fill(kExtra, { "gem.HailstormRounds", {} });
+            fill(kBase, { "gem.FragmentationRounds", {} });
+            place(Core::SkillInputSlot::ComboRight, kExtra);
+            wait(4.0f);
+            shoot("파편 탄환: 평소", { "gem.FragmentationRounds", {} }, kCrossbowTriggerSec, 3.6f);
+            shotBy("석궁 평소", kBase);
+            press("다음 발사 지정", false);
+            shoot("우박폭풍 탄환: 지정한 한 발", { "gem.FragmentationRounds", {} }, kCrossbowTriggerSec, 5.4f);
+            shotBy("석궁의 지정한 한 발", kExtra);
+        } else ShowcaseFailed("석궁을 찾지 못함");
+
+        // 지팡이의 주문 피해 증폭(결정 597). 옵션만 다른 같은 지팡이를 들고 화염구의 피해를 견준다.
+        const auto staffDamage = std::make_shared<std::array<double, 2>>();
+        fill(kSpellSlot, { "gem.Fireball", {} });
+        for (const bool amplified : { false, true }) {
+            script.Title(amplified ? "주문 피해 99% 증폭 지팡이" : "옵션 없는 지팡이");
+            custom([=](RE::PlayerCharacter* p) {
+                if (!amplified) WearShowcaseAttributes(p);
+                std::vector<RE::FormID> staves;
+                for (const auto* weapon : RE::TESDataHandler::GetSingleton()->GetFormArray<RE::TESObjectWEAP>())
+                    if (weapon && weapon->IsStaff() && weapon->GetPlayable() && weapon->GetFormID() < 0x01000000) staves.push_back(weapon->GetFormID());
+                std::vector<Core::Gen1RolledAffix> affixes;
+                if (amplified) affixes.push_back({ "affix.MoreSpellDamageOnTwoHandWeapon8", Core::Gen1AffixType::Prefix, { 99.0 } });
+                if (!WearShowcaseGear(p, Core::EquipSlot::MainHand, staves, "base.Ashen_Staff", std::nullopt, affixes)) return;
+                const auto stats = RefreshShowcaseStats();
+                (*staffDamage)[amplified] = stats ? stats->slotStats[kSpellSlot].baseHitDamage.TotalAverage() : 0.0;
+                LogInfo(std::format("showcase 지팡이{}: 화염구 피해 {:.1f}.", amplified ? "(주문 피해 99% 증폭)" : "", (*staffDamage)[amplified]));
+            });
+            wait(1.5f);
+        }
+        custom([staffDamage](RE::PlayerCharacter*) {
+            const auto [plain, more] = *staffDamage;
+            if (!(plain > 0.0) || std::abs(more / plain - 1.99) > 0.01) ShowcaseFailed(std::format("지팡이의 증폭: {:.1f} → {:.1f}", plain, more));
+        });
+        custom([](RE::PlayerCharacter*) { SaveLoad::UpdateState([](PersistentState& st) { st.inputAssignments = Core::MakeEmptyInputAssignments(); }); });
+        clear();
+        return list;
+    }
+    std::function<void()> demosDone;
+    if (onlySkill) {
+        // 젬 하나를 원작과 견줄 때 쓴다. 보조 없이, 아무도 없는 곳에, 한 명에게 여러 발, 여럿에게 옮겨 가며, 조건을 갖춰서.
+        static constexpr std::array kLone{ std::pair{ 430.0f, 0.0f } };
+        static constexpr std::array kNear{ std::pair{ 150.0f, 0.0f } };
+        // 시전 기록을 세어 본다. 화면과 피해만으로는 어느 모델로 나갔는지, 사거리 끝에서 터졌는지 알 수 없다.
+        struct ShotTally
+        {
+            unsigned plain{}, infused{}, burst{}, impacts{}, explosions{}, faded{};
+            bool burstHitHost{};  // 폭발이 쏜 것이 처음 부딪힌 적을 다시 맞혔다
+        };
+        const auto watch = [&custom, gem = g_cfg.showcaseGem](std::function<void(const ShotTally&)> check) {
+            custom([gem, check = std::move(check)](RE::PlayerCharacter*) {
+                const auto lines = ProjectileRuntime::WatchGen1ForTest(true);
+                const auto* entry = FormIds::FindGen1SpellProjectile(gem);
+                if (!entry || !check) return;
+                const auto value = [](std::string_view line, std::string_view key) {
+                    const auto at = line.find(key);
+                    if (at == line.npos) return std::string_view{};
+                    line.remove_prefix(at + key.size());
+                    return line.substr(0, line.find(' '));
+                };
+                ShotTally tally;
+                std::set<std::string_view> bursts, hosts;
+                for (const std::string_view line : lines) {
+                    if (line.starts_with("launch ")) {
+                        const auto form = value(line, " form=");
+                        const auto is = [&](RE::FormID id) { return id != 0 && form == std::format("{:06X}", id); };
+                        tally.plain += is(entry->projectile);
+                        tally.infused += is(entry->infusedProjectile);
+                        if (is(entry->burstProjectile)) {
+                            tally.burst += line.contains(" gen=0 hops=0 corpses=0 ");  // 지나가며 이어진 것은 새로 쏜 것이 아니다
+                            bursts.insert(value(line, " shot="));
+                        }
+                    } else if (line.starts_with("impact ")) ++tally.impacts;
+                    else if (line.starts_with("direct ") && value(line, " dealt=") == "true") {
+                        if (!bursts.contains(value(line, " shot="))) hosts.insert(value(line, " target="));
+                        else tally.burstHitHost |= hosts.contains(value(line, " target="));
+                    } else if (line.starts_with("area ") && value(line, " role=") == std::format("{}", static_cast<unsigned>(Core::DamageSourceRole::OnProjectileImpact))) ++tally.explosions;
+                    else if (line.starts_with("end ") && line.contains("reason=range")) ++tally.faded;
+                }
+                LogInfo(std::format("showcase {}: 보통 {}발, 주입된 것 {}발, 폭발이 쏜 것 {}발. 부딪힘 {}번, 폭발 {}번, 사거리 끝 {}번. 폭발이 쏜 것이 맞은 적을 다시 맞힘: {}.",
+                    gem, tally.plain, tally.infused, tally.burst, tally.impacts, tally.explosions, tally.faded, tally.burstHitHost));
+                check(tally);
+            });
+        };
+        const auto& gem = g_cfg.showcaseGem;
+        // 녹화는 첫 제목이 로그에 찍힌 뒤에 시작한다. 첫 시전이 빠지지 않게 기다린다.
+        script.Title("준비");
+        wait(3.0f);
+        watch({});
+        cast("보조 없음", { gem, {} }, 3.0f, 2);
+        cast("짧게 누름", { gem, {} }, 3.0f, 2, kSpellSlot, 0.0f);
+        // 누르고 있는 동안 시전 시간마다 한 발씩 나가야 한다. 처음 시전 몇 번이 시작되는지를 센다.
+        const auto count = [&custom](std::string name, float held, int hands) {
+            custom([name, held, hands](RE::PlayerCharacter*) {
+                // 두 손이 따로 쏘면 손마다 느려진다(결정 594).
+                const double each = ProxySpellRuntime::EffectiveCastIntervalSec(kSpellSlot) / (hands == 2 ? Core::kBothHandsSpeed : 1.0);
+                const auto shots = static_cast<double>(ProxySpellRuntime::HandCastCount() - g_showcase.casts);
+                const double low = std::ceil(held / each - 0.1) * hands, high = (std::floor(held / each + 0.1) + 1.0) * hands;
+                LogInfo(std::format("showcase {}: {:.1f}초 동안 {:.2f}초 간격으로 {:.0f}번(기대 {:.0f}~{:.0f}).", name, held, each, shots, low, high));
+                if (shots < low || shots > high) ShowcaseFailed(std::format("{}: {:.1f}초 동안 {:.0f}번 나감(기대 {:.0f}~{:.0f})", name, held, shots, low, high));
+            });
+        };
+        constexpr float kLongHold = 6.0f;
+        cast("누르고 있기", { gem, {} }, 3.0f, 1, kSpellSlot, kLongHold);
+        count("누르고 있기", kLongHold, 1);
+        // 다른 칸의 주문을 들면 손마다 따로 쏘고, 같은 칸의 주문을 들면 이중 시전 퍽이 모아 한 번에 쏘게 한다.
+        constexpr std::uint8_t kOtherSlot = kSpellSlot + 1;
+        const auto dualPerk = [] { return RE::TESForm::LookupByID<RE::BGSPerk>(0x0153CF); };  // DestructionDualCasting
+        const auto addedPerk = std::make_shared<bool>();
+        custom([addedPerk, dualPerk](RE::PlayerCharacter* p) {
+            *addedPerk = !p->HasPerk(dualPerk());
+            if (*addedPerk) p->AddPerk(dualPerk());
+        });
+        fill(kOtherSlot, { gem, {} });
+        using SpellOf = std::function<RE::SpellItem*()>;
+        const auto proxy = [](std::uint8_t slot) -> SpellOf { return [slot] { return FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[slot]); }; };
+        // 왼손은 leftLate초 늦게 누른다. 엔진이 왼손의 시전을 준비까지 마쳤는지와 모아 쏜 횟수를 함께 남긴다.
+        struct Pair
+        {
+            Clock::time_point started{};
+            std::uint64_t dual{};
+            bool down{}, engineLeft{};
+        };
+        const auto pair = [&](std::string name, SpellOf left, float leftLate, int hands, std::function<void(const Pair&)> check, float hold = 3.5f) {
+            heal();
+            custom([left](RE::PlayerCharacter* p) {
+                RE::ActorEquipManager::GetSingleton()->EquipSpell(p, left(), RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x013F43));
+            });
+            wait(1.5f);
+            script.Title(name);
+            wait(0.5f);
+            const auto now = std::make_shared<Pair>();
+            custom([aim, now](RE::PlayerCharacter* p) {
+                aim(p);
+                g_showcase.casts = ProxySpellRuntime::HandCastCount();
+                *now = { .started = Clock::now(), .dual = ProxySpellRuntime::DualCastCountForTest() };
+            });
+            list.push_back({ .kind = K::Hold, .value = hold, .right = true, .run = [now, leftLate](RE::PlayerCharacter* p) {
+                const float since = std::chrono::duration<float>(Clock::now() - now->started).count() - leftLate;
+                if (since < 0.0f) return;
+                // 누름은 누른 시간이 0인 신호로 시작한다.
+                MeleeProbe::SendAttackButton(false, 1.0f, std::exchange(now->down, true) ? since : 0.0f);
+                using State = RE::MagicCaster::State;
+                const auto* caster = p->GetMagicCaster(RE::MagicSystem::CastingSource::kLeftHand);
+                // 모아서 놓는 주문은 kReady, 누르는 동안 나가는 주문은 kCasting에 머문다.
+                now->engineLeft |= caster && (caster->state == State::kReady || caster->state == State::kCasting);
+            } });
+            custom([hold](RE::PlayerCharacter*) { MeleeProbe::SendAttackButton(false, 0.0f, hold); });
+            wait(3.0f);
+            if (hands > 0) count(name, hold, hands);  // 두 손의 주문이 같을 때만 센다
+            custom([now, name, check](RE::PlayerCharacter*) {
+                // 놓은 뒤에 나가는 마지막 발까지 센다.
+                now->dual = ProxySpellRuntime::DualCastCountForTest() - now->dual;
+                LogInfo(std::format("showcase {}: 모아 쏜 것 {}번, 엔진의 왼손 시전 {}.", name, now->dual, now->engineLeft));
+                check(*now);
+            });
+        };
+        const auto separate = [](const Pair& p) { if (p.dual) ShowcaseFailed(std::format("손마다 쏠 것을 {}번 모아 쏨", p.dual)); };
+        const auto joined = [](const Pair& p) {
+            if (const auto all = ProxySpellRuntime::HandCastCount() - g_showcase.casts; p.dual != all) ShowcaseFailed(std::format("{}번 가운데 {}번만 모아 쏨", all, p.dual));
+        };
+        pair("두 손에 하나씩", proxy(kOtherSlot), 0.0f, 2, separate);
+        pair("두 손에 하나씩(왼손을 늦게)", proxy(kOtherSlot), 0.15f, 2, separate);
+        pair("두 손을 모아", proxy(kSpellSlot), 0.0f, 1, joined);
+        pair("두 손을 모아(왼손을 늦게)", proxy(kSpellSlot), 0.15f, 1, joined);
+        // 모아서 준비하다가 한 손의 주문을 바꾸면 쏘지 않는다. 쏘기 전에 버튼을 놓고 왼손만 바꾼다.
+        custom([left = proxy(kSpellSlot)](RE::PlayerCharacter* p) {
+            RE::ActorEquipManager::GetSingleton()->EquipSpell(p, left(), RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x013F43));
+        });
+        wait(1.5f);
+        script.Title("두 손을 모으다가 왼손 주문을 바꿈");
+        custom([aim](RE::PlayerCharacter* p) {
+            aim(p);
+            g_showcase.casts = ProxySpellRuntime::HandCastCount();
+        });
+        list.push_back({ .kind = K::Hold, .value = 0.15f, .right = true, .run = [down = false](RE::PlayerCharacter*) mutable {
+            MeleeProbe::SendAttackButton(false, 1.0f, std::exchange(down, true) ? 0.1f : 0.0f);
+        } });
+        custom([other = proxy(kOtherSlot)](RE::PlayerCharacter* p) {
+            MeleeProbe::SendAttackButton(false, 0.0f, 0.15f);
+            RE::ActorEquipManager::GetSingleton()->EquipSpell(p, other(), RE::TESForm::LookupByID<RE::BGSEquipSlot>(0x013F43));
+        });
+        wait(3.0f);
+        custom([](RE::PlayerCharacter*) {
+            const auto shots = ProxySpellRuntime::HandCastCount() - g_showcase.casts;
+            LogInfo(std::format("showcase 두 손을 모으다가 왼손 주문을 바꿈: {}번 나감(기대 0).", shots));
+            if (shots) ShowcaseFailed(std::format("왼손 주문을 바꿨는데 {}번 나감", shots));
+        });
+        // 재사용 대기 중인 왼손은 버튼을 뗄 때까지 다시 나가지 않고, 오른손을 늦추지 않는다.
+        if (hasPopularGems) {
+            fill(kOtherSlot, { "gem.FrostWall", {} });
+            // 왼손 칸은 방금 젬을 바꿔 전의 횟수를 모른다. 오른손 칸을 세고 나머지를 왼손으로 본다.
+            const auto before = std::make_shared<std::uint64_t>();
+            const auto rightCasts = [] { return ProxySpellRuntime::HandCastsForTest(kSpellSlot, SaveLoad::GetStateCopy().slots[kSpellSlot].gem.instanceId); };
+            custom([before, rightCasts](RE::PlayerCharacter*) { *before = rightCasts(); });
+            pair("왼손은 재사용 대기", proxy(kOtherSlot), 0.0f, 0, [before, rightCasts](const Pair&) {
+                const auto other = rightCasts() - *before, wall = ProxySpellRuntime::HandCastCount() - g_showcase.casts - other;
+                const auto least = static_cast<std::uint64_t>(kLongHold / ProxySpellRuntime::EffectiveCastIntervalSec(kSpellSlot) + 0.01);
+                LogInfo(std::format("showcase 왼손은 재사용 대기: 서리 방벽 {}번(기대 1), 오른손 {}번(기대 {} 이상).", wall, other, least));
+                if (wall != 1 || other < least) ShowcaseFailed(std::format("재사용 대기 중인 왼손: 방벽 {}번, 오른손 {}번", wall, other));
+            }, kLongHold);
+            fill(kOtherSlot, { gem, {} });
+        }
+        // 우리 주문을 쓰는 동안에도 왼손의 스카이림 원본 주문은 엔진이 시전해야 한다.
+        constexpr RE::FormID kFlames = 0x012FCD;
+        pair("왼손은 원본 주문", [] { return RE::TESForm::LookupByID<RE::SpellItem>(kFlames); }, 0.5f, 1, [](const Pair& p) {
+            if (!p.engineLeft) ShowcaseFailed("우리 주문을 쓰는 동안 왼손의 원본 주문이 나가지 않음");
+        });
+        custom([](RE::PlayerCharacter* p) { p->DeselectSpell(RE::TESForm::LookupByID<RE::SpellItem>(kFlames)); });
+        // 다음 장면이 오른손에 다시 든다.
+        custom([addedPerk, dualPerk](RE::PlayerCharacter* p) {
+            if (*addedPerk) p->RemovePerk(dualPerk());
+            p->DeselectSpell(FormIds::Lookup<RE::SpellItem>(FormIds::kProxySpells[kSpellSlot]));
+            SaveLoad::UpdateState([](PersistentState& st) { st.slots[kOtherSlot] = Core::SkillSlot{ .slotIndex = kOtherSlot }; });
+            (void)RefreshShowcaseStats();
+            ProxySpellRuntime::SyncProxySpellsFromState();
+        });
+        script.View(true);
+        cast("1인칭", { gem, {} }, 3.0f, 2);
+        cast("1인칭에서 짧게 누름", { gem, {} }, 3.0f, 1, kSpellSlot, 0.0f);
+        script.View(false);
+        // 밤에는 폭발이 주변을 비추는지 보인다.
+        script.hour = 23.0f;
+        custom([](RE::PlayerCharacter*) {
+            if (auto* calendar = RE::Calendar::GetSingleton(); calendar && calendar->gameHour) calendar->gameHour->value = 23.0f;
+        });
+        wait(3.0f);
+        cast("밤", { gem, {} }, 3.0f, 2);
+        script.hour = kNoon;
+        // 날아가는 주문만 갈래와 사거리 끝, 한 묶음의 타격 수를 본다.
+        if (FormIds::FindGen1SpellProjectile(gem)) {
+            cast("갈래", { gem, { "sup.Fork" } }, 3.2f);
+            cast("연쇄 I", { gem, { "sup.Chain1" } }, 3.2f);
+            cast("다중 사격 II", { gem, { "sup.Multishot2" } }, 3.2f);
+            watch([gem](const ShotTally& t) {
+                if (t.infused > 0) ShowcaseFailed(std::format("{}: 주입이 없는데 주입된 모습으로 나간 것 {}발", gem, t.infused));
+            });
+            clear();
+            cast("아무도 없는 곳", { gem, {} }, 4.0f);
+            watch([gem](const ShotTally& t) {
+                if (t.explosions > t.impacts) ShowcaseFailed(std::format("{}: 부딪힌 것 {}번에 폭발 {}번", gem, t.impacts, t.explosions));
+            });
+            crowd(kLone, kCrowdLife, kShowcaseRight);
+            cast("한 명", { gem, {} }, 3.0f);
+            // 옆으로 퍼지기 전에 여러 발이 한 몸에 부딪히도록 가까이 세운다.
+            crowd(kNear, kCrowdLife, kShowcaseRight);
+            // 시험 표적을 정하면 시전 연출을 그리지 않으므로 수를 세는 장면은 따로 둔다.
+            custom([](RE::PlayerCharacter*) {
+                const auto target = g_melee.targets.empty() ? RE::NiPointer<RE::Actor>{} : g_melee.targets.front().get();
+                ProjectileRuntime::SetHitTargetForTest(target ? target->GetFormID() : 0);
+            });
+            cast("한 명에게 다중 사격 II(수를 셈)", { gem, { "sup.Multishot2" } }, 3.2f);
+            custom([gem](RE::PlayerCharacter*) {
+                const auto result = ProjectileRuntime::GetHitForTest();
+                ProjectileRuntime::SetHitTargetForTest(0);
+                const auto count = [&](Core::DamageSourceRole role) { const auto* row = result.FindGen1(gem, role); return row ? row->targetHits : 0u; };
+                const auto direct = count(Core::DamageSourceRole::Primary);
+                LogInfo(std::format("showcase {}: 시전 {}번에 {}발. 그 적에게 부딪힌 것 {}발, 몸으로 맞은 것 {}번, 폭발에 맞은 것 {}번. 아무것도 맞히지 못하고 끝난 것 {}발.", gem, result.gen1Casts,
+                    result.launched, result.targetImpacts, direct, count(Core::DamageSourceRole::OnProjectileImpact), result.gen1Expired));
+                const auto* entry = FormIds::FindGen1SpellProjectile(gem);
+                if (entry && entry->oneHitPerVolley && (direct != result.gen1Casts || result.targetImpacts <= direct))
+                    ShowcaseFailed(std::format("{}: 시전 {}번에 그 적에게 부딪힌 것 {}발, 몸으로 맞은 것 {}번", gem, result.gen1Casts, result.targetImpacts, direct));
+            });
+        }
+        crowd(kCrowd, kCrowdLife, kShowcaseRight);
+        watch({});
+        demosDone = [watch, gem] {
+            watch([gem](const ShotTally& t) {
+                const auto* entry = FormIds::FindGen1SpellProjectile(gem);
+                if (!entry->burstProjectile) return;
+                constexpr unsigned kRing = 12;  // 주입 하나가 쏘는 수
+                if (t.infused == 0 || t.burst == 0 || t.burst % kRing != 0 || !t.burstHitHost)
+                    ShowcaseFailed(std::format("{}: 주입된 것 {}발, 폭발이 쏜 것 {}발, 맞은 적을 다시 맞힘 {}", gem, t.infused, t.burst, t.burstHitHost));
+            });
+        };
+    }
     if (hasPopularGems) {
 #include "AutoTestPopularGems.inl"
     }
-    if (onlyPopular || onlyImpacts) return list;
+    if (demosDone) demosDone();
+    if (onlyPopular || onlyImpacts || onlySkill) return list;
 
     const auto learnTotems = [&](std::vector<std::uint32_t> nodes) {
         custom([nodes](RE::PlayerCharacter*) {

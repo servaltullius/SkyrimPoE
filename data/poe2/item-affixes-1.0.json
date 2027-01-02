@@ -1,0 +1,31 @@
+{
+  "entries": [
+    {
+      "template": "#% more Spell Damage",
+      "scope": "global",
+      "statKey": "spellDamageMorePct",
+      "example": "99% more Spell Damage",
+      "status": "implemented",
+      "reason": "",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    },
+    {
+      "template": "#% increased Critical Hit Chance",
+      "scope": "local",
+      "statKey": "local.incCritChancePct",
+      "example": "66% increased Critical Hit Chance",
+      "status": "implemented",
+      "reason": "",
+      "test": "Client 1.0 weapon critical chance raises the base of the weapon"
+    },
+    {
+      "template": "#% chance for Spell Skills to fire # additional Projectiles",
+      "scope": "global",
+      "statKey": "additionalSpellProjectilesChancePct.2",
+      "example": "20% chance for Spell Skills to fire 2 additional Projectiles",
+      "status": "implemented",
+      "reason": "",
+      "test": "P5 implemented global affix lines parse to their statKey"
+    }
+  ]
+}

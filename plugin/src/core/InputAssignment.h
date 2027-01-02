@@ -23,6 +23,8 @@ namespace SkyrimPoE::Core
         const std::array<SkillSlot, kSkillSlotCount>& slots, SkillInputSlot input, std::size_t slotIndex,
         const InputSlotPredicate& predicate = {}, const DataPack* pack = nullptr);
     bool UnassignInput(InputAssignments& assignments, SkillInputSlot input) noexcept;
+    // 공격이나 활의 젬을 내는 입력. 파워와 주문이면 값이 없다.
+    [[nodiscard]] std::optional<SkillInputSlot> AttackInputOf(std::string_view gemId, const DataPack* pack) noexcept;
 
     enum class InputSource { Assigned, Default, None };
     enum class InputDisabledReason { None, WeaponMismatch, NotReady, RequirementNotMet };

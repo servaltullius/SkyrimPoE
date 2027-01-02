@@ -33,6 +33,7 @@
 #include "runtime/SkillCues.h"
 #include "runtime/WarcryRuntime.h"
 #include "runtime/SkillMotion.h"
+#include "runtime/SkillCombo.h"
 
 #include <algorithm>
 #include <array>
@@ -246,14 +247,14 @@ namespace SkyrimPoE::Runtime::SwordSkillRuntime
         std::optional<std::uint8_t> Selected(const PersistentState& state, bool power, Core::WeaponClassification weapon)
         {
             const auto resolve = [&](Input key) {
-                return Core::ResolveInput(state.inputAssignments, state.slots, key, weapon,
+                return Core::ResolveInput(SkillCombo::Chosen(state.inputAssignments), state.slots, key, weapon,
                     [](const Core::SkillSlot& s) { return Core::GemForms::AllowsExecution(1, s.gem.gemId)
                         ? Core::InputReadiness::Ready : Core::InputReadiness::NotReady; }, *g_pack);
             };
             const auto chosen = resolve(power ? Input::PowerAttack : Input::NormalAttack);
             if (!chosen.slotIndex || chosen.disabledReason != Core::InputDisabledReason::None ||
                 chosen.gemId != (power ? Sword::kEviscerate : Sword::kEngage)) return {};
-            if (power) {
+            if (power && !SkillCombo::Claims(Input::PowerAttack)) {
                 const auto hold = resolve(Input::PowerAttackHold);
                 if (hold.slotIndex && hold.disabledReason == Core::InputDisabledReason::None) return {};
             }

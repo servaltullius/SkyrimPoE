@@ -1434,7 +1434,11 @@ POE_TEST("1.0 infusions expire independently and pay separately for each skill o
     POE_CHECK(state.Consume(Kind::Fire, 21.0, rules, never) == Kind::Verisium);
     POE_CHECK(state.Consume(Kind::Cold, 21.0, rules, never) == Kind::Cold);
     POE_CHECK(state.Count(Kind::Verisium, 21.0, rules) == 1);
+    POE_CHECK(state.Holds(Kind::Fire, 21.0, rules) && state.Count(Kind::Verisium, 21.0, rules) == 1);  // 베리시움이 대신한다
     POE_CHECK(state.Consume(Kind::Fire, 21.0, rules, never) == Kind::Verisium);
+    // Holds는 Consume이 낼 것이 있는지를 쓰지 않고 답한다.
+    POE_CHECK(!state.Holds(Kind::Fire, 21.0, rules));
+    POE_CHECK(state.Holds(Kind::Cold, 21.0, rules) && !state.Holds(Kind::Cold, 30.0, rules));
     POE_CHECK(!state.Consume(Kind::Fire, 21.0, rules, never));
 
     // 최대치가 줄면 먼저 끝날 주입부터 잃는다.

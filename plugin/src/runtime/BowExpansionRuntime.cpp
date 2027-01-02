@@ -19,6 +19,7 @@
 #include "runtime/SaveLoad.h"
 #include "runtime/SkillCues.h"
 #include "runtime/SoundEffects.h"
+#include "runtime/SkillCombo.h"
 
 #include <numbers>
 #include <random>
@@ -404,7 +405,8 @@ namespace SkyrimPoE::Runtime::BowExpansionRuntime
         const bool barrage = slot.gemId == "gem.Barrage";
         auto speed = std::max(0.1, weapon->GetSpeed() * stats.NativeHits(false).AttackSpeedFactor(false));
         if (barrage) {
-            const auto input = Core::ResolveBowRelease(saved.inputAssignments, saved.slots, false, player->IsSneaking(),
+            const auto input = Core::ResolveBowRelease(SkillCombo::Chosen(saved.inputAssignments), saved.slots, false,
+                player->IsSneaking() && !SkillCombo::Claims(Core::SkillInputSlot::BowRelease),
                 [&](const auto& attack) { return BowCombatRuntime::Readiness(attack, &stats); }, *pack);
             if (input.slotIndex && input.disabledReason == Core::InputDisabledReason::None) {
                 const auto& attack = saved.slots[*input.slotIndex];

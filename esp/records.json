@@ -4532,7 +4532,7 @@
       },
       {
         "field_path": "Speed",
-        "value": "2200"
+        "value": "1040"
       },
       {
         "field_path": "Range",
@@ -4544,7 +4544,7 @@
       },
       {
         "field_path": "CollisionRadius",
-        "value": "18"
+        "value": "20"
       },
       {
         "field_path": "Model.File",

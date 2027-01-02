@@ -44,6 +44,11 @@ namespace SkyrimPoE::Runtime
         // 주 갱신 스레드 전용: 현재 PersistentState 슬롯(0..8)과 StatSnapshot을 18개 대리 레코드에 반영
         static void SyncProxySpellsFromState();
         // 이 젬이 칸의 대리 파워(포효 키)를 쓰는지(Core::PowerKindOf). UI 표시와 대리 파워 동기화가 같은 기준을 쓴다.
+        // 이 파워가 맡은 칸. 우리 파워가 아니면 값이 없다.
+        [[nodiscard]] static std::optional<std::uint8_t> PowerSlotOf(const RE::TESForm* power) noexcept;
+        // 포효 키에 장착하지 않고 칸의 파워를 쓴다(결정 595). 장착해서 쓸 때와 같은 것을 확인하고, 쓸 수 없으면 까닭을 알린다. 주 갱신 스레드 전용.
+        static bool UsePowerSlot(std::uint8_t slotIndex);
+        [[nodiscard]] static std::string GemName(std::string_view gemId);
         [[nodiscard]] static bool UsesPowerProxy(const Core::SkillEffectDefinition& def, std::uint32_t gemGeneration) noexcept;
         // 6단계 안전 제거 정리용: 플레이어에게 부여된 대리 주문·파워 18종 일괄 제거
         static void RemoveAllProxySpells(RE::PlayerCharacter* player);
@@ -54,15 +59,16 @@ namespace SkyrimPoE::Runtime
         // AutoTest F5 및 내부 공용 직접 시전/가드 발동 헬퍼(주 갱신 스레드 전용)
         static bool ExecuteHandCastSlot(
             std::uint8_t slotIndex,
-            bool chargeMagicka,
             const RE::NiPoint3* capturedOrigin = nullptr,
             const RE::NiPoint3* capturedDir = nullptr,
-            bool dualCast = false);
+            bool dualCast = false,
+            std::uint8_t castHands = 0);
         static bool ExecuteGuardPowerSlot(std::uint8_t slotIndex);
         // 깃발·징표·공물(결정 549). 대상이 있을 때만 비용을 내고 재사용 대기를 시작한다.
         static bool ExecuteSkillPowerSlot(std::uint8_t slotIndex, const RE::NiPoint3& aimOrigin, const RE::NiPoint3& aimDir);
 
         [[nodiscard]] static std::uint64_t HandCastCount() noexcept;
+        [[nodiscard]] static std::uint64_t DualCastCountForTest() noexcept;
         [[nodiscard]] static std::uint64_t GuardActivationCount() noexcept;
         [[nodiscard]] static std::uint64_t PowerUseCountForTest(std::uint8_t slot) noexcept;
         [[nodiscard]] static std::uint64_t HandCastsForTest(std::uint8_t slot, std::uint64_t instance) noexcept;

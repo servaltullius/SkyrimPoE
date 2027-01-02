@@ -72,6 +72,7 @@ namespace SkyrimPoE::Runtime::BodyLook
         }
 
         // 기본 게임의 불 셰이더는 불덩이를 빠르게 쏘아 올려 머리와 어깨 위의 허공에 뜬다. 짧고 느리게 고쳐 몸에서 타게 한다.
+        // 사라지는 1.5초 동안에도 불꽃이 나와, 맞기만 한 적이 점화된 것처럼 2초쯤 탔다. 빨리 꺼지게 해 점화와 가린다.
         RE::TESEffectShader* MakeFire(RE::FormID vanilla)
         {
             const auto [made, own] = Copy(vanilla);
@@ -83,6 +84,9 @@ namespace SkyrimPoE::Runtime::BodyLook
             d.particleShaderInitialSpeedAlongNormalVariance = std::min(d.particleShaderInitialSpeedAlongNormalVariance, 3.0f);
             d.particleShaderScaleKey1 = std::min(d.particleShaderScaleKey1, 8.0f);
             d.particleShaderScaleKey2 = std::min(d.particleShaderScaleKey2, 14.0f);
+            d.edgeEffectAlphaFadeOutTime = std::min(d.edgeEffectAlphaFadeOutTime, 0.3f);
+            d.fillTextureEffectAlphaFadeOutTime = std::min(d.fillTextureEffectAlphaFadeOutTime, 0.3f);
+            d.particleShaderParticleBirthRampDownTime = std::min(d.particleShaderParticleBirthRampDownTime, 0.2f);
             return made;
         }
 
@@ -128,7 +132,7 @@ namespace SkyrimPoE::Runtime::BodyLook
 
     void Hit(RE::TESObjectREFR* who, Core::DamageType type)
     {
-        constexpr float kHitSec = 0.2f;  // 셰이더가 스스로 0.8~1.5초에 걸쳐 사라진다
+        constexpr float kHitSec = 0.2f;  // 셰이더가 스스로 더 사라진다. 서리와 감전은 0.8~1.5초, 불은 0.3초
         switch (type) {
         case Core::DamageType::Cold: Wear(who, Look::Frost, kHitSec); break;
         case Core::DamageType::Lightning: Wear(who, Look::Shock, kHitSec); break;

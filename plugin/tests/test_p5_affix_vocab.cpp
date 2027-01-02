@@ -82,6 +82,22 @@ POE_TEST("P5 local affix selection rows use local stat keys")
     POE_CHECK(local == 24);
 }
 
+POE_TEST("Lines that only the 1.0 client has parse to their statKey")
+{
+    std::ifstream input(std::filesystem::path(POE_TEST_DATA_DIR) / "poe2" / "item-affixes-1.0.json", std::ios::binary);
+    POE_CHECK(input.good());
+    std::size_t global = 0;
+    for (const auto& row : Json::parse(input).at("entries")) {
+        if (row.at("scope") != "global") continue;
+        SkyrimPoE::Core::PassiveStatTotals totals;
+        POE_CHECK(SkyrimPoE::Core::PassiveStatParser::ParsePoe2Line(row.at("example").get<std::string>(), totals));
+        const auto described = SkyrimPoE::Core::PassiveStatParser::Describe(totals);
+        POE_CHECK(described.size() == 1 && described.begin()->first == row.at("statKey").get<std::string>());
+        ++global;
+    }
+    POE_CHECK(global == 2);
+}
+
 POE_TEST("P5 passive totals merge scalar, nested and conditional fields")
 {
     using namespace SkyrimPoE::Core;

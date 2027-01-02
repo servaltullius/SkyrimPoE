@@ -215,6 +215,8 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/TotemRuntime.cpp
         src/runtime/TotemWorld.cpp
         src/runtime/CompanionActors.cpp
+        src/runtime/CastShow.cpp
+        src/runtime/HandThrow.cpp
         src/runtime/MigrationRuntime.cpp
         src/runtime/ModState.cpp
         src/runtime/SkillExecution.cpp
@@ -254,6 +256,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/BloodLossRuntime.cpp
         src/runtime/RunicWardRuntime.cpp
         src/runtime/InfusionRuntime.cpp
+        src/runtime/BlastLight.cpp
         src/runtime/ModelEffects.cpp
         src/runtime/BodyLook.cpp
         src/runtime/CameraShake.cpp
@@ -267,6 +270,7 @@ add_commonlibsse_plugin(${PROJECT_NAME}
         src/runtime/CycloneClip.cpp
         src/runtime/SkillMotion.cpp
         src/runtime/CycloneRuntime.cpp
+        src/runtime/SkillCombo.cpp
         src/runtime/MeleeProbe.cpp
         src/runtime/BowShotRuntime.cpp
         src/runtime/BowCombatRuntime.cpp
@@ -416,6 +420,9 @@ add_executable(skyrimpoe_tests
     tests/test_map_spawn_disable_wait.cpp
     tests/test_enemy_es_hud.cpp
     tests/test_user_settings.cpp
+    tests/test_cast_clock.cpp
+    tests/test_combo_key.cpp
+    tests/test_throw_arm.cpp
 )
 target_compile_options(skyrimpoe_tests PRIVATE /utf-8 /W4)
 target_compile_definitions(skyrimpoe_tests PRIVATE
@@ -496,6 +503,13 @@ if(POE_CONTENT_GENERATION STREQUAL "1")
             "${POE_PACKAGE_DIR}/${acheron_validation_path}/SkyrimPoE.yaml"
     )
 endif()
+# 화염구의 폭발 낱장(tools/vfx/blast/draw.py). 연소 둘, 저마다 불 여덟 장과 연기 네 장
+set(POE_BLAST_SHEETS)
+foreach(simulation 1 2)
+    foreach(sheet fire0 fire1 fire2 fire3 fire4 fire5 fire6 fire7 bit0 smoke0 smoke1 smoke2 smoke3)
+        list(APPEND POE_BLAST_SHEETS "${POE_VFX_DIR}/fireball_blast${simulation}_${sheet}.dds")
+    endforeach()
+endforeach()
 add_custom_target(package_mod
     # 이전 빌드의 팩이 섞이지 않도록 packs를 포함한 패키지 전체를 새로 만든다.
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${POE_PACKAGE_DIR}"
@@ -591,12 +605,30 @@ add_custom_target(package_mod
         "${POE_PACKAGE_DIR}/Magelight/SkyrimPoE/views/panel/img/gear"
     COMMAND "${Python3_EXECUTABLE}" "${POE_OAR_PACKAGER}" --package-dir "${POE_PACKAGE_DIR}"
     COMMAND "${Python3_EXECUTABLE}" -I "${POE_VFX_GENERATOR}" --out-dir "${POE_VFX_DIR}" --check
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/textures/SkyrimPoE/vfx"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        ${POE_BLAST_SHEETS}
+        "${POE_PACKAGE_DIR}/textures/SkyrimPoE/vfx"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${POE_PACKAGE_DIR}/meshes/SkyrimPoE/vfx"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${POE_VFX_DIR}/ball_lightning.nif"
         "${POE_VFX_DIR}/spark_proj.nif"
         "${POE_VFX_DIR}/ice_nova.nif"
         "${POE_VFX_DIR}/fireball_proj.nif"
+        "${POE_VFX_DIR}/fireball_burst.nif"
+        "${POE_VFX_DIR}/fireball_burst_b.nif"
+        "${POE_VFX_DIR}/fireball_burst_c.nif"
+        "${POE_VFX_DIR}/fireball_burst_d.nif"
+        "${POE_VFX_DIR}/fireball_smoke.nif"
+        "${POE_VFX_DIR}/fireball_smoke_b.nif"
+        "${POE_VFX_DIR}/fireball_smoke_c.nif"
+        "${POE_VFX_DIR}/fireball_smoke_d.nif"
+        "${POE_VFX_DIR}/fireball_embers.nif"
+        "${POE_VFX_DIR}/fireball_hand.nif"
+        "${POE_VFX_DIR}/fireball_feet.nif"
+        "${POE_VFX_DIR}/fireball_charge.nif"
+        "${POE_VFX_DIR}/fireball_fizzle.nif"
+        "${POE_VFX_DIR}/firebolt_hit.nif"
         "${POE_VFX_DIR}/fire_burst.nif"
         "${POE_VFX_DIR}/shock_burst.nif"
         "${POE_VFX_DIR}/slam_burst.nif"

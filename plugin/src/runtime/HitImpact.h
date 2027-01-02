@@ -38,6 +38,22 @@ namespace SkyrimPoE::Runtime::HitImpact
         const Contact* outer_;
     };
 
+    // 이 값이 살아 있는 동안 준 타격은 center에서 터진 폭발에 맞은 것이다. 몸이 그 반대쪽으로 크게 젖혀졌다가 천천히 일어난다.
+    class Blast
+    {
+    public:
+        // travel은 터지기 전에 날아온 방향이다. 몸에 붙어 터지면 폭발의 어느 쪽인지 알 수 없어 그쪽으로 밀린다.
+        explicit Blast(const RE::NiPoint3& center, const RE::NiPoint3& travel = {});
+        ~Blast();
+        Blast(const Blast&) = delete;
+        Blast& operator=(const Blast&) = delete;
+
+    private:
+        friend void Strike(RE::Actor& target, const Blow& blow);
+        RE::NiPoint3 center_, travel_;
+        const Blast* outer_;
+    };
+
     // 엔진이 잡은 무기 타격의 자리를 몸의 살갗으로 당긴다. 무기의 자리라 몸 밖 허공일 수 있고, 섬광과 피가 거기서 터진다.
     [[nodiscard]] RE::NiPoint3 OnSkin(const RE::Actor& target, const RE::NiPoint3& at);
 
